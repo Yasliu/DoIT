@@ -3,15 +3,15 @@ import { Btn, Glyph } from "./controls";
 
 interface ToastProps {
   message: string;
-  undo?: () => void;
-  actionLabel?: string;
+  /** One button after the message, such as undo. */
+  action?: { label: string; run: () => void };
   onDismiss: () => void;
   /** How long it stays; a rule under it drains over this time. */
   ms?: number;
 }
 
 /** One line at the bottom of the window, like a shell's status message. */
-export function Toast({ message, undo, actionLabel = "undo", onDismiss, ms = 6200 }: ToastProps) {
+export function Toast({ message, action, onDismiss, ms = 6200 }: ToastProps) {
   return createPortal(
     <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-10 z-[140] flex justify-center px-4">
       <div
@@ -19,14 +19,14 @@ export function Toast({ message, undo, actionLabel = "undo", onDismiss, ms = 620
         style={{ animation: "tm-in 180ms var(--ease) both" }}
       >
         <span className="min-w-0 truncate">{message}</span>
-        {undo && (
+        {action && (
           <Btn
             onClick={() => {
-              undo();
+              action.run();
               onDismiss();
             }}
           >
-            {actionLabel}
+            {action.label.toLowerCase()}
           </Btn>
         )}
         <Glyph label="Dismiss" size="sm" onClick={onDismiss}>
