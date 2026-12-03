@@ -72,7 +72,7 @@ function CategoryShelfComponent({
         dropActive && "bg-white/[0.035]",
       )}
       style={{
-        animation: "rise 560ms cubic-bezier(0.22,1,0.36,1) both",
+        animation: "rise 420ms cubic-bezier(0.22,1,0.36,1) backwards",
         animationDelay: `${Math.min(index, 8) * 55}ms`,
       }}
     >

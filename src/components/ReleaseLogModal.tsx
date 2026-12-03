@@ -39,30 +39,26 @@ export function ReleaseLogModal({ onClose }: ReleaseLogModalProps) {
             <Sparkles size={14} />
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-4">
-            Version 1.2.4 Update
+            Version 1.2.5 Update
           </span>
         </div>
 
         <h2 className="text-[17px] font-semibold text-white tracking-tight mb-3">
-          What&apos;s New in v1.2.4
+          What&apos;s New in v1.2.5
         </h2>
 
         <ul className="space-y-2 mb-5 text-[12px] text-ink-2 leading-relaxed">
           <li className="flex items-start gap-2">
             <span className="size-1.5 rounded-full bg-white/60 mt-2 shrink-0" />
-            <span>Global Dock &amp; Quick-Note Shortcuts + Persistent Dock Note: Added a global dock toggle shortcut (<code>Ctrl+Alt+J</code>), preserved the last open note when collapsing the dock to the pill, and improved Windows 10 &amp; 11 foreground focus and DWM frame rendering.</span>
+            <span>Export Note as PDF: Export any open note (Dock or Maximized) straight to a clean white A4 PDF from the editor burger menu—preserving headings, highlights, checklists, embedded images, code blocks, and two-stage wide-table compression and splitting without altering your Markdown file.</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="size-1.5 rounded-full bg-white/60 mt-2 shrink-0" />
-            <span>Image Attachment, Caret Placement &amp; Zoomable Lightbox: Fixed image pasting/attaching across Linux and Windows, placed the caret immediately below inserted images, and made images clickable and zoomable on Canvas cards as well as inside the note editor.</span>
+            <span>Smoother Canvas &amp; Note Scrolling: Removed per-card GPU layer overhead and hover state churn for fluid scrolling across the canvas and inside long notes.</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="size-1.5 rounded-full bg-white/60 mt-2 shrink-0" />
-            <span>Instant Emoji Picker, Centered Pickers &amp; Smoother Scrolling: Pre-warmed the emoji picker DOM, kept category/shelf pickers centered with the sidebar open, and added an opt-in experimental <code>ILOVEMARKDOWN</code> design in Settings.</span>
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="size-1.5 rounded-full bg-white/60 mt-2 shrink-0" />
-            <span>Fedora <code>.rpm</code> Self-Updater Support: Enabled in-app update installation for <code>.rpm</code> releases alongside <code>.deb</code>, <code>.AppImage</code>, and Windows installers.</span>
+            <span>Smooth Modern Note Drawer Transitions: Restored synchronized slide and width easing when opening and closing the Modern editor drawer.</span>
           </li>
         </ul>
 

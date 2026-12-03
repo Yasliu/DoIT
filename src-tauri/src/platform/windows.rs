@@ -741,3 +741,152 @@ pub fn system_fonts() -> Vec<String> {
         })
         .clone()
 }
+
+/// Renders a self-contained HTML document to an A4 PDF at `output_path` using a hidden off-screen
+/// WebView2 window and `ICoreWebView2_7::PrintToPdf`. Must be called off the main UI thread.
+pub fn print_html_to_pdf(
+    app: &tauri::AppHandle,
+    html: String,
+    output_path: &std::path::Path,
+) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{mpsc, Arc, Mutex};
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let label = format!("pdf-export-{}", COUNTER.fetch_add(1, Ordering::Relaxed));
+    let url = WebviewUrl::External(
+        "about:blank"
+            .parse()
+            .map_err(|e| format!("Invalid blank URL: {e}"))?,
+    );
+
+    let win = WebviewWindowBuilder::new(app, &label, url)
+        .title("DoIT PDF Export")
+        .visible(false)
+        .decorations(false)
+        .skip_taskbar(true)
+        .inner_size(794.0, 1123.0)
+        .additional_browser_args(BROWSER_ARGS)
+        .build()
+        .map_err(|e| format!("Failed to create PDF export webview: {e}"))?;
+
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
+    let tx_shared = Arc::new(Mutex::new(Some(tx)));
+    let send_once = |slot: &Arc<Mutex<Option<mpsc::Sender<Result<(), String>>>>>, res: Result<(), String>| {
+        if let Ok(mut guard) = slot.lock() {
+            if let Some(sender) = guard.take() {
+                let _ = sender.send(res);
+            }
+        }
+    };
+
+    let out_str = output_path.to_string_lossy().to_string();
+    let tx_wv = tx_shared.clone();
+
+    let schedule_res = win.with_webview(move |webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2Environment6, ICoreWebView2_7, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
+        };
+        use webview2_com::{NavigationCompletedEventHandler, PrintToPdfCompletedHandler};
+        use windows_core::{Interface, HSTRING};
+
+        let core = match webview.controller().CoreWebView2() {
+            Ok(c) => c,
+            Err(e) => {
+                send_once(&tx_wv, Err(format!("WebView2 core unavailable: {e}")));
+                return;
+            }
+        };
+        let env = webview.environment();
+        let armed = Arc::new(AtomicBool::new(false));
+        let armed_cb = armed.clone();
+        let tx_nav = tx_wv.clone();
+        let out_nav = out_str.clone();
+
+        let mut token: i64 = 0;
+        let nav_handler = NavigationCompletedEventHandler::create(Box::new(move |wv, _| {
+            if !armed_cb.swap(false, Ordering::SeqCst) {
+                return Ok(());
+            }
+            let Some(wv) = wv else {
+                send_once(&tx_nav, Err("WebView2 missing after navigation.".to_string()));
+                return Ok(());
+            };
+            let core7: ICoreWebView2_7 = match wv.cast() {
+                Ok(c) => c,
+                Err(e) => {
+                    send_once(&tx_nav, Err(format!("WebView2 PrintToPdf unavailable: {e}")));
+                    return Ok(());
+                }
+            };
+            let env6: ICoreWebView2Environment6 = match env.cast() {
+                Ok(e6) => e6,
+                Err(e) => {
+                    send_once(&tx_nav, Err(format!("WebView2 PrintSettings unavailable: {e}")));
+                    return Ok(());
+                }
+            };
+            let settings = match env6.CreatePrintSettings() {
+                Ok(s) => s,
+                Err(e) => {
+                    send_once(&tx_nav, Err(format!("Could not create print settings: {e}")));
+                    return Ok(());
+                }
+            };
+            // A4 portrait: 210mm x 297mm (8.2677in x 11.6929in), margins 18mm L/R/T, 20mm B.
+            let _ = settings.SetOrientation(COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT);
+            let _ = settings.SetPageWidth(8.2677);
+            let _ = settings.SetPageHeight(11.6929);
+            let _ = settings.SetMarginTop(0.7087);
+            let _ = settings.SetMarginBottom(0.7874);
+            let _ = settings.SetMarginLeft(0.7087);
+            let _ = settings.SetMarginRight(0.7087);
+            let _ = settings.SetShouldPrintBackgrounds(true);
+            let _ = settings.SetShouldPrintHeaderAndFooter(false);
+            let _ = settings.SetShouldPrintSelectionOnly(false);
+
+            let tx_pdf = tx_nav.clone();
+            let pdf_handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
+                let res = match hr {
+                    Ok(()) if ok => Ok(()),
+                    Ok(()) => Err("WebView2 reported PDF export did not succeed.".to_string()),
+                    Err(e) => Err(format!("PDF export failed: {e}")),
+                };
+                send_once(&tx_pdf, res);
+                Ok(())
+            }));
+
+            let path_h = HSTRING::from(&out_nav);
+            if let Err(e) = core7.PrintToPdf(&path_h, &settings, &pdf_handler) {
+                send_once(&tx_nav, Err(format!("PrintToPdf call failed: {e}")));
+            }
+            Ok(())
+        }));
+
+        if let Err(e) = core.add_NavigationCompleted(&nav_handler, &mut token) {
+            send_once(&tx_wv, Err(format!("Could not register navigation handler: {e}")));
+            return;
+        }
+
+        armed.store(true, Ordering::SeqCst);
+        let html_h = HSTRING::from(&html);
+        if let Err(e) = core.NavigateToString(&html_h) {
+            armed.store(false, Ordering::SeqCst);
+            send_once(&tx_wv, Err(format!("Failed to load HTML for PDF export: {e}")));
+        }
+    });
+
+    if let Err(e) = schedule_res {
+        let _ = win.destroy();
+        return Err(format!("Failed to access WebView2 for PDF export: {e}"));
+    }
+
+    let result = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .map_err(|_| "Timed out while generating PDF.".to_string())
+        .and_then(|r| r);
+
+    let _ = win.destroy();
+    result
+}

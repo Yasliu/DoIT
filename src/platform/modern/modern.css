@@ -22,7 +22,7 @@ html[data-design="modern"] [data-theme] {
   --color-ink-1: var(--l-text);
   --color-ink-2: color-mix(in oklab, var(--l-text) 80%, var(--l-text-muted));
   --color-ink-3: var(--l-text-muted);
-  --color-ink-4: color-mix(in oklab, var(--l-text-muted) 74%, var(--l-canvas));
+  --color-ink-4: color-mix(in oklab, var(--l-text-muted) 84%, var(--l-canvas));
   --color-void: var(--l-canvas);
   --color-chassis: var(--l-canvas);
   --color-red-200: var(--l-error-foreground);
@@ -59,7 +59,8 @@ html[data-design="modern"] [data-theme] {
   /* Surfaces and lines used by the rules below. */
   --hover: color-mix(in oklab, var(--l-text) 6%, transparent);
   --press: color-mix(in oklab, var(--l-text) 10%, transparent);
-  --line-strong: color-mix(in oklab, var(--l-text) 18%, var(--l-border));
+  --line-strong: color-mix(in oklab, var(--l-text) 22%, var(--l-border));
+  --ui-inactive-ink: color-mix(in oklab, var(--l-text) 74%, var(--l-canvas));
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
   --shadow-raise: 0 6px 16px -10px rgb(0 0 0 / 0.25);
   --shadow-pop: 0 12px 32px -12px rgb(0 0 0 / 0.28), 0 2px 6px -2px rgb(0 0 0 / 0.08);
@@ -243,8 +244,8 @@ html[data-design="modern"] [data-slot="button-outline"] {
   padding: 0 12px;
   gap: 6px;
   border-radius: var(--r-md);
-  border: 1px solid var(--l-border);
-  background-color: var(--l-surface);
+  border: 1px solid var(--line-strong);
+  background-color: var(--l-surface-raised);
   color: var(--l-text);
   font-size: 13px;
   font-weight: 500;
@@ -256,8 +257,8 @@ html[data-design="modern"] [data-slot="button-outline"] {
     transform 120ms var(--ease-out);
 }
 html[data-design="modern"] :is(.btn, [data-slot="button-outline"]):hover {
-  background-color: color-mix(in oklab, var(--l-text) 4%, var(--l-surface));
-  border-color: var(--line-strong);
+  background-color: color-mix(in oklab, var(--l-text) 8%, var(--l-surface-raised));
+  border-color: color-mix(in oklab, var(--l-text) 34%, var(--l-border));
   color: var(--l-text);
 }
 html[data-design="modern"] .btn[data-variant="primary"] {
@@ -280,7 +281,7 @@ html[data-design="modern"] .ghost {
   padding: 0 8px;
   border-radius: var(--r-sm);
   font-size: 13px;
-  color: var(--l-text-muted);
+  color: var(--ui-inactive-ink);
 }
 html[data-design="modern"] .ghost:hover {
   background-color: var(--hover);
@@ -295,7 +296,7 @@ html[data-design="modern"] .icon-btn {
   width: 28px;
   height: 28px;
   border-radius: var(--r-sm);
-  color: var(--l-text-muted);
+  color: var(--ui-inactive-ink);
 }
 html[data-design="modern"] .icon-btn:hover {
   background-color: var(--hover);
@@ -304,6 +305,51 @@ html[data-design="modern"] .icon-btn:hover {
 html[data-design="modern"] .icon-btn[data-active="true"] {
   background-color: var(--l-text);
   color: var(--l-canvas);
+}
+
+html[data-design="modern"] .ui-switch {
+  background-color: color-mix(in oklab, var(--l-text) 16%, var(--l-canvas));
+  border: 1px solid color-mix(in oklab, var(--l-text) 26%, var(--l-border));
+}
+html[data-design="modern"][data-appearance="dark"] .ui-switch {
+  background-color: color-mix(in oklab, var(--l-text) 15%, var(--l-surface));
+  border: 1px solid color-mix(in oklab, var(--l-text) 30%, var(--l-border));
+}
+html[data-design="modern"] .ui-switch:hover {
+  border-color: color-mix(in oklab, var(--l-text) 42%, var(--l-border));
+}
+html[data-design="modern"] .ui-switch[data-on="true"] {
+  background-color: var(--l-accent);
+  border-color: var(--l-accent);
+}
+html[data-design="modern"] .ui-switch-thumb {
+  left: 1px;
+  top: 1px;
+  background-color: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.28);
+}
+html[data-design="modern"][data-appearance="dark"] .ui-switch-thumb {
+  background-color: color-mix(in oklab, var(--l-text) 92%, var(--l-surface));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+}
+html[data-design="modern"] .ui-switch[data-on="true"] .ui-switch-thumb {
+  transform: translateX(16px);
+  background-color: var(--l-accent-foreground);
+}
+
+html[data-design="modern"] [data-slot="segmented"] {
+  border-color: var(--line-strong);
+  background-color: color-mix(in oklab, var(--l-canvas) 86%, var(--l-text) 4%);
+}
+html[data-design="modern"] [data-slot="segmented"] button[aria-checked="false"] {
+  color: var(--ui-inactive-ink);
+}
+html[data-design="modern"] .ui-segmented-thumb {
+  background-color: var(--l-surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-xs);
+}
+html[data-design="modern"][data-appearance="dark"] .ui-segmented-thumb {
+  background-color: var(--l-surface-raised);
 }
 
 html[data-design="modern"] .micro {
@@ -474,8 +520,13 @@ html[data-design="modern"] .card {
   -webkit-backdrop-filter: none;
   transition:
     border-color 150ms var(--ease-out),
-    box-shadow 200ms var(--ease-out),
-    transform 200ms var(--ease-out);
+    transform 180ms var(--ease-out);
+}
+html[data-design="modern"] .card:not([data-dragging="true"]):hover {
+  transform: translate3d(0, -1.5px, 0);
+}
+html[data-design="modern"] .card[data-pressed="true"]:not([data-dragging="true"]) {
+  transform: scale(0.995);
 }
 html[data-design="modern"] .card:hover {
   background-color: var(--l-surface);
@@ -697,12 +748,6 @@ html[data-design="modern"] [data-slot="sheet-footer"] {
   border-top: 1px solid var(--l-border);
 }
 
-/* The editor drawer snaps to its width (one reflow of the grid) while the sheet itself slides in on
-   a transform. Animating the width re-laid out every card on every frame. */
-html[data-design="modern"] [data-slot="sheet-dock"] {
-  transition: none !important;
-}
-
 /* ---------- Linux-only components (ModernSidebar, ModernShelfDialog) ----------
    The ui-* classes are rendered only on Linux, so they need no platform prefix. */
 
@@ -816,7 +861,7 @@ html[data-design="modern"] .ui-search-hint {
   width: 28px;
   height: 28px;
   border-radius: var(--r-md);
-  color: var(--l-text-muted);
+  color: var(--ui-inactive-ink);
   transition:
     background-color 120ms var(--ease-out),
     color 120ms var(--ease-out),
@@ -827,7 +872,7 @@ html[data-design="modern"] .ui-search-hint {
   color: var(--l-text);
 }
 .ui-sidebar .ui-icon-button {
-  color: var(--ui-icon);
+  color: color-mix(in oklab, var(--l-sidebar-foreground) 72%, var(--l-sidebar));
 }
 .ui-sidebar .ui-icon-button:hover {
   background-color: var(--ui-row-hover);
@@ -1092,7 +1137,7 @@ html[data-design="modern"] .card {
   min-height: 0 !important;
   min-width: 0;
   content-visibility: visible;
-  contain: none;
+  contain: style;
 }
 /* No decorative edge bar or sideways date: the footer already says when it was edited. */
 html[data-design="modern"] .card .strip,
@@ -1119,12 +1164,14 @@ html[data-design="modern"] [data-slot="shelf-picker"] .fade-end {
   text-overflow: ellipsis;
 }
 html[data-design="modern"] [data-slot="shelf-picker"] {
-  background-color: transparent;
+  border: 1px solid var(--l-border);
+  background-color: var(--l-surface-raised);
   font-weight: 500;
-  color: var(--l-text-muted);
+  color: var(--ui-inactive-ink);
 }
 html[data-design="modern"] [data-slot="shelf-picker"]:hover {
   background-color: var(--hover);
+  border-color: var(--line-strong);
   color: var(--l-text);
 }
 
@@ -1177,9 +1224,10 @@ html[data-design="modern"] :is([data-slot="dock-canvas"], [data-slot="dock-close
 .ui-chip {
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--l-border);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-full);
-  color: var(--l-text-muted);
+  background-color: color-mix(in oklab, var(--l-surface-raised) 70%, transparent);
+  color: var(--ui-inactive-ink);
   font-size: 12.5px;
   font-weight: 500;
   transition:
@@ -1265,9 +1313,9 @@ html[data-design="modern"] :is([data-slot="zoom"], span:has(+ [data-slot="zoom"]
 html[data-design="modern"] [data-slot="mode-toggle"] {
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--l-border);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
-  background-color: var(--l-canvas);
+  background-color: color-mix(in oklab, var(--l-canvas) 86%, var(--l-text) 4%);
 }
 html[data-design="modern"] [data-slot="mode-toggle"] button {
   height: 24px;
@@ -1275,19 +1323,29 @@ html[data-design="modern"] [data-slot="mode-toggle"] button {
   gap: 5px;
   border-radius: var(--r-sm);
   background-color: transparent;
-  color: var(--l-text-muted);
+  color: var(--ui-inactive-ink);
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1;
 }
 html[data-design="modern"] [data-slot="mode-toggle"] button:hover {
   color: var(--l-text);
-  background-color: transparent;
+  background-color: var(--hover);
 }
 html[data-design="modern"] [data-slot="mode-toggle"] button[aria-pressed="true"] {
   background-color: var(--l-surface);
   color: var(--l-text);
-  box-shadow: inset 0 0 0 1px var(--l-border), var(--shadow-xs);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-xs);
+}
+html[data-design="modern"][data-appearance="dark"] [data-slot="mode-toggle"] button[aria-pressed="true"] {
+  background-color: var(--l-surface-raised);
+}
+html[data-design="modern"] :is([data-slot="sheet-toolbar"], [data-slot="dock-toolbar"]) button:not([aria-pressed="true"]):not([data-active="true"]):not([data-variant="primary"]):not([data-dirty="true"]) {
+  color: var(--ui-inactive-ink);
+}
+html[data-design="modern"] :is([data-slot="sheet-toolbar"], [data-slot="dock-toolbar"]) button:not([aria-pressed="true"]):not([data-active="true"]):not([data-variant="primary"]):not([data-dirty="true"]):hover {
+  color: var(--l-text);
+  background-color: var(--hover);
 }
 html[data-design="modern"] [data-slot="mode-toggle"] button > span > span {
   display: none;
@@ -1326,13 +1384,13 @@ html[data-design="modern"][data-glass] .chassis {
 html[data-design="modern"][data-glass] .ui-sidebar {
   background-color: color-mix(in oklab, var(--l-sidebar) 62%, transparent);
 }
-html[data-design="modern"][data-glass] :is(.card, .card:hover) {
+html[data-design="modern"][data-glass] :is(.card, .card:hover, .ui-overview-card, .ui-overview-stat) {
   background-color: color-mix(in oklab, var(--l-surface) 55%, transparent);
 }
 html[data-design="modern"][data-glass] [data-slot="note-sheet"] {
   background-color: color-mix(in oklab, var(--l-surface) 86%, transparent);
 }
-html[data-design="modern"][data-glass] :is([data-slot="shelf-head"], .ui-page-header) {
+html[data-design="modern"][data-glass] :is([data-slot="shelf-head"], .ui-page-header, .ui-overview-header) {
   position: relative;
   background-color: transparent;
 }
@@ -1400,9 +1458,9 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
   gap: 7px;
   height: 32px;
   min-width: 0;
-  border: 1px solid var(--l-border);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
-  background-color: var(--l-surface);
+  background-color: var(--l-surface-raised);
   box-shadow: var(--shadow-xs);
   color: var(--l-text);
   font-size: 13px;
@@ -1415,11 +1473,11 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
 }
 .ui-create svg {
   flex-shrink: 0;
-  color: var(--l-text-muted);
+  color: var(--ui-inactive-ink);
 }
 .ui-create:hover {
-  border-color: var(--line-strong);
-  background-color: color-mix(in oklab, var(--l-text) 4%, var(--l-surface));
+  border-color: color-mix(in oklab, var(--l-text) 34%, var(--l-border));
+  background-color: color-mix(in oklab, var(--l-text) 8%, var(--l-surface-raised));
 }
 .ui-create:active {
   transform: scale(0.97);
@@ -1447,11 +1505,11 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
   width: min(360px, 40%);
   height: 32px;
   padding: 0 6px 0 10px;
-  border: 1px solid var(--l-border);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background-color: var(--l-surface);
   box-shadow: var(--shadow-xs);
-  color: var(--l-placeholder);
+  color: color-mix(in oklab, var(--l-text) 64%, var(--l-canvas));
   font-size: 13px;
   transform: translate(-50%, -50%);
   transition: border-color 120ms var(--ease-out);
@@ -1623,7 +1681,7 @@ html[data-design="modern"][data-platform="linux"] :is(input, textarea, [contente
 }
 
 html[data-design="modern"] [data-slot="shortcut-field"] {
-  border-color: var(--l-border);
+  border-color: var(--line-strong);
   border-radius: var(--r-md);
   background-color: var(--l-surface-raised);
   color: var(--l-text);
@@ -1658,4 +1716,312 @@ html[data-design="modern"] [data-slot="emoji-picker"] {
   background-color: var(--l-surface-overlay);
   color: var(--l-text);
   box-shadow: var(--shadow-pop);
+}
+
+/* ---------- overview dashboard ---------- */
+
+html[data-design="modern"] .ui-overview-header {
+  background-color: var(--l-canvas);
+}
+html[data-design="modern"] .ui-overview-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-xl);
+  background-color: var(--l-surface);
+  box-shadow: var(--shadow-xs);
+  text-align: left;
+  transition:
+    border-color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-stat[data-interactive="true"]:hover {
+  border-color: var(--line-strong);
+  background-color: color-mix(in oklab, var(--l-text) 2.5%, var(--l-surface));
+}
+html[data-design="modern"] .ui-overview-stat[data-interactive="true"]:active {
+  transform: scale(0.985);
+}
+html[data-design="modern"][data-glass] .ui-overview-stat[data-interactive="true"]:hover {
+  background-color: color-mix(in oklab, var(--l-surface) 72%, transparent);
+}
+html[data-design="modern"] .ui-overview-stat-value {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-overview-stat[data-accent="true"] .ui-overview-stat-value {
+  color: var(--l-accent);
+}
+html[data-design="modern"] .ui-overview-stat-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-overview-stat-hint {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .ui-overview-card {
+  padding: 16px 18px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-xl);
+  background-color: var(--l-surface);
+  box-shadow: var(--shadow-xs);
+}
+html[data-design="modern"] .ui-overview-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+html[data-design="modern"] .ui-overview-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-overview-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .ui-overview-cell {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: calc(var(--r-xs) - 1px);
+  background-color: color-mix(in oklab, var(--l-text) 8%, var(--l-canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--l-text) 10%, transparent);
+}
+html[data-design="modern"] .ui-overview-cell[data-empty="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+html[data-design="modern"] .ui-overview-cell[data-level="1"] {
+  background-color: color-mix(in oklab, var(--l-accent) 28%, var(--l-surface));
+  box-shadow: none;
+}
+html[data-design="modern"] .ui-overview-cell[data-level="2"] {
+  background-color: color-mix(in oklab, var(--l-accent) 52%, var(--l-surface));
+  box-shadow: none;
+}
+html[data-design="modern"] .ui-overview-cell[data-level="3"] {
+  background-color: color-mix(in oklab, var(--l-accent) 76%, var(--l-surface));
+  box-shadow: none;
+}
+html[data-design="modern"] .ui-overview-cell[data-level="4"] {
+  background-color: var(--l-accent);
+  box-shadow: none;
+}
+html[data-design="modern"] .ui-overview-sparkline {
+  color: var(--l-accent);
+}
+html[data-design="modern"] .ui-overview-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--l-border);
+  background-color: var(--l-surface-raised);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .ui-overview-pill[data-positive="true"] {
+  color: var(--l-accent);
+  border-color: color-mix(in oklab, var(--l-accent) 35%, var(--l-border));
+}
+html[data-design="modern"] .ui-overview-meter {
+  height: 8px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background-color: color-mix(in oklab, var(--l-text) 10%, var(--l-canvas));
+}
+html[data-design="modern"] .ui-overview-meter-fill {
+  height: 100%;
+  border-radius: var(--r-full);
+  background-color: var(--l-accent);
+  transition: width 260ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-rank-row {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 5px;
+  border-radius: var(--r-md);
+  padding: 6px 8px;
+  text-align: left;
+  transition: background-color 120ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-rank-row:hover {
+  background-color: var(--hover);
+}
+html[data-design="modern"] .ui-overview-rank-track {
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background-color: color-mix(in oklab, var(--l-text) 9%, var(--l-canvas));
+}
+html[data-design="modern"] .ui-overview-rank-fill {
+  height: 100%;
+  border-radius: var(--r-full);
+  background-color: var(--l-accent);
+}
+html[data-design="modern"] .ui-overview-list-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border-radius: var(--r-md);
+  padding: 7px 8px;
+  text-align: left;
+  transition: background-color 120ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-list-row:hover {
+  background-color: var(--hover);
+}
+html[data-design="modern"] .ui-overview-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 4px;
+}
+html[data-design="modern"] .ui-overview-task-toggle {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+html[data-design="modern"] .ui-overview-task-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-overview-task-label.is-done {
+  color: var(--l-text-muted);
+  text-decoration: line-through;
+}
+html[data-design="modern"] .ui-overview-task-note {
+  max-width: 180px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--r-sm);
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--ui-inactive-ink);
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-task-note:hover {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-overview-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background-color: color-mix(in oklab, var(--l-canvas) 86%, var(--l-text) 4%);
+  align-self: flex-start;
+}
+html[data-design="modern"] .ui-overview-tab {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-inactive-ink);
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-tab:hover {
+  color: var(--l-text);
+  background-color: var(--hover);
+}
+html[data-design="modern"] .ui-overview-tab[aria-selected="true"] {
+  background-color: var(--l-surface);
+  color: var(--l-text);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-xs);
+}
+html[data-design="modern"][data-appearance="dark"] .ui-overview-tab[aria-selected="true"] {
+  background-color: var(--l-surface-raised);
+}
+html[data-design="modern"] .ui-overview-more {
+  border-radius: var(--r-sm);
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-inactive-ink);
+  transition:
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-more:hover {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-overview-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  border: 1px solid color-mix(in oklab, var(--l-accent) 32%, var(--l-border));
+  background-color: color-mix(in oklab, var(--l-accent) 12%, transparent);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--l-accent);
+}
+html[data-design="modern"] .ui-overview-bars {
+  display: flex;
+  height: 92px;
+  align-items: flex-end;
+  gap: 5px;
+}
+html[data-design="modern"] .ui-overview-bar-col {
+  display: flex;
+  height: 100%;
+  flex: 1;
+  align-items: flex-end;
+  padding-bottom: 2px;
+}
+html[data-design="modern"] .ui-overview-bar {
+  display: block;
+  width: 100%;
+  border-radius: calc(var(--r-xs) - 1px) calc(var(--r-xs) - 1px) 2px 2px;
+  background-color: color-mix(in oklab, var(--l-text) 28%, var(--l-surface));
+  transition:
+    opacity 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+html[data-design="modern"] .ui-overview-bar[data-current="true"] {
+  background-color: var(--l-accent);
+}
+html[data-design="modern"] .ui-overview-bar[data-zero="true"] {
+  background-color: color-mix(in oklab, var(--l-text) 14%, var(--l-canvas));
+}
+html[data-design="modern"] .ui-overview-bar-col:hover .ui-overview-bar {
+  opacity: 1;
+  transform: scaleY(1.06);
+  transform-origin: bottom;
 }

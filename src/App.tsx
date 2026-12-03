@@ -11,6 +11,7 @@ import { applyShortcutSettings, canvasShortcut } from "./lib/shortcuts";
 import { setCategoryIcon } from "./lib/categoryIcons";
 import { suggestShelfIcon } from "./platform/modern/ShelfIcons";
 import { NoteSheet } from "./components/NoteSheet";
+import { OverviewPanel } from "./components/OverviewPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
@@ -96,6 +97,7 @@ export default function App() {
   const [shelfAction, setShelfAction] = useState<{ kind: "move" | "copy"; note: NoteItem } | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [showSettled, setShowSettled] = useState(false);
+  const [showOverview, setShowOverview] = useState(false);
   const [openNote, setOpenNote] = useState<OpenNote | null>(null);
   const [isNoteMaximized, setIsNoteMaximized] = useState(false);
   const [isVerticalScreen, setIsVerticalScreen] = useState(() => window.innerHeight > window.innerWidth);
@@ -330,6 +332,7 @@ export default function App() {
       try {
         const note = await tauriApi.openExternalFile(path);
         setIsSettings(false);
+        setShowOverview(false);
         setSheetClosing(false);
         setOpenNote({ note, origin: originFromCanvas() });
       } catch (err: any) {
@@ -379,6 +382,9 @@ export default function App() {
     (shelf?: string) => {
       const target = shelf ?? active ?? shelves.find((s) => s.toLowerCase() !== "uncategorized") ?? shelves[0] ?? "Uncategorized";
       const created = create(target);
+      setIsSettings(false);
+      setShowSettled(false);
+      setShowOverview(false);
       setIsNoteMaximized(false);
       setSheetClosing(false);
       setOpenNote({ note: created, origin: originFromCanvas() });
@@ -392,6 +398,7 @@ export default function App() {
     (shelf?: string) => {
       setIsSettings(false);
       setShowSettled(false);
+      setShowOverview(false);
       if (!shelf && isModern) setModernDialog("new-note");
       else newNote(shelf);
     },
@@ -523,7 +530,11 @@ export default function App() {
       } else if (shortcut === "dock") {
         toggleMini();
       } else {
-        setIsSettings((prev) => !prev);
+        setIsSettings((prev) => {
+          const next = !prev;
+          if (next) setShowOverview(false);
+          return next;
+        });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -540,6 +551,8 @@ export default function App() {
         if (imported.category !== shelf) await moveCategory(imported.id, shelf);
         notify(`Imported “${imported.title || "Untitled"}” into ${shelf}.`);
         setIsSettings(false);
+        setShowSettled(false);
+        setShowOverview(false);
         setSheetClosing(false);
         setOpenNote({ note: { ...imported, category: shelf }, origin: originFromCanvas() });
       } catch (err: any) {
@@ -558,6 +571,8 @@ export default function App() {
         const result = await workspace.importFolderAsShelf(name || undefined);
         setCategoryIcon(result.shelf, icon ?? suggestShelfIcon(result.shelf));
         setIsSettings(false);
+        setShowSettled(false);
+        setShowOverview(false);
         setActive(result.shelf);
         const n = result.imported_count;
         notify(`Imported ${n} note${n === 1 ? "" : "s"} into ${result.shelf}.`);
@@ -585,19 +600,33 @@ export default function App() {
           open={railOpen}
           settledCount={settledNotes.length}
           settledOpen={showSettled}
+          overviewOpen={showOverview}
           onOpenSettled={() => {
             setIsSettings(false);
+            setShowOverview(false);
             setShowSettled(true);
+          }}
+          onOpenOverview={() => {
+            setIsSettings(false);
+            setShowSettled(false);
+            setShowOverview(true);
           }}
           onSelect={(shelf) => {
             setIsSettings(false);
             setShowSettled(false);
+            setShowOverview(false);
             setActive(shelf);
           }}
           onNewNote={() => requestNewNote()}
           onNewShelf={() => setModernDialog("new-shelf")}
           onReorderShelves={workspace.reorderShelves}
-          onOpenSettings={() => setIsSettings((v) => !v)}
+          onOpenSettings={() =>
+            setIsSettings((v) => {
+              const next = !v;
+              if (next) setShowOverview(false);
+              return next;
+            })
+          }
           onShelfMenu={(event, shelf) => {
             const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
             setCategoryMenu({ x: event.clientX || r.right, y: event.clientY || r.bottom, shelf });
@@ -609,22 +638,38 @@ export default function App() {
           shelves={shelves}
           counts={counts}
           total={deskNotes.length}
-          active={isSettings ? "SETTINGS" : active}
+          active={isSettings ? "SETTINGS" : showOverview ? "OVERVIEW" : active}
           onSelect={(shelf) => {
             setIsSettings(false);
+            setShowOverview(false);
             setActive(shelf);
           }}
           onNew={() => {
             setIsSettings(false);
+            setShowOverview(false);
             newNote();
           }}
           onNewCategory={(name) => {
             void createCategory(name);
+            setIsSettings(false);
+            setShowOverview(false);
             setActive(name);
           }}
           open={railOpen}
           onToggle={() => setRailOpen((prev) => !prev)}
-          onOpenSettings={() => setIsSettings((v) => !v)}
+          onOpenOverview={() => {
+            setIsSettings(false);
+            setShowSettled(false);
+            setShowOverview((v) => !v);
+          }}
+          isOverview={showOverview}
+          onOpenSettings={() =>
+            setIsSettings((v) => {
+              const next = !v;
+              if (next) setShowOverview(false);
+              return next;
+            })
+          }
           isSettings={isSettings}
           onDeleteCategory={(cat) => void deleteCategory(cat)}
           onCategoryContextMenu={(event, shelf) => setCategoryMenu({ x: event.clientX, y: event.clientY, shelf })}
@@ -640,7 +685,13 @@ export default function App() {
           onQuery={setQuery}
           mini={mini}
           onToggleMini={toggleMini}
-          onOpenSettings={() => setIsSettings((v) => !v)}
+          onOpenSettings={() =>
+            setIsSettings((v) => {
+              const next = !v;
+              if (next) setShowOverview(false);
+              return next;
+            })
+          }
           isSettings={isSettings}
           sidebarOpen={railOpen}
           onToggleSidebar={() => setRailOpen((prev) => !prev)}
@@ -662,7 +713,7 @@ export default function App() {
                   minWidth: 0,
                   opacity: isNoteMaximized && !isMaxClosing ? 0 : 1,
                   pointerEvents: isNoteMaximized && !isMaxClosing ? "none" : "auto",
-                  transition: "opacity 240ms ease-out",
+                  transition: "opacity 200ms ease-out",
                 }}
                 className="relative min-w-0 min-h-0 overflow-hidden w-full h-full"
               >
@@ -689,6 +740,31 @@ export default function App() {
                     <button type="button" onClick={() => void workspace.reload()} className="btn mt-5">
                       Try again
                     </button>
+                  </div>
+                ) : showOverview ? (
+                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable" }}>
+                    <OverviewPanel
+                      notes={notes}
+                      shelves={shelves}
+                      onBack={() => setShowOverview(false)}
+                      onOpenNote={(note) => openTile(note, originFromCanvas())}
+                      onSelectShelf={(shelf) => {
+                        setShowOverview(false);
+                        setShowSettled(false);
+                        setActive(shelf);
+                      }}
+                      onOpenSettled={
+                        isModern
+                          ? () => {
+                              setShowOverview(false);
+                              setIsSettings(false);
+                              setShowSettled(true);
+                            }
+                          : undefined
+                      }
+                      onToggleTask={toggleItem}
+                      onNewNote={() => requestNewNote()}
+                    />
                   </div>
                 ) : (
                   <BentoCanvas
@@ -763,11 +839,11 @@ export default function App() {
                     ? "none"
                     : sheetClosing
                       ? isVerticalMode
-                        ? "height 280ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 280ms cubic-bezier(0.22, 1, 0.36, 1)"
-                        : "width 280ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 280ms cubic-bezier(0.22, 1, 0.36, 1)"
+                        ? "height 240ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 240ms cubic-bezier(0.22, 1, 0.36, 1)"
+                        : "width 240ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 240ms cubic-bezier(0.22, 1, 0.36, 1)"
                       : isVerticalMode
-                        ? "height 340ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 340ms cubic-bezier(0.22, 1, 0.36, 1)"
-                        : "width 340ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 340ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        ? "height 300ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 300ms cubic-bezier(0.22, 1, 0.36, 1)"
+                        : "width 300ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1)",
                 }}
               >
                 {openFresh && openNote && (
@@ -961,16 +1037,26 @@ export default function App() {
           onClose={() => setModernDialog(null)}
           onOpenNote={(note) => {
             setIsSettings(false);
+            setShowOverview(false);
             openTile(note, originFromCanvas());
           }}
           onOpenShelf={(shelf) => {
             setIsSettings(false);
             setShowSettled(false);
+            setShowOverview(false);
             setActive(shelf);
           }}
           onNewNote={() => setModernDialog("new-note")}
           onNewShelf={() => setModernDialog("new-shelf")}
-          onSettings={() => setIsSettings(true)}
+          onOverview={() => {
+            setIsSettings(false);
+            setShowSettled(false);
+            setShowOverview(true);
+          }}
+          onSettings={() => {
+            setShowOverview(false);
+            setIsSettings(true);
+          }}
           onDock={toggleMini}
         />
       )}
@@ -996,6 +1082,8 @@ export default function App() {
           onCreate={(name, icon) => {
             setModernDialog(null);
             setIsSettings(false);
+            setShowSettled(false);
+            setShowOverview(false);
             setCategoryIcon(name, icon);
             void createCategory(name);
             setActive(name);

@@ -1,5 +1,88 @@
 import { useLayoutEffect } from "react";
 
+interface PendingEntry {
+  lines: number;
+  extra: number;
+}
+
+interface CachedStyle {
+  minHeight: string;
+  clipPath: string;
+}
+
+const pendingBatch = new Map<HTMLElement, PendingEntry>();
+const cachedStyle = new WeakMap<HTMLElement, CachedStyle>();
+let microtaskQueued = false;
+
+function flushBatch(): void {
+  microtaskQueued = false;
+  if (pendingBatch.size === 0) return;
+  const entries = [...pendingBatch.entries()];
+  pendingBatch.clear();
+
+  const measured: Array<{
+    el: HTMLElement;
+    blocks: Block[];
+    targetMinHeight: string;
+    room: number;
+  }> = [];
+
+  // Read phase 1: measure every pending preview before writing any layout styles.
+  for (const [el, { lines, extra }] of entries) {
+    if (!el.isConnected) continue;
+    const box = el.getBoundingClientRect();
+    // Layout px, whatever transform a press or drag puts on the card.
+    const scale = el.offsetHeight ? box.height / el.offsetHeight : 0;
+    if (!scale) continue;
+    const blocks = measure(el, box.top, scale);
+    const content = blocks.reduce((end, block) => Math.max(end, block.bottom), 0);
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20;
+    const targetMinHeight = `${Math.min(content, lines * lineHeight + extra)}px`;
+    measured.push({ el, blocks, targetMinHeight, room: 0 });
+  }
+
+  // Write phase 1: update minHeight only when changed.
+  for (const item of measured) {
+    const prev = cachedStyle.get(item.el);
+    const curMin = prev?.minHeight ?? item.el.style.minHeight;
+    if (curMin !== item.targetMinHeight) {
+      item.el.style.minHeight = item.targetMinHeight;
+      cachedStyle.set(item.el, {
+        minHeight: item.targetMinHeight,
+        clipPath: prev?.clipPath ?? item.el.style.clipPath,
+      });
+    }
+  }
+
+  // Read phase 2: one shared layout pass across all cards after minHeight writes.
+  for (const item of measured) {
+    item.room = item.el.clientHeight;
+  }
+
+  // Write phase 2: update clipPath only when changed.
+  for (const item of measured) {
+    const cut = cleanCut(item.blocks, item.room);
+    const targetClipPath = cut === null ? "" : `inset(0 0 ${item.room - cut}px 0)`;
+    const prev = cachedStyle.get(item.el);
+    const curClip = prev?.clipPath ?? item.el.style.clipPath;
+    if (curClip !== targetClipPath) {
+      item.el.style.clipPath = targetClipPath;
+      cachedStyle.set(item.el, {
+        minHeight: prev?.minHeight ?? item.targetMinHeight,
+        clipPath: targetClipPath,
+      });
+    }
+  }
+}
+
+function scheduleMicrotask(el: HTMLElement, lines: number, extra: number): void {
+  pendingBatch.set(el, { lines, extra });
+  if (!microtaskQueued) {
+    microtaskQueued = true;
+    queueMicrotask(flushBatch);
+  }
+}
+
 /**
  * A card's preview: as tall as its note up to a cap of `lines` lines (plus `extra` px for figures),
  * stretched to fill a card its grid row made taller, and cut after the last line that fits whole.
@@ -7,39 +90,57 @@ import { useLayoutEffect } from "react";
 export function useFitPreview(el: HTMLElement | null, lines: number, extra: number): void {
   useLayoutEffect(() => {
     if (!el) return;
-    let frame = 0;
-    const fit = () => {
-      frame = 0;
-      const box = el.getBoundingClientRect();
-      // Layout px, whatever transform a press or drag puts on the card.
-      const scale = el.offsetHeight ? box.height / el.offsetHeight : 0;
-      if (!scale) return;
-      const blocks = measure(el, box.top, scale);
-      const content = blocks.reduce((end, block) => Math.max(end, block.bottom), 0);
-      const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20;
-      el.style.minHeight = `${Math.min(content, lines * lineHeight + extra)}px`;
-      const cut = cleanCut(blocks, el.clientHeight);
-      el.style.clipPath = cut === null ? "" : `inset(0 0 ${el.clientHeight - cut}px 0)`;
+    let resizeTimer = 0;
+    let ignoreNextResize = false;
+
+    const clearClipOnResize = () => {
+      const prev = cachedStyle.get(el);
+      const curClip = prev?.clipPath ?? el.style.clipPath;
+      if (curClip !== "") {
+        el.style.clipPath = "";
+        cachedStyle.set(el, {
+          minHeight: prev?.minHeight ?? el.style.minHeight,
+          clipPath: "",
+        });
+      }
     };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(fit);
+
+    const scheduleAfterResize = () => {
+      clearClipOnResize();
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = 0;
+        scheduleMicrotask(el, lines, extra);
+      }, 140);
     };
+
     // The box resizes with its card; blocks resize as fonts load and figures draw.
-    const resized = new ResizeObserver(schedule);
+    const resized = new ResizeObserver(() => {
+      if (ignoreNextResize) {
+        ignoreNextResize = false;
+        return;
+      }
+      scheduleAfterResize();
+    });
+
     const observe = () => {
       resized.disconnect();
+      ignoreNextResize = true;
       resized.observe(el);
       for (const child of el.children) resized.observe(child);
     };
+
     const replaced = new MutationObserver(() => {
       observe();
-      schedule();
+      scheduleMicrotask(el, lines, extra);
     });
-    fit();
+
+    scheduleMicrotask(el, lines, extra);
     observe();
     replaced.observe(el, { childList: true });
     return () => {
-      cancelAnimationFrame(frame);
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      pendingBatch.delete(el);
       resized.disconnect();
       replaced.disconnect();
     };

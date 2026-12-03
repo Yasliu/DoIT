@@ -8,7 +8,7 @@
   <Identity
     Name="YisoIA.DoITNotes"
     Publisher="CN=08E85B32-76FA-45CA-8214-0E2E104B88E3"
-    Version="1.2.4.0"
+    Version="1.2.5.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

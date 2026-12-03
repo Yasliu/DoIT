@@ -149,18 +149,85 @@ export function useNoteEditor({ note, edit, titleRef, onSave }: NoteEditorOption
     setItalic(isRichItalicActive());
   }, []);
 
+  /** Converts any browser-inserted `<img src="blob:...">` into a saved attachment or embedded data URI. */
+  const persistBlobImages = useCallback(
+    (body: HTMLElement) => {
+      const imgs = Array.from(body.querySelectorAll<HTMLImageElement>('img[src^="blob:"], img[src^="BLOB:"]'))
+        .filter((img) => img.getAttribute("data-blob-handled") !== "1");
+      if (imgs.length === 0) return;
+
+      const targetNoteId = noteRef.current?.id;
+      for (const img of imgs) {
+        const blobUrl = img.getAttribute("src") || "";
+        if (!blobUrl) continue;
+        img.setAttribute("data-blob-handled", "1");
+        const alt =
+          (img.alt && !/^image$/i.test(img.alt) ? img.alt : "Pasted Image").replace(/[[\]]/g, " ").trim() ||
+          "Pasted Image";
+
+        void fetch(blobUrl)
+          .then(async (resp) => {
+            if (!resp.ok) throw new Error("blob fetch failed");
+            const blob = await resp.blob();
+            const mime = (blob.type || "").split(";")[0].trim().toLowerCase() || "image/png";
+            if (!mime.startsWith("image/")) throw new Error("not an image");
+            const ext = Object.entries(IMAGE_EXT_MIME).find(([, v]) => v === mime)?.[0] ?? "png";
+            const file = new File([blob], `pasted-image.${ext}`, { type: mime });
+            const data = await readImageFile(file);
+            if (!data || !data.dataUrl) throw new Error("read failed");
+            if (!targetNoteId || noteRef.current?.id !== targetNoteId || !img.isConnected) return;
+
+            const savedPath = noteRef.current?.source_path ? null : await tauriApi.saveAttachment(data.buffer, data.mime);
+            if (!targetNoteId || noteRef.current?.id !== targetNoteId || !img.isConnected) return;
+
+            img.className = "md-img";
+            img.contentEditable = "false";
+            img.draggable = false;
+            img.alt = alt;
+            if (savedPath) {
+              rememberImageSrc(savedPath, data.dataUrl);
+              img.setAttribute("data-md", `![${alt}](${savedPath})`);
+              img.removeAttribute("data-ref");
+            } else {
+              let maxN = 0;
+              body.querySelectorAll("img[data-ref]").forEach((el) => {
+                const m = (el.getAttribute("data-ref") || "").match(/^img-(\d+)$/);
+                if (m) maxN = Math.max(maxN, parseInt(m[1], 10));
+              });
+              const refId = `img-${maxN + 1}`;
+              img.setAttribute("data-ref", refId);
+              img.setAttribute("data-md", `![${alt}][${refId}]`);
+            }
+            img.src = data.dataUrl;
+            settleImageBlocks(body);
+            const liveBody = bodyRef.current;
+            const current = noteRef.current;
+            if (liveBody && current) {
+              const md = bodyReader.current?.read() ?? "";
+              change({ content: markdownToContent(md, current.content, () => uid("line")) });
+            }
+          })
+          .catch(() => {
+            /* keep data-blob-handled="1" so stale/unreachable blob URLs are not retried on every keystroke */
+          });
+      }
+    },
+    [change],
+  );
+
   /** Reads the rich body back into the note after any change to its DOM. */
   const input = useCallback(
     () => {
       const body = bodyRef.current;
       const current = noteRef.current;
       if (!body || !current) return;
+      persistBlobImages(body);
       const markdown = bodyReader.current?.read() ?? "";
       change({ content: markdownToContent(markdown, current.content, () => uid("line")) });
       refreshFormatting();
       scrollCaretIntoView(body);
     },
-    [change, refreshFormatting],
+    [change, persistBlobImages, refreshFormatting],
   );
 
   // Fill the body when a note opens or another one replaces it (never while typing in it).
@@ -406,7 +473,7 @@ export function useNoteEditor({ note, edit, titleRef, onSave }: NoteEditorOption
         insertImages([file], alt);
       })
       .catch(() => {
-        placeEmbeddedImage(htmlImg.src, alt);
+        if (!/^blob:/i.test(htmlImg.src)) placeEmbeddedImage(htmlImg.src, alt);
       });
   };
 

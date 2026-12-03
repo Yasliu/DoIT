@@ -84,17 +84,18 @@ export function ShelfIndex(props: ShelfIndexProps) {
         aria-current={active || undefined}
         aria-description={sortable ? "Drag, or press Alt+Up or Alt+Down, to reorder" : undefined}
         className={cn(
-          "group/row flex h-9 w-full items-center gap-[1.5ch] px-[2ch] text-left whitespace-nowrap transition-colors",
+          "group/row flex h-9 w-full items-center gap-[1ch] px-[14px] text-left whitespace-nowrap transition-colors",
           active ? "bg-invert text-background" : "hover:bg-hover",
-          !open && "justify-center px-0",
         )}
       >
-        {(mark || !open) && <span className={cn("w-[2ch] shrink-0 text-center", active ? "" : "text-graph-accent")}>{mark || label.slice(0, 1)}</span>}
-        {open && (
-          <>
-            <span className="min-w-0 flex-1 truncate">{label}</span>
-            {count !== null && <span className={cn("shrink-0 tabular-nums", active ? "" : "text-graph-muted")}>{count}</span>}
-          </>
+        {(mark || !open) && <span className={cn("w-[24px] shrink-0 text-center", active ? "" : "text-graph-accent")}>{mark || label.slice(0, 1)}</span>}
+        <span className={cn("min-w-0 flex-1 truncate transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}>
+          {label}
+        </span>
+        {count !== null && (
+          <span className={cn("shrink-0 tabular-nums transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0", active ? "" : "text-graph-muted")}>
+            {count}
+          </span>
         )}
       </button>
     );
@@ -103,20 +104,17 @@ export function ShelfIndex(props: ShelfIndexProps) {
   return (
     <aside
       aria-label="Shelves"
-      className={cn("tm-rule-r flex h-full shrink-0 flex-col overflow-hidden pb-4 pt-2 transition-[width] duration-200", open ? "w-[240px]" : "w-[52px]")}
+      className={cn("tm-rule-r flex h-full shrink-0 flex-col overflow-hidden pb-4 pt-2 transition-[width] duration-[240ms] ease-[var(--ease-drawer)]", open ? "w-[240px]" : "w-[52px]")}
     >
       <button
         type="button"
         onClick={props.onNewShelf}
         title={open ? undefined : "New shelf"}
         aria-label="New shelf"
-        className={cn(
-          "tm-rule-b mb-3 flex h-10 w-full shrink-0 items-center gap-[1.5ch] px-[2ch] text-left text-graph-muted transition-colors hover:bg-hover hover:text-foreground",
-          !open && "justify-center px-0",
-        )}
+        className="tm-rule-b mb-3 flex h-10 w-full shrink-0 items-center gap-[1ch] whitespace-nowrap px-[14px] text-left text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
       >
-        <span className="w-[2ch] shrink-0 text-center">+</span>
-        {open && <span>new shelf</span>}
+        <span className="w-[24px] shrink-0 text-center">+</span>
+        <span className={cn("transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}>new shelf</span>
       </button>
       <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {row({ kind: "shelf", shelf: null }, open ? "" : "*", "all notes", total)}

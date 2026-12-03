@@ -31,6 +31,7 @@
     --invert: var(--graph-accent);
     --graph-surface: var(--background);
     --ease: cubic-bezier(0.215, 0.61, 0.355, 1);
+    --ease-drawer: cubic-bezier(0.22, 1, 0.36, 1);
     /* Set by ui/theme from the accent. */
     --tint-hue: 0;
     --tint-chroma: 0;

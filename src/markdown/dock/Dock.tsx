@@ -158,7 +158,7 @@ export function Dock() {
     shownRef.current = false;
     setShown(false);
     // In case the fade's completion never fires.
-    hideTimerRef.current = window.setTimeout(hideNow, 315);
+    hideTimerRef.current = window.setTimeout(hideNow, 340);
   }, [hideNow]);
 
   /** Maximize: the panel shrinks away, then the canvas takes over. */
@@ -167,7 +167,7 @@ export function Dock() {
     collapsingRef.current = true;
     shownRef.current = false;
     setShown(false);
-    window.setTimeout(() => void tauriApi.openCanvasMode(), 280);
+    window.setTimeout(() => void tauriApi.openCanvasMode(), 270);
     // Should the canvas not come (this page would be gone by then), the panel returns.
     window.setTimeout(() => {
       collapsingRef.current = false;
@@ -363,14 +363,14 @@ export function Dock() {
                 <button
                   type="button"
                   onClick={(e) => setShelfMenu(shelfMenu ? null : e.currentTarget.getBoundingClientRect())}
-                  className="-ml-[1ch] flex h-8 min-w-0 items-center gap-[1ch] px-[1ch] text-graph-muted hover:bg-hover hover:text-foreground"
+                  className="-ml-[1ch] flex h-9 min-w-0 items-center gap-[1ch] px-[1ch] text-[14.5px] font-medium text-graph-muted hover:bg-hover hover:text-foreground"
                 >
                   <span className="text-graph-accent">{shelfMark(activeNote.category)}</span>
                   <span className="max-w-[16ch] truncate">{cleanText(activeNote.category)}</span>
                   <span className="text-graph-frame">▾</span>
                 </button>
                 <span className="flex-1" />
-                <Glyph label="Delete note" variant="danger" size="sm" onClick={() => setDeletingNote(activeNote)}>
+                <Glyph label="Delete note" variant="danger" onClick={() => setDeletingNote(activeNote)}>
                   ⌫
                 </Glyph>
               </div>

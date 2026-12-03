@@ -80,6 +80,7 @@ export default function Canvas() {
   const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [shelfMenu, setShelfMenu] = useState<{ x: number; y: number; shelf: string } | null>(null);
   const [editShelf, setEditShelf] = useState<string | null>(null);
+  const [sheetOpening, setSheetOpening] = useState(false);
   const [sheetClosing, setSheetClosing] = useState(false);
   const wasSheetOpen = useRef(false);
   const [railOpen, setRailOpen] = useState(true);
@@ -230,6 +231,7 @@ export default function Canvas() {
   const open = useCallback((note: NoteItem, maximize = false) => {
     setIsNoteMaximized(maximize);
     setSheetClosing(false);
+    setSheetOpening(wasSheetOpen.current);
     setOpenNote(note);
   }, []);
 
@@ -239,8 +241,8 @@ export default function Canvas() {
     deepLinkUsed.current = true;
     const wanted = new URLSearchParams(window.location.search).get("note");
     const match = wanted ? notes.find((note) => note.id === wanted) : undefined;
-    if (match) setOpenNote(match);
-  }, [notes, openNote]);
+    if (match) open(match);
+  }, [notes, openNote, open]);
 
   useEffect(() => {
     wasSheetOpen.current = !!openNote;
@@ -336,6 +338,7 @@ export default function Canvas() {
   const closeSheet = useCallback(() => {
     setIsNoteMaximized(false);
     const id = openNote?.id;
+    setSheetOpening(false);
     setSheetClosing(false);
     setOpenNote(null);
     if (!id) return;
@@ -355,6 +358,7 @@ export default function Canvas() {
     (note: NoteItem) => {
       remove(note.id);
       setIsNoteMaximized(false);
+      setSheetOpening(false);
       setSheetClosing(false);
       setOpenNote(null);
       deletedRef.current = [...deletedRef.current, note];
@@ -470,7 +474,7 @@ export default function Canvas() {
   const openFresh = openNote ? (notes.find((note) => note.id === openNote.id) ?? openNote) : null;
   const isVertical = isVerticalScreen || window.innerWidth < 640;
   const isMaxClosing = sheetClosing && isNoteMaximized;
-  const drawerOpen = !!openFresh && !sheetClosing;
+  const drawerOpen = !!openFresh && sheetOpening && !sheetClosing;
 
 
   const shelfMenuItems = (shelf: string): MenuItem[] => [
@@ -528,7 +532,15 @@ export default function Canvas() {
             {view.kind === "settings" ? (
               <Settings onStoragePathChanged={() => void workspace.reload()} />
             ) : view.kind === "overview" ? (
-              <Overview notes={notes} shelves={shelves} />
+              <Overview
+                notes={notes}
+                shelves={shelves}
+                onOpenNote={(note) => open(note)}
+                onSelectShelf={(shelf) => showShelf(shelf)}
+                onOpenSettled={() => setView({ kind: "settled" })}
+                onToggleTask={toggleItem}
+                onNewNote={() => requestNewNote()}
+              />
             ) : state === "error" ? (
               <div className="flex h-full flex-col items-start justify-center px-[6ch]">
                 <p className="text-[18px] font-semibold">The workspace did not open.</p>
@@ -571,9 +583,7 @@ export default function Canvas() {
             style={{
               width: isMaxClosing ? undefined : isNoteMaximized || isVertical ? "100%" : drawerOpen ? drawerWidth : 0,
               height: isMaxClosing ? undefined : isNoteMaximized ? "100%" : isVertical ? (drawerOpen ? "54vh" : 0) : "100%",
-              padding: drawerOpen || isMaxClosing ? 12 : 0,
-              paddingLeft: !isVertical && !isNoteMaximized && drawerOpen ? 4 : undefined,
-              transition: isResizingSheet || isMaxClosing ? "none" : `${isVertical ? "height" : "width"} ${sheetClosing ? 240 : 300}ms var(--ease), padding 200ms var(--ease)`,
+              transition: isResizingSheet || isMaxClosing ? "none" : `${isVertical ? "height" : "width"} ${sheetClosing ? 240 : 300}ms var(--ease-drawer)`,
             }}
           >
             {openFresh && (
@@ -588,6 +598,7 @@ export default function Canvas() {
                 isMaximized={isNoteMaximized}
                 onToggleMaximize={() => setIsNoteMaximized((v) => !v)}
                 isBottomMode={isVertical}
+                onOpening={() => setSheetOpening(true)}
                 onClosing={() => setSheetClosing(true)}
                 onCommit={commitSheet}
                 onClose={closeSheet}

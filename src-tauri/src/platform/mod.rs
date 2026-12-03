@@ -47,6 +47,7 @@
 //! - `install_rpm(bytes)`: install a verified rpm update (Linux; one password prompt).
 //! - `documents_dir()`: the user's Documents folder (default parent of the notes folder).
 //! - `system_fonts()`: installed font family names, sorted and deduplicated.
+//! - `print_html_to_pdf(app, html, output_path)`: renders a standalone HTML document to an A4 PDF file.
 
 #[cfg(windows)]
 mod windows;
@@ -91,7 +92,7 @@ pub type PillInputHandler = Box<dyn Fn(PillInput) + Send + Sync>;
 pub use os::{
     attach_pill, present_pill, ensure_always_on_top,
     config_dir, desktop_shortcuts_work, dock_drag_by_app, documents_dir, focus_window, global_shortcuts_work, has_tray, init, install_rpm, is_store_package, hide_quietly, keep_wm_from_moving, monitor_of_window, prepare_webview, release_webview,
-    make_visible, map_invisibly, set_desktop_shortcut, set_webview_memory_level, set_window_bounds,
+    make_visible, map_invisibly, print_html_to_pdf, set_desktop_shortcut, set_webview_memory_level, set_window_bounds,
     system_fonts, trim_memory, work_area,
     BROWSER_ARGS, DOCK_WINDOW_RESIZABLE, TRAY_SKIPS_TASKBAR,
 };

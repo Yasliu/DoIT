@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronsLeft, ChevronsRight, FileDown, FolderInput, FolderPlus, Palette, Plus, Settings, Trash2, X } from "lucide-react";
+import { BarChart3, Check, ChevronsLeft, ChevronsRight, FileDown, FolderInput, FolderPlus, Palette, Plus, Settings, Trash2, X } from "lucide-react";
 import { Mark } from "./Mark";
 import { accentFor, cleanText, cx, initials } from "../lib/text";
 import { CATEGORY_ICONS, getCategoryIconName } from "../lib/categoryIcons";
@@ -14,6 +14,8 @@ interface SidebarProps {
   onNewCategory?: (name: string) => void;
   open: boolean;
   onToggle: () => void;
+  onOpenOverview?: () => void;
+  isOverview?: boolean;
   onOpenSettings?: () => void;
   isSettings?: boolean;
   onDeleteCategory?: (shelf: string) => void;
@@ -33,6 +35,8 @@ export function Sidebar({
   onNewCategory,
   open,
   onToggle,
+  onOpenOverview,
+  isOverview,
   onOpenSettings,
   isSettings,
   onDeleteCategory,
@@ -418,6 +422,36 @@ export function Sidebar({
             className="h-px bg-white/[0.06] mb-2.5"
           />
           <div className="space-y-1 w-full">
+            {onOpenOverview && (
+              <button
+                type="button"
+                onClick={onOpenOverview}
+                style={{
+                  width: open ? "100%" : 36,
+                  transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms",
+                }}
+                className={cx(
+                  "h-8 rounded-[8px] text-[12px] transition-colors duration-150 cursor-pointer flex items-center overflow-hidden shrink-0",
+                  isOverview && !isSettings
+                    ? "bg-white/[0.1] text-white font-medium"
+                    : "text-ink-3 hover:bg-white/[0.05] hover:text-ink-1",
+                )}
+                title="Overview"
+              >
+                <div className="size-9 grid place-items-center shrink-0">
+                  <BarChart3 size={14.5} strokeWidth={1.8} />
+                </div>
+                <span
+                  className={cx(
+                    "text-left truncate whitespace-nowrap ml-1 text-[12px] transition-opacity duration-150 ease-out",
+                    open ? "opacity-100" : "opacity-0 pointer-events-none",
+                  )}
+                >
+                  Overview
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenSettings}

@@ -1,6 +1,5 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import React, { useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
 import { CircleCheck, Maximize2, Undo2 } from "lucide-react";
 import type { NoteItem } from "../api/tauriBridge";
 import { fontStack } from "../api/tauriBridge";
@@ -37,17 +36,9 @@ function NoteTileComponent({
   onContextMenu,
   onToggleSettled,
 }: NoteTileProps) {
-  const [hovered, setHovered] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const density = densityOf(note);
   const accent = accentFor(note.category, shelves);
-
-  // Subtle, soft organic lift (eliminated harsh bubble bounce)
-  const transform = pressed && !dragging
-    ? "translate3d(0, 0, 0) scale(0.995)"
-    : hovered && !dragging
-      ? "translate3d(0, -1.5px, 0)"
-      : "none";
 
   const rawMode = note.format === "txt";
   const empty = note.content.every((item) => item.text.trim().length === 0);
@@ -58,15 +49,14 @@ function NoteTileComponent({
   const done = note.content.filter((item) => item.is_todo && item.completed).length;
 
   return (
-    <motion.article
+    <article
       role="button"
       tabIndex={0}
       aria-label={`Open note: ${cleanText(note.title) || "Untitled"}`}
       data-note-id={note.id}
+      data-pressed={pressed || undefined}
       data-dragging={dragging || undefined}
       onPointerDown={(event) => onArm(event, note)}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -80,7 +70,6 @@ function NoteTileComponent({
       }}
       style={{
         minHeight: density.minHeight,
-        transform,
       }}
       className={cx(
         "card group relative flex flex-col h-full min-w-[190px] p-[17px] text-left outline-none",
@@ -311,7 +300,7 @@ function NoteTileComponent({
           </span>
         </div>
       </div>
-    </motion.article>
+    </article>
   );
 }
 

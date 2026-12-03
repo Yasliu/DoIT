@@ -709,6 +709,25 @@ export const tauriApi = {
     }
   },
 
+  async exportNotePdf(html: string, defaultFileName: string, sourcePath?: string): Promise<string | null> {
+    if (!isTauri()) {
+      const win = window.open("", "_blank");
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        win.print();
+      }
+      return null;
+    }
+    return await invoke<string | null>("export_note_pdf", {
+      html,
+      defaultFileName,
+      sourcePath: sourcePath ?? null,
+    });
+  },
+
   async getSystemFonts(): Promise<string[]> {
     if (isTauri()) {
       try {

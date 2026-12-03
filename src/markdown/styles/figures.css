@@ -19,8 +19,8 @@
     --graph-accent: oklch(0.5 0.18 255);
     --graph-accent-2: oklch(0.58 0.14 70);
     --graph-accent-3: oklch(0.5 0.12 165);
-    --graph-frame: oklch(0.205 0 0 / 0.28);
-    --graph-muted: oklch(0.52 0 0);
+    --graph-frame: oklch(0.205 0 0 / 0.34);
+    --graph-muted: oklch(0.46 0 0);
     --graph-faint: oklch(0.82 0 0);
     --contrast-14: oklch(0.88 0 0);
     --contrast-23: oklch(0.76 0 0);
@@ -32,8 +32,8 @@
     --graph-accent: oklch(0.7 0.12 255);
     --graph-accent-2: oklch(0.78 0.12 70);
     --graph-accent-3: oklch(0.78 0.1 165);
-    --graph-frame: oklch(0.52 0 0);
-    --graph-muted: oklch(0.66 0 0);
+    --graph-frame: oklch(0.56 0 0);
+    --graph-muted: oklch(0.72 0 0);
     --graph-faint: oklch(0.36 0 0);
     --contrast-14: oklch(0.3 0 0);
     --contrast-23: oklch(0.4 0 0);

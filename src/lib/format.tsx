@@ -337,6 +337,12 @@ export function rememberImageSrc(path: string, dataUrl: string): void {
   if (key && dataUrl) imagePreviewCache.set(key, dataUrl);
 }
 
+/** Returns a cached in-memory data-URL preview for a relative attachment path, if present. */
+export function getCachedImageSrc(path: string): string | null {
+  const key = path.trim().replace(/^\.[\\/]/, "");
+  return key ? (imagePreviewCache.get(key) ?? null) : null;
+}
+
 /** Maps a markdown image path to something the webview can load (Tauri asset protocol for local files). */
 function resolveImageSrc(raw: string): string | null {
   const p = raw.trim().replace(/^<|>$/g, "");

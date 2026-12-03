@@ -25,7 +25,7 @@ const VARIANTS = {
     raw: "text-[13px]",
     rich: (maximized: boolean) =>
       cx(
-        "w-full min-h-[300px] whitespace-pre-wrap break-words bg-transparent text-ink-2 outline-none scroll select-text transition-all",
+        "w-full min-h-[300px] whitespace-pre-wrap break-words bg-transparent text-ink-2 outline-none scroll select-text",
         maximized ? "text-[16.5px] leading-[1.8]" : "text-[15.5px] leading-relaxed",
       ),
     richBox: "min-h-[220px]",

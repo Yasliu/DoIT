@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
-import { FileText, FolderPlus, LayoutGrid, PanelBottomOpen, Settings, SquarePen } from "lucide-react";
+import { BarChart3, FileText, FolderPlus, LayoutGrid, PanelBottomOpen, Settings, SquarePen } from "lucide-react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { CATEGORY_ICONS, getCategoryIconName } from "../../lib/categoryIcons";
 import { TABLE_META_RE } from "../../lib/format";
@@ -14,6 +14,7 @@ interface ModernSpotlightProps {
   onOpenShelf: (shelf: string | null) => void;
   onNewNote: () => void;
   onNewShelf: () => void;
+  onOverview?: () => void;
   onSettings: () => void;
   onDock: () => void;
 }
@@ -107,6 +108,7 @@ export function ModernSpotlight(props: ModernSpotlightProps) {
       [
         { key: "new-note", label: "New note", icon: <SquarePen size={16} />, meta: "Ctrl N", run: props.onNewNote },
         { key: "new-shelf", label: "New shelf", icon: <FolderPlus size={16} />, run: props.onNewShelf },
+        ...(props.onOverview ? [{ key: "overview", label: "Overview", icon: <BarChart3 size={16} />, run: props.onOverview }] : []),
         { key: "dock", label: "Switch to Docking Mode", icon: <PanelBottomOpen size={16} />, meta: "Ctrl J", run: props.onDock },
         { key: "settings", label: "Settings", icon: <Settings size={16} />, meta: "Ctrl ,", run: props.onSettings },
       ] as const

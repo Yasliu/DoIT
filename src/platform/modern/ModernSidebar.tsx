@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, Reorder } from "motion/react";
-import { CircleCheck, FolderPlus, MoreHorizontal, Settings, SquarePen } from "lucide-react";
+import { BarChart3, CircleCheck, FolderPlus, MoreHorizontal, Settings, SquarePen } from "lucide-react";
 import { Mark } from "../../components/Mark";
 import { cleanText, cx } from "../../lib/text";
 import { shelfIcon } from "./ModernSpotlight";
@@ -16,7 +16,10 @@ interface ModernSidebarProps {
   settledCount: number;
   /** The Settled view is showing instead of a shelf. */
   settledOpen: boolean;
+  /** The Overview dashboard is showing instead of a shelf. */
+  overviewOpen: boolean;
   onOpenSettled: () => void;
+  onOpenOverview: () => void;
   onSelect: (shelf: string | null) => void;
   onNewNote: () => void;
   onNewShelf: () => void;
@@ -30,7 +33,7 @@ const isUncategorized = (shelf: string) => shelf.toLowerCase() === "uncategorize
 
 /** The modern sidebar, laid out like T3 Code's: create on top, the shelves, then Settings. */
 export function ModernSidebar(props: ModernSidebarProps) {
-  const { shelves, counts, total, active, isSettings, open, settledCount, settledOpen } = props;
+  const { shelves, counts, total, active, isSettings, open, settledCount, settledOpen, overviewOpen } = props;
   const [, setIconsVersion] = useState(0);
 
   useEffect(() => {
@@ -64,7 +67,7 @@ export function ModernSidebar(props: ModernSidebarProps) {
   };
 
   const row = (key: string | null, label: string, count: number, sortable: boolean) => {
-    const selected = !isSettings && !settledOpen && active === key;
+    const selected = !isSettings && !settledOpen && !overviewOpen && active === key;
     const editable = key !== null && !isUncategorized(key);
     return (
       <>
@@ -175,7 +178,7 @@ export function ModernSidebar(props: ModernSidebarProps) {
         <button
           type="button"
           className="ui-row"
-          data-active={(settledOpen && !isSettings) || undefined}
+          data-active={(settledOpen && !isSettings && !overviewOpen) || undefined}
           onClick={props.onOpenSettled}
           title={open ? undefined : "Settled"}
           aria-label={`Settled, ${settledCount} note${settledCount === 1 ? "" : "s"}`}
@@ -185,6 +188,19 @@ export function ModernSidebar(props: ModernSidebarProps) {
           </span>
           {open && <span className="ui-row-label">Settled</span>}
           {open && <span className="ui-row-count">{settledCount}</span>}
+        </button>
+        <button
+          type="button"
+          className="ui-row"
+          data-active={(overviewOpen && !isSettings) || undefined}
+          onClick={props.onOpenOverview}
+          title={open ? undefined : "Overview"}
+          aria-label="Overview"
+        >
+          <span className="ui-row-icon">
+            <BarChart3 size={16} />
+          </span>
+          {open && <span className="ui-row-label">Overview</span>}
         </button>
         <button
           type="button"

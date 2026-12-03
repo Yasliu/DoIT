@@ -19,6 +19,8 @@ interface NoteSheetProps {
   onSettledChange?: (note: NoteItem) => void;
   /** True when switching notes while the drawer is already open (skip the slide-in). */
   instant?: boolean;
+  /** Fired the moment the entry slide starts so the canvas can reserve the space together. */
+  onOpening?: () => void;
   /** Fired the moment the exit slide starts so the canvas can reclaim the space. */
   onClosing?: () => void;
   width?: number;
@@ -40,6 +42,7 @@ export function NoteSheet({
   onDelete,
   onSettledChange,
   instant = false,
+  onOpening,
   onClosing,
   width,
   onResizeWidth,
@@ -143,6 +146,7 @@ export function NoteSheet({
       if (started) return;
       started = true;
       setPhase("in");
+      onOpening?.();
     };
     const id = requestAnimationFrame(start);
     const timer = window.setTimeout(start, 120);
@@ -190,11 +194,15 @@ export function NoteSheet({
     draftRef.current = clean;
     if (!clean.source_path) commitRef.current(clean);
 
-    onClosing?.();
     if (frame.current) frame.current.style.pointerEvents = "none";
     setPhase("in");
-    requestAnimationFrame(() => requestAnimationFrame(() => setPhase("out")));
-    phaseTimer.current = window.setTimeout(() => onClose(), 260);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        onClosing?.();
+        setPhase("out");
+      }),
+    );
+    phaseTimer.current = window.setTimeout(() => onClose(), 275);
   };
   closeRef.current = close;
 
@@ -288,36 +296,39 @@ export function NoteSheet({
           if (e.target === e.currentTarget && e.propertyName === "transform" && phase === "in") setPhase("settled");
         }}
         style={{
+          width: !isMaximized && !isBottomMode ? (width ? `${width}px` : "100%") : "100%",
+          height: !isMaximized && isBottomMode ? "54vh" : "100%",
+          padding: !isMaximized && !isBottomMode ? "20px 12px 12px 4px" : "20px 12px 12px 12px",
           transform: phase === "out" ? offscreen : phase === "settled" || isMaximized || phase === "in" ? "none" : offscreen,
           opacity: phase === "pre" ? 0 : 1,
           transition:
             phase === "out"
-              ? "transform 240ms var(--ease), opacity 200ms ease-out"
+              ? "transform 240ms var(--ease-drawer), opacity 200ms ease-out"
               : phase === "in"
-                ? "transform 300ms var(--ease), opacity 200ms ease-out"
+                ? "transform 300ms var(--ease-drawer), opacity 200ms ease-out"
                 : "none",
           willChange: phase === "settled" ? "auto" : "transform",
         }}
         className="relative z-30 h-full w-full outline-none"
       >
-        <Frame className="tm-layer flex h-full flex-col pb-2 pt-5" surface="var(--background)">
-          <span className="absolute right-[1.5ch] top-0 z-20 flex -translate-y-1/2 items-center bg-background px-[0.5ch]">
+        <Frame className="tm-layer flex h-full flex-col pb-2 pt-6" surface="var(--background)">
+          <span className="absolute right-[1.5ch] top-0 z-20 flex -translate-y-1/2 items-center gap-[0.25ch] bg-background px-[0.6ch]">
             {!external && onSettledChange && (
-              <Glyph label={draft.is_settled ? "Bring back to its shelf" : "Settle: put away, search still finds it"} onClick={toggleSettled}>
+              <Glyph label={draft.is_settled ? "Bring back to its shelf" : "Settle: put away, search still finds it"} size={isMaximized ? "lg" : "md"} onClick={toggleSettled}>
                 {draft.is_settled ? "↺" : "✓"}
               </Glyph>
             )}
             {!external && (
-              <Glyph label="Delete note" variant="danger" onClick={() => setShowDeleteConfirm(true)}>
+              <Glyph label="Delete note" variant="danger" size={isMaximized ? "lg" : "md"} onClick={() => setShowDeleteConfirm(true)}>
                 ⌫
               </Glyph>
             )}
             {onToggleMaximize && (
-              <Glyph label={isMaximized ? "Restore the drawer" : "Full size"} onClick={onToggleMaximize}>
+              <Glyph label={isMaximized ? "Restore the drawer" : "Full size"} size={isMaximized ? "lg" : "md"} onClick={onToggleMaximize}>
                 {isMaximized ? "⤡" : "⤢"}
               </Glyph>
             )}
-            <Glyph label="Close note (Esc)" onClick={close}>
+            <Glyph label="Close note (Esc)" size={isMaximized ? "lg" : "md"} onClick={close}>
               ×
             </Glyph>
           </span>
@@ -335,7 +346,7 @@ export function NoteSheet({
           <div className={cn("flex shrink-0 items-center gap-[1ch] pb-3", isMaximized ? "px-10" : "px-6")}>
             {external ? (
               <>
-                <span title={draft.source_path} className="min-w-0 truncate text-[13px] text-graph-muted">
+                <span title={draft.source_path} className="min-w-0 truncate text-[14px] text-graph-muted">
                   {draft.source_path}
                 </span>
                 {saveError && (
@@ -352,7 +363,10 @@ export function NoteSheet({
                 type="button"
                 onClick={(e) => setShelfMenu(shelfMenu ? null : e.currentTarget.getBoundingClientRect())}
                 aria-expanded={!!shelfMenu}
-                className="-ml-[1ch] flex h-8 items-center gap-[1ch] px-[1ch] text-graph-muted hover:bg-hover hover:text-foreground"
+                className={cn(
+                  "-ml-[1ch] flex items-center gap-[1ch] px-[1ch] font-medium text-graph-muted hover:bg-hover hover:text-foreground",
+                  isMaximized ? "h-10 text-[16px]" : "h-9 text-[15px]",
+                )}
               >
                 <span className="text-graph-accent">{shelfMark(draft.category)}</span>
                 <span className="max-w-[24ch] truncate">{cleanText(draft.category)}</span>
@@ -362,10 +376,13 @@ export function NoteSheet({
           </div>
 
           <div className={cn("tm-rule-b shrink-0 pb-3", isMaximized ? "px-10" : "px-6")}>
-            <Toolbar editor={editor} note={draft} onMode={setMode} onFont={(font) => edit({ font_family: font })} zoom={zoom} compact={!isMaximized && (width ?? 600) < 520} />
+            <Toolbar editor={editor} note={draft} onMode={setMode} onFont={(font) => edit({ font_family: font })} zoom={zoom} compact={!isMaximized && (width ?? 600) < 520} maximized={isMaximized} />
           </div>
 
-          <div className={cn("min-h-0 flex-1 overflow-auto", isMaximized ? "px-12" : "px-8")}>
+          <div
+            className={cn("min-h-0 flex-1 overflow-auto", isMaximized ? "px-12" : "px-8")}
+            style={{ overscrollBehaviorY: "contain", contain: "layout style" }}
+          >
             <div className={cn("mx-auto w-full pb-12 pt-8", isMaximized ? "max-w-[88ch]" : "max-w-[80ch]")} style={zoom.value !== 100 ? { zoom: `${zoom.value}%` } : undefined}>
                 <input
                   ref={titleRef}

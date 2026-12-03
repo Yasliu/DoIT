@@ -145,6 +145,7 @@ pub fn run() {
             commands::files::scan_markdown_folder,
             commands::files::pick_and_scan_folder,
             commands::files::import_folder_as_shelf,
+            commands::files::export_note_pdf,
             commands::settings::get_settings,
             commands::settings::get_default_storage_path,
             commands::settings::update_settings,

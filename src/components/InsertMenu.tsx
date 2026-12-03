@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bookmark,
   Code,
+  FileDown,
   Highlighter,
   Image as ImageIcon,
   Link2,
@@ -35,6 +36,7 @@ interface InsertMenuProps {
   onInsertHighlight: () => void;
   onInsertSubscript: () => void;
   onInsertSuperscript: () => void;
+  onExportPdf?: () => void;
   hasMedia?: boolean;
   large?: boolean;
   compact?: boolean;
@@ -57,6 +59,7 @@ export function InsertMenu({
   onInsertHighlight,
   onInsertSubscript,
   onInsertSuperscript,
+  onExportPdf,
   hasMedia = false,
   large = false,
   compact = false,
@@ -403,6 +406,31 @@ export function InsertMenu({
                   [^1]
                 </kbd>
               </button>
+
+              {onExportPdf && (
+                <>
+                  <div className="h-px bg-white/[0.08] my-1" />
+                  <div className="px-2.5 pt-1 pb-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white/40">
+                    Export
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      onExportPdf();
+                    }}
+                    className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2">
+                      <FileDown size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
+                      <span>Export as PDF</span>
+                    </div>
+                    <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
+                      A4
+                    </kbd>
+                  </button>
+                </>
+              )}
             </div>
           </>,
           document.body,

@@ -15,11 +15,9 @@ export function ReleaseLog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="what's new" onClose={onClose} width={620}>
       <Changelog version={`v${APP_VERSION}`} frame="none">
-        <Change type="fix">Windows dock pill and quick note: the global shortcut toggles reliably, the pill no longer collapses in a flash, and the dock panel warms up on hover.</Change>
-        <Change type="change">The emoji picker stays ready in the background, so it opens without a wait.</Change>
-        <Change type="change">Shelf pickers stay centred in the window whatever the sidebar does.</Change>
-        <Change type="add">A what's-new button in Settings.</Change>
-        <Change type="add">Fedora .rpm installs update themselves, alongside .deb, AppImage and Windows.</Change>
+        <Change type="add">Export any open note directly to a white A4 PDF (including embedded images, highlights, checklists, and adaptive wide tables) while leaving the original Markdown untouched.</Change>
+        <Change type="change">Smoother scrolling across the notes canvas and inside open note editors.</Change>
+        <Change type="fix">Synchronized Modern editor drawer open and close transitions.</Change>
       </Changelog>
       <div className="tm-rule-t mt-6 flex items-center justify-between pt-5">
         <Btn variant="ghost" onClick={openChangelog}>

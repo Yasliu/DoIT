@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tauriApi, type NoteItem } from "../../api/tauriBridge";
+import { exportNoteAsPdf } from "../../lib/pdfExport";
 import { NOTE_FONTS, fontStack, isMonoFont } from "./fonts";
 import {
   applyBlockquote,
@@ -35,7 +36,80 @@ interface ToolbarProps {
   zoom: Zoom;
   /** The dock's narrower layout. */
   compact?: boolean;
+  /** Maximized canvas sheet hint before ResizeObserver measures actual bar width. */
+  maximized?: boolean;
 }
+
+export interface ToolbarLayout {
+  tier: "roomy" | "medium" | "compact";
+  /** Shows the active typeface name beside `Aa` when there is room. */
+  showFontName: boolean;
+  /** Shows inline `│` dividers between groups when everything fits on one line. */
+  showSeparators: boolean;
+}
+
+/** Picks toolbar density and wrapping behavior from the measured bar width so controls never clip. */
+export function toolbarLayout(width: number): ToolbarLayout {
+  if (width >= 700) {
+    return { tier: "roomy", showFontName: true, showSeparators: true };
+  }
+  if (width >= 580) {
+    return { tier: "medium", showFontName: true, showSeparators: true };
+  }
+  if (width >= 500) {
+    return { tier: "medium", showFontName: false, showSeparators: true };
+  }
+  return { tier: "compact", showFontName: false, showSeparators: false };
+}
+
+const SIZES: Record<
+  ToolbarLayout["tier"],
+  {
+    bar: string;
+    mode: string;
+    font: string;
+    fontName: string;
+    heading: string;
+    glyph: string;
+    symbolGlyph: string;
+    zoom: string;
+    sep: string;
+  }
+> = {
+  roomy: {
+    bar: "gap-x-[0.5ch] gap-y-2",
+    mode: "h-[38px] px-[1.35ch] text-[13.5px] font-semibold uppercase tracking-[0.08em]",
+    font: "h-[38px] gap-[0.6ch] px-[1.2ch] text-[14.5px]",
+    fontName: "max-w-[16ch]",
+    heading: "h-[38px] gap-[0.5ch] px-[1.2ch] text-[15px]",
+    glyph: "w-[38px] h-[38px] text-[17px]",
+    symbolGlyph: "w-[38px] h-[38px] text-[19px]",
+    zoom: "h-[38px] min-w-[5.5ch] px-[0.5ch] text-[13.5px]",
+    sep: "px-[0.45ch] text-[16px]",
+  },
+  medium: {
+    bar: "gap-x-[0.35ch] gap-y-1.5",
+    mode: "h-[34px] px-[1.1ch] text-[13px] font-semibold uppercase tracking-[0.08em]",
+    font: "h-[34px] gap-[0.5ch] px-[1ch] text-[14px]",
+    fontName: "max-w-[10ch]",
+    heading: "h-[34px] gap-[0.45ch] px-[1ch] text-[14.5px]",
+    glyph: "w-[34px] h-[34px] text-[16px]",
+    symbolGlyph: "w-[34px] h-[34px] text-[18px]",
+    zoom: "h-[34px] min-w-[5ch] px-[0.4ch] text-[13px]",
+    sep: "px-[0.3ch] text-[15px]",
+  },
+  compact: {
+    bar: "gap-x-[0.5ch] gap-y-1.5",
+    mode: "h-8 px-[0.95ch] text-[12.5px] font-semibold uppercase tracking-[0.08em]",
+    font: "h-8 gap-[0.4ch] px-[0.85ch] text-[13.5px]",
+    fontName: "",
+    heading: "h-8 gap-[0.4ch] px-[0.85ch] text-[14px]",
+    glyph: "w-8 h-8 text-[15px]",
+    symbolGlyph: "w-8 h-8 text-[17px]",
+    zoom: "h-8 min-w-[4.8ch] px-[0.3ch] text-[12.5px]",
+    sep: "px-[0.25ch] text-[14px]",
+  },
+};
 
 type Open = null | "font" | "heading" | "insert" | "figure";
 
@@ -66,15 +140,43 @@ function useHeadingLevel(body: React.RefObject<HTMLElement | null>) {
  * The formatting line above a note, shared by the canvas sheet and the dock panel:
  * `md|txt  font  B I  ¶  +  ☺  − 100% +`. Every control keeps the editor's caret.
  */
-export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false }: ToolbarProps) {
+export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, maximized = false }: ToolbarProps) {
   const rawMode = editor.rawMode;
   const [open, setOpen] = useState<Open>(null);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [level, setLevel] = useHeadingLevel(editor.bodyRef);
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [fontQuery, setFontQuery] = useState("");
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [layout, setLayout] = useState<ToolbarLayout>(() => toolbarLayout(maximized ? 760 : compact ? 380 : 600));
   const savedRange = useRef<Range | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const applyWidth = (w: number) => {
+      if (w <= 0) return;
+      const next = toolbarLayout(w);
+      setLayout((prev) =>
+        prev.tier === next.tier &&
+        prev.showFontName === next.showFontName &&
+        prev.showSeparators === next.showSeparators
+          ? prev
+          : next,
+      );
+    };
+    if (el.offsetWidth > 0) applyWidth(el.offsetWidth);
+    else setLayout(toolbarLayout(maximized ? 760 : compact ? 380 : 600));
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        applyWidth(entry.contentRect.width);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [compact, maximized]);
 
   useEffect(() => {
     if (open !== "font" || systemFonts.length) return;
@@ -152,6 +254,16 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false }:
     { key: "sub", glyph: "₂", label: "subscript", hint: "~2~", run: act(applySubscript) },
     { key: "sup", glyph: "²", label: "superscript", hint: "^2^", run: act(applySuperscript) },
     { key: "fn", glyph: "†", label: "footnote", hint: "[^1]", run: act(applyFootnote) },
+    {
+      key: "export-pdf",
+      section: " ",
+      glyph: "⇩",
+      label: "export as pdf",
+      hint: "A4",
+      run: () => {
+        void exportNoteAsPdf(note, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
+      },
+    },
   ];
 
   const figureItems: MenuItem[] = FIGURES.map((figure) => ({
@@ -173,10 +285,16 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false }:
   }));
 
   const keep = (e: React.MouseEvent) => e.preventDefault();
-  const sep = <span aria-hidden="true" className="px-[0.5ch] text-graph-faint">│</span>;
+  const sz = SIZES[layout.tier];
+  const sep =
+    layout.showSeparators || rawMode ? (
+      <span aria-hidden="true" className={cn("shrink-0 text-graph-faint", sz.sep)}>
+        │
+      </span>
+    ) : null;
 
   return (
-    <div className={cn("flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]", compact ? "gap-0" : "gap-[0.5ch]")}>
+    <div ref={barRef} className={cn("flex min-w-0 flex-wrap items-center", sz.bar)}>
       <div role="group" aria-label="Editor mode" className="flex shrink-0 items-center">
         {(["md", "txt"] as const).map((mode) => {
           const on = (mode === "txt") === rawMode;
@@ -188,7 +306,7 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false }:
               onMouseDown={keep}
               onClick={() => onMode(mode === "txt")}
               title={mode === "md" ? "MD: rendered Markdown, saved as .md" : "TXT: the raw source, saved as .txt"}
-              className={cn("h-6 px-[1ch] text-[11px] uppercase tracking-[0.08em] transition-colors", on ? "bg-invert text-background" : "text-graph-muted hover:text-foreground")}
+              className={cn("transition-colors", sz.mode, on ? "bg-invert text-background" : "text-graph-muted hover:text-foreground")}
             >
               {mode}
             </button>
@@ -198,67 +316,79 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false }:
 
       {!rawMode && (
         <>
-          {sep}
-          <button
-            type="button"
-            onMouseDown={keep}
-            onClick={toggle("font")}
-            aria-expanded={open === "font"}
-            title={`Note typeface: ${note.font_family || "Geist Mono"}`}
-            className="flex h-6 shrink-0 items-center gap-[0.5ch] px-[1ch] text-[12px] text-graph-muted hover:bg-hover hover:text-foreground"
-          >
-            Aa
-            {!compact && <span className="max-w-[12ch] truncate">{(note.font_family || "geist mono").toLowerCase()}</span>}
-            <span className="text-graph-frame">▾</span>
-          </button>
-          {sep}
-          <Glyph label="Bold (Ctrl+B)" size="sm" on={editor.bold} onMouseDown={keep} onClick={() => editor.format("bold")} className="font-bold">
-            B
-          </Glyph>
-          <Glyph label="Italic (Ctrl+I)" size="sm" on={editor.italic} onMouseDown={keep} onClick={() => editor.format("italic")} className="italic">
-            I
-          </Glyph>
-          <button
-            type="button"
-            onMouseDown={keep}
-            onClick={toggle("heading")}
-            aria-expanded={open === "heading"}
-            title="Text style"
-            className="flex h-6 shrink-0 items-center gap-[0.5ch] px-[1ch] text-[12px] text-graph-muted hover:bg-hover hover:text-foreground"
-          >
-            {HEADINGS[level]?.short ?? "¶"}
-            <span className="text-graph-frame">▾</span>
-          </button>
-          <Glyph label="Insert blocks and marks" size="sm" on={open === "insert"} onMouseDown={keep} onClick={toggle("insert")}>
-            +
-          </Glyph>
-          <Glyph label="Insert a figure" size="sm" on={open === "figure"} onMouseDown={keep} onClick={toggle("figure")}>
-            ◫
-          </Glyph>
-          <Glyph
-            label="Emoji (:name:)"
-            size="sm"
-            on={Boolean(editor.emojiAnchor)}
-            onMouseDown={keep}
-            onClick={(e) => {
-              setOpen(null);
-              editor.toggleEmojiPicker(e.currentTarget.getBoundingClientRect());
-            }}
-          >
-            ☺
-          </Glyph>
+          <div className="flex shrink-0 items-center">
+            {sep}
+            <button
+              type="button"
+              onMouseDown={keep}
+              onClick={toggle("font")}
+              aria-expanded={open === "font"}
+              title={`Note typeface: ${note.font_family || "Geist Mono"}`}
+              className={cn("flex shrink-0 items-center text-graph-muted hover:bg-hover hover:text-foreground", sz.font)}
+            >
+              Aa
+              {layout.showFontName && (
+                <span className={cn("truncate", sz.fontName)}>{(note.font_family || "geist mono").toLowerCase()}</span>
+              )}
+              <span className="text-graph-frame">▾</span>
+            </button>
+          </div>
+          <div className="flex shrink-0 items-center">
+            {sep}
+            <Glyph label="Bold (Ctrl+B)" on={editor.bold} onMouseDown={keep} onClick={() => editor.format("bold")} className={cn("font-bold", sz.glyph)}>
+              B
+            </Glyph>
+            <Glyph label="Italic (Ctrl+I)" on={editor.italic} onMouseDown={keep} onClick={() => editor.format("italic")} className={cn("italic", sz.glyph)}>
+              I
+            </Glyph>
+            <button
+              type="button"
+              onMouseDown={keep}
+              onClick={toggle("heading")}
+              aria-expanded={open === "heading"}
+              title="Text style"
+              className={cn("flex shrink-0 items-center text-graph-muted hover:bg-hover hover:text-foreground", sz.heading)}
+            >
+              {HEADINGS[level]?.short ?? "¶"}
+              <span className="text-graph-frame">▾</span>
+            </button>
+            <Glyph label="Insert blocks and marks" on={open === "insert"} onMouseDown={keep} onClick={toggle("insert")} className={sz.glyph}>
+              +
+            </Glyph>
+            <Glyph label="Insert a figure" on={open === "figure"} onMouseDown={keep} onClick={toggle("figure")} className={sz.symbolGlyph}>
+              ◫
+            </Glyph>
+            <Glyph
+              label="Emoji (:name:)"
+              on={Boolean(editor.emojiAnchor)}
+              onMouseDown={keep}
+              onClick={(e) => {
+                setOpen(null);
+                editor.toggleEmojiPicker(e.currentTarget.getBoundingClientRect());
+              }}
+              className={sz.symbolGlyph}
+            >
+              ☺
+            </Glyph>
+          </div>
         </>
       )}
 
-      {sep}
       <div className="flex shrink-0 items-center" title="Zoom: Ctrl + and Ctrl −, Ctrl 0 resets">
-        <Glyph label="Zoom out (Ctrl −)" size="sm" onMouseDown={keep} onClick={() => zoom.adjust(-10)}>
+        {sep}
+        <Glyph label="Zoom out (Ctrl −)" onMouseDown={keep} onClick={() => zoom.adjust(-10)} className={sz.glyph}>
           −
         </Glyph>
-        <button type="button" onMouseDown={keep} onClick={zoom.reset} title="Reset zoom (Ctrl 0)" className="w-[5ch] text-center text-[11px] tabular-nums text-graph-muted hover:text-foreground">
+        <button
+          type="button"
+          onMouseDown={keep}
+          onClick={zoom.reset}
+          title="Reset zoom (Ctrl 0)"
+          className={cn("text-center tabular-nums text-graph-muted hover:text-foreground", sz.zoom)}
+        >
           {zoom.value}%
         </button>
-        <Glyph label="Zoom in (Ctrl +)" size="sm" onMouseDown={keep} onClick={() => zoom.adjust(10)}>
+        <Glyph label="Zoom in (Ctrl +)" onMouseDown={keep} onClick={() => zoom.adjust(10)} className={sz.glyph}>
           +
         </Glyph>
       </div>

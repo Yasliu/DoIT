@@ -5,6 +5,7 @@ import { Mark } from "./Mark";
 import { HeadingSelect } from "./HeadingSelect";
 import { InsertMenu } from "./InsertMenu";
 import { ModeToggle } from "./ModeToggle";
+import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -870,6 +871,11 @@ export function TrayCompanion() {
                 onInsertHighlight={() => editor.run((ed) => applyHighlight(ed))}
                 onInsertSubscript={() => editor.run((ed) => applySubscript(ed))}
                 onInsertSuperscript={() => editor.run((ed) => applySuperscript(ed))}
+                onExportPdf={() => {
+                  if (activeNote) {
+                    void exportNoteAsPdf(activeNote, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
+                  }
+                }}
                 hasMedia={hasGallery(activeNote)}
                 compact
                 onOpenChange={(isOpen) => {
@@ -964,7 +970,7 @@ export function TrayCompanion() {
 
           {/* Scrollable Note Document: ModeToggle, Title, Images, Body */}
           <div
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-auto scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent pr-1.5 pt-2 pb-6 space-y-2 select-text"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent pr-1.5 pt-2 pb-6 space-y-2 select-text"
           >
             <div
               style={dockZoom !== 100 ? { zoom: `${dockZoom}%` } : undefined}

@@ -20,6 +20,7 @@
 
   .tm-card {
     --graph-surface: var(--background);
+    contain: layout style;
     display: flex;
     flex-direction: column;
     min-width: 0;

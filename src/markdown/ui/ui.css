@@ -88,8 +88,9 @@
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
+    font-size: 16px;
     line-height: 1;
     color: var(--graph-muted);
     transition: color 120ms var(--ease), background-color 120ms var(--ease);
@@ -99,14 +100,14 @@
     background: var(--foreground);
   }
   .tm-glyph[data-size="sm"] {
-    width: 26px;
-    height: 26px;
-    font-size: 13px;
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
   }
   .tm-glyph[data-size="lg"] {
-    width: 36px;
-    height: 36px;
-    font-size: 15px;
+    width: 38px;
+    height: 38px;
+    font-size: 18px;
   }
   .tm-glyph[aria-pressed="true"],
   .tm-glyph[data-on] {
@@ -364,11 +365,15 @@
    pill's footprint (Dock sets its insets from the way the panel grows). It shrinks back onto the pill
    the same way round. The panel paints its own background, so the window is clear around it while
    this runs, and nothing is laid out. */
+[data-slot="dock-panel"] {
+  contain: layout paint;
+  will-change: clip-path, opacity;
+}
 [data-slot="dock-panel"][data-state="in"] {
-  animation: tm-dock-in 280ms linear backwards;
+  animation: tm-dock-in 260ms linear backwards;
 }
 [data-slot="dock-panel"][data-state="out"] {
-  animation: tm-dock-out 340ms linear forwards;
+  animation: tm-dock-out 260ms linear forwards;
 }
 @keyframes tm-dock-in {
   0% {
@@ -403,7 +408,7 @@
 }
 /* What is inside has gone by the time the panel is pill-sized. */
 [data-slot="dock-panel"][data-state="out"] > * {
-  animation: tm-dock-content-out 340ms linear forwards;
+  animation: tm-dock-content-out 260ms linear forwards;
 }
 @keyframes tm-dock-content-out {
   0%,

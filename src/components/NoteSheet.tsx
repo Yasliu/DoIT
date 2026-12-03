@@ -25,6 +25,7 @@ import { useNoteZoomListeners } from "../editor/useNoteEditor";
 import { HeadingSelect } from "./HeadingSelect";
 import { InsertMenu } from "./InsertMenu";
 import { ModeToggle } from "./ModeToggle";
+import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
   applyTask,
   applyHeading,
@@ -460,12 +461,16 @@ export function NoteSheet({
     draftRef.current = cleanFinal;
     if (!cleanFinal.source_path) commitRef.current(cleanFinal);
 
-    onClosing?.();
     if (frame.current) frame.current.style.pointerEvents = "none";
-    // settled -> in (re-enable transition) -> out (slide away), then unmount
+    // settled -> in (re-enable transition) -> out + drawer collapse on the exact same frame
     setPhase("in");
-    requestAnimationFrame(() => requestAnimationFrame(() => setPhase("out")));
-    phaseTimer.current = window.setTimeout(() => onClose(), 290);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        setPhase("out");
+        onClosing?.();
+      }),
+    );
+    phaseTimer.current = window.setTimeout(() => onClose(), 275);
   };
   closeRef.current = close;
 
@@ -517,21 +522,21 @@ export function NoteSheet({
           transform:
             phase === "out"
               ? isBottomMode
-                ? "translate3d(0,106%,0)"
-                : "translate3d(106%,0,0)"
+                ? "translate3d(0,104%,0)"
+                : "translate3d(104%,0,0)"
               : phase === "settled" || isMaximized
                 ? "none"
                 : phase === "in"
                   ? "translate3d(0,0,0)"
                   : isBottomMode
-                    ? "translate3d(0,106%,0)"
-                    : "translate3d(106%,0,0)",
+                    ? "translate3d(0,104%,0)"
+                    : "translate3d(104%,0,0)",
           opacity: phase === "pre" ? 0 : 1,
           transition:
             phase === "out"
-              ? "transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out"
+              ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out"
               : phase === "in"
-                ? "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out"
+                ? "transform 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out"
                 : "none",
           willChange: phase === "settled" ? "auto" : "transform"
         }}
@@ -714,6 +719,7 @@ export function NoteSheet({
                 <button
                   type="button"
                   onClick={() => void saveExternal()}
+                  data-dirty={dirty || undefined}
                   title="Save to the original file (Ctrl+S)"
                   className={cx(
                     "flex items-center gap-1.5 rounded-[6px] border font-medium transition-colors duration-150",
@@ -944,6 +950,9 @@ export function NoteSheet({
               onInsertHighlight={() => editor.run((ed) => applyHighlight(ed))}
               onInsertSubscript={() => editor.run((ed) => applySubscript(ed))}
               onInsertSuperscript={() => editor.run((ed) => applySuperscript(ed))}
+              onExportPdf={() => {
+                void exportNoteAsPdf(draftRef.current, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
+              }}
               hasMedia={hasGallery(draft)}
               large={isMaximized}
               compact={isVeryTight}
@@ -1042,6 +1051,7 @@ export function NoteSheet({
 
         <div
           className={cx("scroll min-h-0 flex-1 overflow-y-auto overflow-x-auto", isMaximized ? "px-8 md:px-12" : "px-6")}
+          style={{ contain: "layout paint", overscrollBehaviorY: "contain" }}
         >
           <div
             className={cx("mx-auto w-full pb-8 pt-2 transition-[zoom] duration-150 origin-top", isMaximized ? "max-w-[960px] pt-4" : "max-w-[760px]")}
@@ -1074,7 +1084,7 @@ export function NoteSheet({
               placeholder="Untitled"
               aria-label="Note title"
               className={cx(
-                "w-full bg-transparent tracking-[-0.032em] text-ink-1 outline-none placeholder:text-ink-4/70 transition-all",
+                "w-full bg-transparent tracking-[-0.032em] text-ink-1 outline-none placeholder:text-ink-4/70",
                 isMaximized ? "text-[36px] leading-[1.16] py-2 mb-2" : "text-[27px] leading-[1.18]",
               )}
               style={{

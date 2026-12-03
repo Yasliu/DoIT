@@ -29,12 +29,6 @@ interface NoteGridProps {
   settledView?: boolean;
 }
 
-interface DragState {
-  note: NoteItem;
-  x: number;
-  y: number;
-}
-
 const byOrder = (a: NoteItem, b: NoteItem) => {
   const ax = a.grid_coordinates?.x;
   const bx = b.grid_coordinates?.x;
@@ -54,12 +48,14 @@ const byOrder = (a: NoteItem, b: NoteItem) => {
  */
 export function NoteGrid(props: NoteGridProps) {
   const { notes, shelves, active, loading, collapsed, settledView = false } = props;
-  const [drag, setDrag] = useState<DragState | null>(null);
+  const [dragNote, setDragNote] = useState<NoteItem | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pressed, setPressed] = useState<string | null>(null);
   const [landed, setLanded] = useState<string | null>(null);
   const [reorderOver, setReorderOver] = useState<string | null>(null);
 
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
+  const dragPosRef = useRef({ x: 0, y: 0 });
   const overRef = useRef<string | null>(null);
   const reorderOverRef = useRef<string | null>(null);
   const landTimer = useRef(0);
@@ -151,8 +147,14 @@ export function NoteGrid(props: NoteGridProps) {
         // A drag is not a text selection; drop any the press began.
         window.getSelection()?.removeAllRanges();
         document.body.style.cursor = "grabbing";
+        dragPosRef.current = { x: pointer.clientX, y: pointer.clientY };
+        setDragNote(note);
+      } else {
+        dragPosRef.current = { x: pointer.clientX, y: pointer.clientY };
+        if (dragGhostRef.current) {
+          dragGhostRef.current.style.transform = `translate3d(${pointer.clientX + 14}px, ${pointer.clientY + 10}px, 0)`;
+        }
       }
-      setDrag({ note, x: pointer.clientX, y: pointer.clientY });
 
       const name = readShelf(pointer.clientX, pointer.clientY);
       if (name !== overRef.current) {
@@ -171,7 +173,7 @@ export function NoteGrid(props: NoteGridProps) {
     const reset = () => {
       dropTarget?.removeAttribute("data-drop-over");
       detach();
-      setDrag(null);
+      setDragNote(null);
       setOver(null);
       setReorderOver(null);
       overRef.current = null;
@@ -256,8 +258,8 @@ export function NoteGrid(props: NoteGridProps) {
                 index={index}
                 readOnly={settledView}
                 collapsed={!!collapsed[group.shelf]}
-                dropActive={over === group.shelf && drag?.note.category !== group.shelf}
-                draggingId={drag?.note.id ?? null}
+                dropActive={over === group.shelf && dragNote?.category !== group.shelf}
+                draggingId={dragNote?.id ?? null}
                 pressedId={pressed}
                 landedId={landed}
                 reorderTargetId={reorderOver}
@@ -275,11 +277,18 @@ export function NoteGrid(props: NoteGridProps) {
         </div>
       </div>
 
-      {drag &&
+      {dragNote &&
         createPortal(
-          <div className="pointer-events-none fixed z-[9999]" style={{ left: drag.x + 14, top: drag.y + 10 }}>
+          <div
+            ref={dragGhostRef}
+            className="pointer-events-none fixed left-0 top-0 z-[9999]"
+            style={{
+              transform: `translate3d(${dragPosRef.current.x + 14}px, ${dragPosRef.current.y + 10}px, 0)`,
+              willChange: "transform",
+            }}
+          >
             <div className="tm-layer graph-frame max-w-[300px] px-[2ch] py-2">
-              <div className="truncate font-semibold">{cleanText(drag.note.title) || "untitled"}</div>
+              <div className="truncate font-semibold">{cleanText(dragNote.title) || "untitled"}</div>
               {over && <div className="mt-1 text-[12px] text-graph-accent">→ {cleanText(over)}</div>}
             </div>
           </div>,

@@ -685,6 +685,129 @@ fn xdg_user_dir(dirs: &str, key: &str, home: &std::path::Path) -> Option<PathBuf
     Some(path)
 }
 
+/// Renders a self-contained HTML document to an A4 PDF at `output_path` using an off-screen
+/// WebKitGTK WebView and `WebKitPrintOperation`. Must be called off the main thread.
+pub fn print_html_to_pdf(
+    app: &tauri::AppHandle,
+    html: String,
+    output_path: &std::path::Path,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use gio::prelude::FileExt;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        use std::sync::mpsc;
+
+        let (tx, rx) = mpsc::channel::<Result<(), String>>();
+        let file_uri = gio::File::for_path(output_path).uri().to_string();
+
+        app.run_on_main_thread(move || {
+            use gtk::prelude::*;
+            use webkit2gtk::{
+                LoadEvent, PrintOperation, PrintOperationExt, SettingsExt, WebView, WebViewExt,
+            };
+
+            let tx = Rc::new(RefCell::new(Some(tx)));
+            let send_once = {
+                let tx = tx.clone();
+                move |res: Result<(), String>| {
+                    if let Some(sender) = tx.borrow_mut().take() {
+                        let _ = sender.send(res);
+                    }
+                }
+            };
+
+            let offscreen = gtk::OffscreenWindow::new();
+            offscreen.set_default_size(794, 1123);
+
+            let view = WebView::new();
+            view.set_size_request(794, 1123);
+            view.set_background_color(&gtk::gdk::RGBA::WHITE);
+            if let Some(settings) = WebViewExt::settings(&view) {
+                settings.set_enable_javascript(true);
+            }
+            offscreen.add(&view);
+            offscreen.show_all();
+
+            // Hold strong references to the off-screen window and PrintOperation until finished.
+            let keep_alive: Rc<RefCell<Option<(gtk::OffscreenWindow, Option<PrintOperation>)>>> =
+                Rc::new(RefCell::new(Some((offscreen, None))));
+
+            let keep_for_load = keep_alive.clone();
+            let send_for_load = send_once.clone();
+            let uri = file_uri;
+            let printed = Rc::new(std::cell::Cell::new(false));
+
+            view.connect_load_changed(move |webview, event| {
+                if event != LoadEvent::Finished || printed.replace(true) {
+                    return;
+                }
+                // Let WebKitGTK finish decoding inlined base64 images and laying out the
+                // off-screen page before triggering PrintOperation::print().
+                let webview = webview.clone();
+                let keep_for_timer = keep_for_load.clone();
+                let send_for_timer = send_for_load.clone();
+                let uri = uri.clone();
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(120),
+                    move || {
+                        let op = PrintOperation::new(&webview);
+                        let print_settings = gtk::PrintSettings::new();
+                        print_settings.set_printer("Print to File");
+                        print_settings.set("output-file-format", Some("pdf"));
+                        print_settings.set("output-uri", Some(&uri));
+                        op.set_print_settings(&print_settings);
+
+                        let page_setup = gtk::PageSetup::new();
+                        page_setup.set_paper_size(&gtk::PaperSize::new(Some(gtk::PAPER_NAME_A4)));
+                        page_setup.set_orientation(gtk::PageOrientation::Portrait);
+                        page_setup.set_top_margin(18.0, gtk::Unit::Mm);
+                        page_setup.set_bottom_margin(20.0, gtk::Unit::Mm);
+                        page_setup.set_left_margin(18.0, gtk::Unit::Mm);
+                        page_setup.set_right_margin(18.0, gtk::Unit::Mm);
+                        op.set_page_setup(&page_setup);
+
+                        let keep_done = keep_for_timer.clone();
+                        let send_done = send_for_timer.clone();
+                        op.connect_finished(move |_| {
+                            if let Some((win, _)) = keep_done.borrow_mut().take() {
+                                win.close();
+                            }
+                            send_done(Ok(()));
+                        });
+
+                        let keep_err = keep_for_timer.clone();
+                        let send_err = send_for_timer.clone();
+                        op.connect_failed(move |_, err| {
+                            if let Some((win, _)) = keep_err.borrow_mut().take() {
+                                win.close();
+                            }
+                            send_err(Err(format!("PDF print failed: {err}")));
+                        });
+
+                        if let Some(slot) = keep_for_timer.borrow_mut().as_mut() {
+                            slot.1 = Some(op.clone());
+                        }
+                        op.print();
+                    },
+                );
+            });
+
+            view.load_html(&html, None);
+        })
+        .map_err(|e| format!("Failed to schedule PDF export: {e}"))?;
+
+        rx.recv_timeout(std::time::Duration::from_secs(30))
+            .map_err(|_| "Timed out while generating PDF.".to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, html, output_path);
+        Err("PDF export is not supported on this platform yet.".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{gnome_binding, keybinding_list, keybinding_paths, xdg_user_dir};

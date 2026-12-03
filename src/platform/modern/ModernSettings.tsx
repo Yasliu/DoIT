@@ -93,9 +93,9 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange:
       aria-label={label}
       onClick={() => onChange(!on)}
       data-on={on}
-      className="group relative h-5 w-9 shrink-0 rounded-[var(--r-full)] bg-[var(--l-input)] transition-colors duration-200 data-[on=true]:bg-[var(--l-accent)]"
+      className="ui-switch group relative h-5 w-9 shrink-0 rounded-[var(--r-full)] transition-colors duration-200"
     >
-      <span className="absolute left-0.5 top-0.5 size-4 rounded-[var(--r-full)] bg-[var(--l-surface)] shadow-[var(--shadow-knob)] transition-transform duration-200 ease-[var(--ease-out)] group-data-[on=true]:translate-x-4" />
+      <span className="ui-switch-thumb absolute size-4 rounded-[var(--r-full)] transition-transform duration-200 ease-[var(--ease-out)]" />
     </button>
   );
 }
@@ -119,7 +119,7 @@ function ThemeCard({ id, selected, appearance, onSelect }: { id: PaletteId; sele
       <span
         className={cx(
           "relative flex h-16 w-full overflow-hidden rounded-[var(--r-md)] border transition-[border-color,box-shadow] duration-150",
-          selected ? "border-[var(--l-accent)] shadow-[0_0_0_1px_var(--l-accent)]" : "border-[var(--l-border)]",
+          selected ? "border-[var(--l-accent)] shadow-[0_0_0_1px_var(--l-accent)]" : "border-[var(--line-strong)]",
         )}
         style={{ backgroundColor: s.canvas }}
       >
@@ -250,7 +250,12 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
             ))}
           </div>
           <Row label="Mode" hint={appearance === "system" ? (isLinux ? "Follows the light or dark style set in GNOME." : "Follows the light or dark mode set in Windows.") : undefined}>
-            <div role="radiogroup" aria-label="Mode" className="flex rounded-[var(--r-md)] border border-[var(--l-border)] bg-[var(--l-canvas)] p-0.5">
+            <div
+              role="radiogroup"
+              aria-label="Mode"
+              data-slot="segmented"
+              className="flex rounded-[var(--r-md)] border border-[var(--line-strong)] bg-[var(--l-canvas)] p-0.5"
+            >
               {APPEARANCES.map((value) => {
                 const Icon = APPEARANCE_ICONS[value];
                 const on = value === appearance;
@@ -263,13 +268,13 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
                     onClick={() => setTheme({ appearance: value })}
                     className={cx(
                       "relative flex h-7 items-center gap-1.5 rounded-[var(--r-sm)] px-2.5 text-[12.5px] font-medium transition-colors duration-150",
-                      on ? "text-ink-1" : "text-ink-3 hover:text-ink-1",
+                      on ? "text-ink-1" : "hover:text-ink-1",
                     )}
                   >
                     {on && (
                       <motion.span
                         layoutId="mode-thumb"
-                        className="absolute inset-0 rounded-[var(--r-sm)] bg-[var(--l-surface)] shadow-[var(--shadow-xs)]"
+                        className="ui-segmented-thumb absolute inset-0 rounded-[var(--r-sm)]"
                         transition={{ type: "spring", duration: 0.3, bounce: 0.1 }}
                       />
                     )}
