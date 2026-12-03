@@ -77,6 +77,67 @@
   .tm-shelf[data-drop] {
     background-color: var(--select);
   }
+
+  .tm-due-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.5ch;
+    border: 1px solid var(--graph-frame);
+    background-color: var(--surface);
+    color: var(--foreground);
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: nowrap;
+  }
+  .tm-due-chip[data-due-state="overdue"] {
+    border-color: var(--destructive);
+    color: var(--destructive);
+    background-color: color-mix(in oklab, var(--destructive) 12%, var(--background));
+  }
+  .tm-due-chip[data-due-state="today"] {
+    border-color: var(--graph-accent);
+    color: var(--graph-accent);
+    background-color: color-mix(in oklab, var(--graph-accent) 14%, var(--background));
+  }
+  .tm-due-chip[data-due-state="upcoming"] {
+    border-color: color-mix(in oklab, var(--graph-accent) 55%, var(--graph-frame));
+  }
+
+  .tm-sheet-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 10px 14px;
+    border: 1px dashed var(--graph-frame);
+    background-color: var(--surface);
+    font-size: 12.5px;
+    color: var(--foreground);
+  }
+  .tm-sheet-banner[data-tone="warning"] {
+    border-color: var(--destructive);
+    background-color: color-mix(in oklab, var(--destructive) 9%, var(--background));
+  }
+
+  .tm-card-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.5ch;
+    border: 1px dashed var(--graph-frame);
+    background-color: var(--surface);
+    color: var(--graph-accent);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.45;
+    cursor: pointer;
+    transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+  }
+  .tm-card-tag:hover {
+    border-style: solid;
+    border-color: var(--graph-accent);
+    background-color: var(--hover);
+  }
 }
 
 @keyframes tm-land {

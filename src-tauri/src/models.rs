@@ -173,6 +173,9 @@ pub struct AppSettings {
     /// Every shelf in display order, with its icon and collapsed state. Owned by the backend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelves: Option<Vec<Shelf>>,
+    /// Gentle daily summary toast/notification when tasks are due today or overdue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_reminders: Option<bool>,
 }
 
 fn default_dock_on_close() -> bool {
@@ -271,8 +274,71 @@ impl Default for AppSettings {
             design: None,
             shelf_order: None,
             shelves: None,
+            due_reminders: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ActivityDayRecord {
+    #[serde(default)]
+    pub edits: u32,
+    #[serde(default)]
+    pub created: u32,
+    #[serde(default)]
+    pub tasks_completed: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ActivityLog {
+    #[serde(default = "default_activity_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub seeded: bool,
+    #[serde(default)]
+    pub days: std::collections::BTreeMap<String, ActivityDayRecord>,
+}
+
+fn default_activity_version() -> u32 {
+    1
+}
+
+impl Default for ActivityLog {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            seeded: false,
+            days: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrashItem {
+    pub trash_id: String,
+    pub original_id: String,
+    pub title: String,
+    pub category: String,
+    pub format: String,
+    pub original_filename: String,
+    pub deleted_at: u64,
+    pub expires_at: u64,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserTemplate {
+    pub id: String,
+    pub name: String,
+    pub content: String,
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ExternalSyncPayload {
+    pub added: Vec<NoteItem>,
+    pub updated: Vec<NoteItem>,
+    pub removed_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

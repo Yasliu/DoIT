@@ -360,64 +360,139 @@
     opacity: 0;
   }
 }
-/* The dock panel grows out of the pill without the pill moving: first sideways, into the emptier
-   side of the screen, then up or down, by revealing the panel through a window that starts as the
-   pill's footprint (Dock sets its insets from the way the panel grows). It shrinks back onto the pill
-   the same way round. The panel paints its own background, so the window is clear around it while
-   this runs, and nothing is laid out. */
+/* The dock panel expands out of the pill's corner footprint without moving the pill: first
+   horizontally into the emptier side, blending smoothly into vertical expansion (down or up into
+   whichever side is free); closing reverses vertically then horizontally back onto the pill. */
 [data-slot="dock-panel"] {
   contain: layout paint;
+}
+[data-slot="dock-panel"]:is([data-state="pre"], [data-state="in"], [data-state="out"]) {
   will-change: clip-path, opacity;
 }
+[data-slot="dock-panel"][data-state="pre"] {
+  clip-path: inset(
+    var(--dock-it, 0px)
+    var(--dock-ir, 0px)
+    var(--dock-ib, 0px)
+    var(--dock-il, 0px)
+  );
+}
+[data-slot="dock-panel"][data-state="pre"] > * {
+  opacity: 0;
+}
 [data-slot="dock-panel"][data-state="in"] {
-  animation: tm-dock-in 260ms linear backwards;
+  animation: tm-dock-in 310ms linear backwards;
+}
+[data-slot="dock-panel"][data-state="in"] > * {
+  animation: tm-dock-content-in 195ms cubic-bezier(0.22, 1, 0.36, 1) 95ms backwards;
 }
 [data-slot="dock-panel"][data-state="out"] {
-  animation: tm-dock-out 260ms linear forwards;
+  animation: tm-dock-out 280ms linear forwards;
 }
 @keyframes tm-dock-in {
   0% {
-    opacity: 0;
-    clip-path: inset(var(--dock-it, 0) var(--dock-ir, 0) var(--dock-ib, 0) var(--dock-il, 0));
-    animation-timing-function: var(--ease);
-  }
-  12% {
     opacity: 1;
+    clip-path: inset(
+      var(--dock-it, 0px)
+      var(--dock-ir, 0px)
+      var(--dock-ib, 0px)
+      var(--dock-il, 0px)
+    );
+    animation-timing-function: cubic-bezier(0.36, 0, 0.58, 0.88);
   }
-  48% {
-    clip-path: inset(var(--dock-it, 0) 0 var(--dock-ib, 0) 0);
-    animation-timing-function: var(--ease);
+  36% {
+    clip-path: inset(
+      calc(var(--dock-it, 0px) * 0.96)
+      calc(var(--dock-ir, 0px) * 0.12)
+      calc(var(--dock-ib, 0px) * 0.96)
+      calc(var(--dock-il, 0px) * 0.12)
+    );
+    animation-timing-function: cubic-bezier(0.28, 0.08, 0.35, 0.95);
+  }
+  50% {
+    clip-path: inset(
+      calc(var(--dock-it, 0px) * 0.72)
+      0px
+      calc(var(--dock-ib, 0px) * 0.72)
+      0px
+    );
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
   100% {
     opacity: 1;
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(0px 0px 0px 0px);
+  }
+}
+@keyframes tm-dock-content-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @keyframes tm-dock-out {
   0% {
-    clip-path: inset(0 0 0 0);
-    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+    opacity: 1;
+    clip-path: inset(0px 0px 0px 0px);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.68, 0.88);
   }
-  54% {
-    clip-path: inset(var(--dock-it, 0) 0 var(--dock-ib, 0) 0);
-    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+  42% {
+    clip-path: inset(
+      calc(var(--dock-it, 0px) * 0.88)
+      0px
+      calc(var(--dock-ib, 0px) * 0.88)
+      0px
+    );
+    animation-timing-function: cubic-bezier(0.32, 0.06, 0.45, 0.94);
+  }
+  58% {
+    clip-path: inset(
+      var(--dock-it, 0px)
+      calc(var(--dock-ir, 0px) * 0.22)
+      var(--dock-ib, 0px)
+      calc(var(--dock-il, 0px) * 0.22)
+    );
+    animation-timing-function: cubic-bezier(0.18, 1, 0.32, 1);
   }
   100% {
-    clip-path: inset(var(--dock-it, 0) var(--dock-ir, 0) var(--dock-ib, 0) var(--dock-il, 0));
+    opacity: 1;
+    clip-path: inset(
+      var(--dock-it, 0px)
+      var(--dock-ir, 0px)
+      var(--dock-ib, 0px)
+      var(--dock-il, 0px)
+    );
   }
 }
-/* What is inside has gone by the time the panel is pill-sized. */
+/* Inner content settles out slightly before the frame closes onto the pill. */
 [data-slot="dock-panel"][data-state="out"] > * {
-  animation: tm-dock-content-out 260ms linear forwards;
+  animation: tm-dock-content-out 125ms ease-out forwards;
 }
 @keyframes tm-dock-content-out {
-  0%,
-  20% {
+  from {
     opacity: 1;
   }
-  62%,
-  100% {
+  to {
     opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="dock-panel"][data-state="pre"] {
+    clip-path: none;
+    opacity: 0;
+  }
+  [data-slot="dock-panel"][data-state="pre"] > * {
+    opacity: 1;
+  }
+  [data-slot="dock-panel"][data-state="in"],
+  [data-slot="dock-panel"][data-state="out"] {
+    animation-duration: 110ms;
+    animation-name: tm-fade;
+  }
+  [data-slot="dock-panel"][data-state="in"] > *,
+  [data-slot="dock-panel"][data-state="out"] > * {
+    animation: none;
   }
 }
 @keyframes tm-in {

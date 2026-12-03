@@ -17,6 +17,7 @@ interface SettingsProps {
 /** These keys are fixed in the app; they are listed, not edited. */
 const APP_SHORTCUTS = [
   { keys: "Ctrl+N", action: "new note" },
+  { keys: "Ctrl+D", action: "today's daily note" },
   { keys: "Ctrl+J", action: "shrink to the dock" },
   { keys: "Ctrl+K", action: "search notes", accent: true },
   { keys: "Ctrl+,", action: "settings" },
@@ -26,6 +27,8 @@ const APP_SHORTCUTS = [
 const TYPING_SHORTCUTS = [
   { keys: "#", action: "heading, at line start" },
   { keys: "[]", action: "task, at line start" },
+  { keys: "@today", action: "task due date (@fri, @YYYY-MM-DD)" },
+  { keys: "#work", action: "tag across shelves" },
   { keys: "1.", action: "numbered list, at line start" },
   { keys: ">", action: "quote, at line start" },
   { keys: ":", action: "definition, under a term" },
@@ -178,6 +181,9 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
                 </Btn>
               )}
             </div>
+            <p className="mt-2 text-[12px] leading-relaxed text-graph-muted">
+              Tip: point this folder to OneDrive, Dropbox, iCloud Drive, or Syncthing to sync across devices — external updates reload live.
+            </p>
             <p className="mt-3">
               <button
                 type="button"
@@ -190,7 +196,7 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
                 use the default folder
               </button>
             </p>
-            <Row label="rescan the folder" hint={<span className={scan.failed ? "text-destructive" : undefined}>{scan.message ?? "Picks up files added or changed outside DoIT."}</span>} className="mt-3">
+            <Row label="rescan the folder" hint={<span className={scan.failed ? "text-destructive" : undefined}>{scan.message ?? "Live folder watching is active; rescan anytime to force a full refresh."}</span>} className="mt-3">
               <Btn onClick={() => void rescan()} disabled={scan.busy} lead={scan.busy ? <Spin /> : "↻"}>
                 rescan
               </Btn>
@@ -200,6 +206,12 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
           <Section title="window">
             <Row label="closing the window opens the dock" hint="When off, closing the window quits DoIT.">
               <Toggle label="Closing the window opens the dock" on={settings.dock_on_close ?? true} onChange={(on) => save({ ...settings, dock_on_close: on })} />
+            </Row>
+          </Section>
+
+          <Section title="reminders">
+            <Row label="due-date reminders" hint="Show a daily summary toast when tasks are overdue or due today.">
+              <Toggle label="Due-date reminders" on={settings.due_reminders ?? true} onChange={(on) => save({ ...settings, due_reminders: on })} />
             </Row>
           </Section>
 

@@ -1,6 +1,6 @@
 use tauri::{AppHandle, Emitter, State};
 
-use crate::models::{GridCoordinates, NoteItem, Shelf};
+use crate::models::{GridCoordinates, NoteItem, Shelf, TrashItem};
 use crate::storage::StorageManager;
 
 #[tauri::command]
@@ -48,12 +48,10 @@ pub fn delete_note(
     id: String,
     storage: State<'_, StorageManager>,
     app: AppHandle,
-) -> Result<bool, String> {
-    let removed = storage.delete_note(&id)?;
-    if removed {
-        let _ = app.emit("note-deleted", &id);
-    }
-    Ok(removed)
+) -> Result<Option<TrashItem>, String> {
+    let trashed = storage.soft_delete_note(&id)?;
+    let _ = app.emit("note-deleted", &id);
+    Ok(trashed)
 }
 
 /// Tells every window the shelves changed (and which notes moved with them).

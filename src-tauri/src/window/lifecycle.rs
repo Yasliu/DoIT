@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window};
 use super::flush;
 use super::geometry::{primary_screen, rect_of, screen_named, screen_of};
 use super::placement::{
-    canvas_placement, clamp_into, dock_home, dock_size, panel_opening, reshape, undo_rescale, CanvasGeometry, CanvasPlacement,
+    canvas_placement, clamp_into, dock_home, dock_size, panel_opening_with_growth, reshape, undo_rescale, CanvasGeometry, CanvasPlacement,
     DockShape, Growth, PillAnchor, Rect, Screen,
 };
 use super::pill;
@@ -216,24 +216,27 @@ pub fn enter_dock(app: &AppHandle, open: DockOpen) -> Result<(), String> {
     Ok(())
 }
 
-/// The dock page mounted: shows the panel where it belongs and tells the page which shape it is in
-/// and which note to open. A page that reloads while the dock is a pill stays hidden.
-pub fn dock_ready(window: &WebviewWindow) -> (DockShape, Option<String>) {
+/// The dock page mounted: shows the panel where it belongs and tells the page which shape it is in,
+/// which note to open, and which direction it grew from its pill.
+pub fn dock_ready(window: &WebviewWindow) -> (DockShape, Option<String>, Option<Growth>) {
     let app = window.app_handle();
     let Some(opening) = engine().dock_page_mounted() else {
-        return (DockShape::Pill, engine().dock_note.clone());
+        return (DockShape::Pill, engine().dock_note.clone(), None);
     };
     let dock = plain(window);
     let home = opening.screen.and_then(|name| screen_named(&dock, &name)).or_else(|| screen_or_primary(app, Some(&dock)));
-    if let Some(rect) = panel_opening(opening.anchor.as_ref(), home.as_ref()) {
+    let growth = if let Some((rect, growth)) = panel_opening_with_growth(opening.anchor.as_ref(), home.as_ref()) {
         place(&dock, rect);
-    }
+        Some(growth)
+    } else {
+        None
+    };
     let _ = dock.show();
     platform::ensure_always_on_top(&dock);
     platform::keep_wm_from_moving(&dock);
     platform::focus_window(&dock);
     pill::hide(app);
-    (DockShape::Panel, opening.note)
+    (DockShape::Panel, opening.note, growth)
 }
 
 /// Builds the dock's webview, hidden; its page reports in through `dock_ready`.

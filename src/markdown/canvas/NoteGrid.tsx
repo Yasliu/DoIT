@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { NoteItem } from "../../api/tauriBridge";
 import { Callout } from "@/registry/default/callout/callout";
+import { computeWorkspaceTags, noteHasTag } from "../../lib/tags";
 import { cleanText } from "../../lib/text";
 import { Btn } from "../ui";
 import { ShelfSection } from "./ShelfSection";
@@ -27,6 +28,8 @@ interface NoteGridProps {
   onToggleSettled?: (note: NoteItem) => void;
   /** Showing the settled notes: empty shelves and the create buttons step aside. */
   settledView?: boolean;
+  activeTag?: string | null;
+  onSelectTag?: (tag: string | null) => void;
 }
 
 const byOrder = (a: NoteItem, b: NoteItem) => {
@@ -47,7 +50,7 @@ const byOrder = (a: NoteItem, b: NoteItem) => {
  * another shelf (Ctrl copies) or, dropped on a card, reorders it.
  */
 export function NoteGrid(props: NoteGridProps) {
-  const { notes, shelves, active, loading, collapsed, settledView = false } = props;
+  const { notes, shelves, active, loading, collapsed, settledView = false, activeTag = null, onSelectTag } = props;
   const [dragNote, setDragNote] = useState<NoteItem | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pressed, setPressed] = useState<string | null>(null);
@@ -69,7 +72,19 @@ export function NoteGrid(props: NoteGridProps) {
     [],
   );
 
-  const visible = useMemo(() => notes.filter((note) => (active ? note.category === active : true)), [notes, active]);
+  const visible = useMemo(
+    () => notes.filter((note) => (active ? note.category === active : true) && (!activeTag || noteHasTag(note, activeTag))),
+    [notes, active, activeTag],
+  );
+  const workspaceTags = useMemo(() => computeWorkspaceTags(notes, false), [notes]);
+  const topTags = useMemo(() => {
+    const base = workspaceTags.slice(0, 12);
+    if (activeTag && !base.some((t) => t.tag === activeTag)) {
+      const found = workspaceTags.find((t) => t.tag === activeTag);
+      if (found) base.push(found);
+    }
+    return base;
+  }, [activeTag, workspaceTags]);
 
   const groups = useMemo(
     () =>
@@ -77,8 +92,8 @@ export function NoteGrid(props: NoteGridProps) {
         .filter((shelf) => (active ? shelf === active : true))
         .map((shelf) => ({ shelf, notes: visible.filter((note) => (note.category || "Uncategorized") === shelf).sort(byOrder) }))
         // Settled lists only shelves that hold settled notes; elsewhere an empty shelf invites a note.
-        .filter((group) => !settledView || group.notes.length > 0),
-    [shelves, visible, active, settledView],
+        .filter((group) => (!settledView && !activeTag) || group.notes.length > 0),
+    [shelves, visible, active, activeTag, settledView],
   );
 
 
@@ -230,13 +245,45 @@ export function NoteGrid(props: NoteGridProps) {
     <div className="relative h-full overflow-y-auto" style={{ scrollbarGutter: "stable", willChange: "scroll-position", contain: "layout paint", overscrollBehaviorY: "contain" }}>
       <div className="mx-auto w-full max-w-[1180px] px-12 pb-40 pt-12">
         <header className="flex flex-wrap items-center justify-between gap-6">
-          <h1 className="truncate text-[24px] font-semibold leading-tight">{title}</h1>
+          <div className="flex flex-wrap items-baseline gap-3">
+            <h1 className="truncate text-[24px] font-semibold leading-tight">{activeTag ? `#${activeTag}` : title}</h1>
+            {activeTag && onSelectTag && (
+              <Btn onClick={() => onSelectTag(null)} className="h-7 px-2 text-[12px]">
+                clear filter ×
+              </Btn>
+            )}
+          </div>
           {!settledView && (
             <Btn variant="primary" onClick={() => props.onNewNote(active ?? undefined)} title="New note (Ctrl+N)">
               + new note
             </Btn>
           )}
         </header>
+
+        {!settledView && topTags.length > 0 && onSelectTag && (
+          <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[12px]" role="group" aria-label="Filter by tag">
+            <button
+              type="button"
+              onClick={() => onSelectTag(null)}
+              className={`px-2 py-0.5 transition-colors ${!activeTag ? "bg-invert text-background font-medium" : "text-graph-muted hover:bg-hover hover:text-foreground"}`}
+            >
+              [all]
+            </button>
+            {topTags.map((item) => {
+              const selected = activeTag === item.tag;
+              return (
+                <button
+                  key={item.tag}
+                  type="button"
+                  onClick={() => onSelectTag(item.tag)}
+                  className={`px-2 py-0.5 tabular-nums transition-colors ${selected ? "bg-invert text-background font-medium" : "text-graph-muted hover:bg-hover hover:text-foreground"}`}
+                >
+                  [#{item.tag} {item.count}]
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="mt-12 space-y-12">
           {loading ? (
@@ -271,6 +318,7 @@ export function NoteGrid(props: NoteGridProps) {
                 onToggleItem={props.onToggleItem}
                 onContextMenu={props.onContextMenu && stableContextMenu}
                 onToggleSettled={props.onToggleSettled}
+                onSelectTag={(tag) => onSelectTag?.(tag)}
               />
             ))
           )}

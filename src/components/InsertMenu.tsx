@@ -3,10 +3,12 @@ import { createPortal } from "react-dom";
 import {
   BookOpen,
   Bookmark,
+  Calendar,
   Code,
   FileDown,
   Highlighter,
   Image as ImageIcon,
+  LayoutTemplate,
   Link2,
   ListChecks,
   ListOrdered,
@@ -36,6 +38,8 @@ interface InsertMenuProps {
   onInsertHighlight: () => void;
   onInsertSubscript: () => void;
   onInsertSuperscript: () => void;
+  onSetDueDate?: () => void;
+  onSaveAsTemplate?: () => void;
   onExportPdf?: () => void;
   hasMedia?: boolean;
   large?: boolean;
@@ -59,6 +63,8 @@ export function InsertMenu({
   onInsertHighlight,
   onInsertSubscript,
   onInsertSuperscript,
+  onSetDueDate,
+  onSaveAsTemplate,
   onExportPdf,
   hasMedia = false,
   large = false,
@@ -223,6 +229,26 @@ export function InsertMenu({
                   Ctrl+L
                 </kbd>
               </button>
+
+              {onSetDueDate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    restoreCaret();
+                    onSetDueDate();
+                  }}
+                  className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <Calendar size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
+                    <span>Set due date</span>
+                  </div>
+                  <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
+                    @today
+                  </kbd>
+                </button>
+              )}
 
               {/* Ordered List */}
               <button
@@ -407,28 +433,45 @@ export function InsertMenu({
                 </kbd>
               </button>
 
-              {onExportPdf && (
+              {(onSaveAsTemplate || onExportPdf) && (
                 <>
                   <div className="h-px bg-white/[0.08] my-1" />
                   <div className="px-2.5 pt-1 pb-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white/40">
-                    Export
+                    Note Actions
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeMenu();
-                      onExportPdf();
-                    }}
-                    className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2">
-                      <FileDown size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                      <span>Export as PDF</span>
-                    </div>
-                    <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                      A4
-                    </kbd>
-                  </button>
+                  {onSaveAsTemplate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMenu();
+                        onSaveAsTemplate();
+                      }}
+                      className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <LayoutTemplate size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
+                        <span>Save as template</span>
+                      </div>
+                    </button>
+                  )}
+                  {onExportPdf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMenu();
+                        onExportPdf();
+                      }}
+                      className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileDown size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
+                        <span>Export as PDF</span>
+                      </div>
+                      <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
+                        A4
+                      </kbd>
+                    </button>
+                  )}
                 </>
               )}
             </div>

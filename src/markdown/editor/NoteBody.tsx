@@ -51,7 +51,19 @@ function focusTitleEnd(title: HTMLInputElement | null) {
 }
 
 /** The note's body: rich Markdown editing, or a plain textarea for text-mode notes. */
-export function NoteBody({ editor, variant, maximized = false }: { editor: NoteEditor; variant: keyof typeof VARIANTS; maximized?: boolean }) {
+export function NoteBody({
+  editor,
+  variant,
+  maximized = false,
+  onTagClick,
+  onDueDateClick,
+}: {
+  editor: NoteEditor;
+  variant: keyof typeof VARIANTS;
+  maximized?: boolean;
+  onTagClick?: (tag: string) => void;
+  onDueDateClick?: (info: { element: HTMLElement; currentDue: string | null; rect: DOMRect }) => void;
+}) {
   const { note } = editor;
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const attach = useCallback(
@@ -140,6 +152,27 @@ export function NoteBody({ editor, variant, maximized = false }: { editor: NoteE
           e.preventDefault();
           const href = link.getAttribute("href");
           if (href) openExternalUrl(href);
+          return;
+        }
+        const tagEl = (e.target as HTMLElement).closest("span.md-tag") as HTMLElement | null;
+        if (tagEl && (e.ctrlKey || e.metaKey) && onTagClick) {
+          const tag = tagEl.getAttribute("data-tag");
+          if (tag) {
+            e.preventDefault();
+            e.stopPropagation();
+            onTagClick(tag);
+            return;
+          }
+        }
+        const dueEl = (e.target as HTMLElement).closest("span.md-due") as HTMLElement | null;
+        if (dueEl && onDueDateClick && (window.getSelection()?.isCollapsed ?? true)) {
+          e.preventDefault();
+          e.stopPropagation();
+          onDueDateClick({
+            element: dueEl,
+            currentDue: dueEl.getAttribute("data-due"),
+            rect: dueEl.getBoundingClientRect(),
+          });
           return;
         }
         if (handleCheckboxClick(e, editor.bodyRef.current)) editor.input();

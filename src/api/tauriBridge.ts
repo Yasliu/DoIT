@@ -126,6 +126,45 @@ export interface AppSettings {
   boxy?: boolean;
   /** "markdown" turns on the ILOVEMARKDOWN feature flag; anything else is the default design. */
   design?: "classic" | "modern" | "markdown";
+  /** Gentle daily toast summary when tasks are due today or overdue. */
+  due_reminders?: boolean;
+}
+
+export interface ActivityDayRecord {
+  edits: number;
+  created: number;
+  tasks_completed: number;
+}
+
+export interface ActivityLog {
+  version: number;
+  seeded: boolean;
+  days: Record<string, ActivityDayRecord>;
+}
+
+export interface TrashItem {
+  trash_id: string;
+  original_id: string;
+  title: string;
+  category: string;
+  format: string;
+  original_filename: string;
+  deleted_at: number;
+  expires_at: number;
+  preview: string;
+}
+
+export interface UserTemplate {
+  id: string;
+  name: string;
+  content: string;
+  updated_at: number;
+}
+
+export interface ExternalSyncPayload {
+  added: NoteItem[];
+  updated: NoteItem[];
+  removed_ids: string[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -184,6 +223,11 @@ export const isTauri = () =>
 
 const NOTES_KEY = "doit.notes.v2";
 const SHELVES_KEY = "doit.shelves.v1";
+const ACTIVITY_KEY = "doit.activity.v1";
+const TRASH_KEY = "doit.trash.v1";
+const TEMPLATES_KEY = "doit.templates.v1";
+
+const DEFAULT_ACTIVITY_LOG: ActivityLog = { version: 1, seeded: false, days: {} };
 
 const DEFAULT_NOTES: NoteItem[] = [];
 
@@ -310,16 +354,33 @@ export const tauriApi = {
     return note;
   },
 
-  async deleteNote(id: string): Promise<void> {
+  async deleteNote(id: string): Promise<TrashItem | null> {
     if (isTauri()) {
       try {
-        await invoke<boolean>("delete_note", { id });
-        return;
+        return await invoke<TrashItem | null>("delete_note", { id });
       } catch (err) {
       }
     }
-    const notes = readLocal<NoteItem[]>(NOTES_KEY, DEFAULT_NOTES).filter((n) => n.id !== id);
+    const allNotes = readLocal<NoteItem[]>(NOTES_KEY, DEFAULT_NOTES);
+    const removed = allNotes.find((n) => n.id === id);
+    const notes = allNotes.filter((n) => n.id !== id);
     writeLocal(NOTES_KEY, notes);
+    if (!removed) return null;
+    const now = Date.now();
+    const item: TrashItem = {
+      trash_id: `${now}_${removed.id}`,
+      original_id: removed.id,
+      title: removed.title,
+      category: removed.category,
+      format: removed.format || "md",
+      original_filename: `${removed.title || "Untitled"}.${removed.format === "txt" ? "txt" : "md"}`,
+      deleted_at: now,
+      expires_at: now + 30 * 86_400_000,
+      preview: removed.content.map((c) => c.text.trim()).filter(Boolean).slice(0, 2).join(" · ").slice(0, 140),
+    };
+    const trash = readLocal<Array<{ item: TrashItem; note: NoteItem }>>(TRASH_KEY, []);
+    writeLocal(TRASH_KEY, [{ item, note: removed }, ...trash]);
+    return item;
   },
 
   async createShelf(name: string): Promise<void> {
@@ -437,7 +498,7 @@ export const tauriApi = {
 
   /** Tray page mounted: the backend shows the (pre-positioned) frame and returns the start mode. */
   /** The dock page mounted: the backend shows it and says which shape it is in and which note to open. */
-  async trayReady(): Promise<{ shape: "panel" | "pill"; note: string | null }> {
+  async trayReady(): Promise<{ shape: "panel" | "pill"; note: string | null; growth: QuadrantInfo | null }> {
     const savedNote = () => {
       try {
         return localStorage.getItem("doit.dock_active_note") || null;
@@ -445,18 +506,18 @@ export const tauriApi = {
         return null;
       }
     };
-    if (!isTauri()) return { shape: "panel", note: savedNote() };
+    if (!isTauri()) return { shape: "panel", note: savedNote(), growth: null };
     try {
-      const ready = await invoke<{ shape: string; note: string | null }>("tray_ready");
+      const ready = await invoke<{ shape: string; note: string | null; growth?: QuadrantInfo | null }>("tray_ready");
       const note = ready.note ?? savedNote();
       if (note) {
         try {
           localStorage.setItem("doit.dock_active_note", note);
         } catch {}
       }
-      return { shape: ready.shape === "pill" ? "pill" : "panel", note };
+      return { shape: ready.shape === "pill" ? "pill" : "panel", note, growth: ready.growth ?? null };
     } catch {
-      return { shape: "panel", note: savedNote() };
+      return { shape: "panel", note: savedNote(), growth: null };
     }
   },
 
@@ -749,5 +810,145 @@ export const tauriApi = {
       }
     }
     return [];
+  },
+
+  async getActivityLog(): Promise<ActivityLog> {
+    if (isTauri()) {
+      try {
+        return await invoke<ActivityLog>("get_activity_log");
+      } catch {
+        /* fallback */
+      }
+    }
+    return readLocal<ActivityLog>(ACTIVITY_KEY, DEFAULT_ACTIVITY_LOG);
+  },
+
+  async seedActivityLog(seedDays: Record<string, number>): Promise<ActivityLog> {
+    if (isTauri()) {
+      try {
+        return await invoke<ActivityLog>("seed_activity_log", { seedDays });
+      } catch {
+        /* fallback */
+      }
+    }
+    const cur = readLocal<ActivityLog>(ACTIVITY_KEY, DEFAULT_ACTIVITY_LOG);
+    if (cur.seeded) return cur;
+    const next: ActivityLog = { version: 1, seeded: true, days: { ...cur.days } };
+    for (const [day, count] of Object.entries(seedDays)) {
+      if (count > 0) {
+        const existing = next.days[day] ?? { edits: 0, created: 0, tasks_completed: 0 };
+        next.days[day] = { ...existing, edits: Math.max(existing.edits, count) };
+      }
+    }
+    writeLocal(ACTIVITY_KEY, next);
+    return next;
+  },
+
+  async recordActivityEvent(
+    day: string,
+    kind: "edit" | "create" | "task_completed",
+    noteId?: string,
+    delta = 1,
+  ): Promise<ActivityLog> {
+    if (isTauri()) {
+      try {
+        return await invoke<ActivityLog>("record_activity_event", {
+          day,
+          kind,
+          noteId: noteId ?? null,
+          delta,
+        });
+      } catch {
+        /* fallback */
+      }
+    }
+    const cur = readLocal<ActivityLog>(ACTIVITY_KEY, DEFAULT_ACTIVITY_LOG);
+    const existing = cur.days[day] ?? { edits: 0, created: 0, tasks_completed: 0 };
+    const updated = { ...existing };
+    if (kind === "edit") updated.edits += 1;
+    else if (kind === "create") updated.created += 1;
+    else if (kind === "task_completed") updated.tasks_completed = Math.max(0, updated.tasks_completed + delta);
+    const next: ActivityLog = { version: 1, seeded: true, days: { ...cur.days, [day]: updated } };
+    writeLocal(ACTIVITY_KEY, next);
+    return next;
+  },
+
+  async listTrash(): Promise<TrashItem[]> {
+    if (isTauri()) {
+      try {
+        return await invoke<TrashItem[]>("list_trash");
+      } catch {
+        return [];
+      }
+    }
+    const now = Date.now();
+    const list = readLocal<Array<{ item: TrashItem; note: NoteItem }>>(TRASH_KEY, []).filter(
+      (entry) => entry.item.expires_at > now,
+    );
+    writeLocal(TRASH_KEY, list);
+    return list.map((e) => e.item);
+  },
+
+  async restoreTrashItem(trashId: string): Promise<NoteItem> {
+    if (isTauri()) {
+      return await invoke<NoteItem>("restore_trash_item", { trashId });
+    }
+    const list = readLocal<Array<{ item: TrashItem; note: NoteItem }>>(TRASH_KEY, []);
+    const idx = list.findIndex((e) => e.item.trash_id === trashId);
+    if (idx < 0) throw new Error("Trash item not found.");
+    const restored = list[idx].note;
+    writeLocal(TRASH_KEY, list.filter((_, i) => i !== idx));
+    const notes = readLocal<NoteItem[]>(NOTES_KEY, DEFAULT_NOTES);
+    writeLocal(NOTES_KEY, [restored, ...notes.filter((n) => n.id !== restored.id)]);
+    return restored;
+  },
+
+  async permanentlyDeleteTrashItem(trashId: string): Promise<void> {
+    if (isTauri()) {
+      await invoke("permanently_delete_trash_item", { trashId });
+      return;
+    }
+    const list = readLocal<Array<{ item: TrashItem; note: NoteItem }>>(TRASH_KEY, []);
+    writeLocal(TRASH_KEY, list.filter((e) => e.item.trash_id !== trashId));
+  },
+
+  async emptyTrash(): Promise<number> {
+    if (isTauri()) {
+      return await invoke<number>("empty_trash");
+    }
+    const list = readLocal<Array<{ item: TrashItem; note: NoteItem }>>(TRASH_KEY, []);
+    writeLocal(TRASH_KEY, []);
+    return list.length;
+  },
+
+  async listTemplates(): Promise<UserTemplate[]> {
+    if (isTauri()) {
+      try {
+        return await invoke<UserTemplate[]>("list_templates");
+      } catch {
+        return [];
+      }
+    }
+    return readLocal<UserTemplate[]>(TEMPLATES_KEY, []);
+  },
+
+  async saveTemplate(name: string, content: string): Promise<UserTemplate> {
+    if (isTauri()) {
+      return await invoke<UserTemplate>("save_template", { name, content });
+    }
+    const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "template";
+    const entry: UserTemplate = { id, name: name.trim(), content, updated_at: Date.now() };
+    const existing = readLocal<UserTemplate[]>(TEMPLATES_KEY, []).filter((t) => t.id !== id);
+    writeLocal(TEMPLATES_KEY, [entry, ...existing]);
+    return entry;
+  },
+
+  async deleteTemplate(id: string): Promise<void> {
+    if (isTauri()) {
+      await invoke("delete_template", { id });
+      return;
+    }
+    const existing = readLocal<UserTemplate[]>(TEMPLATES_KEY, []);
+    writeLocal(TEMPLATES_KEY, existing.filter((t) => t.id !== id));
   },
 };

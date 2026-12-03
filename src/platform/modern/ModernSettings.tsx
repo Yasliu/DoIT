@@ -29,6 +29,7 @@ interface ModernSettingsProps {
 /** These keys are fixed in the app; they are listed, not edited. */
 const APP_SHORTCUTS = [
   { label: "New note", keys: "Ctrl+N" },
+  { label: "Today's daily note", keys: "Ctrl+D" },
   { label: "Switch to Docking Mode", keys: "Ctrl+J" },
   { label: "Search notes", keys: "Ctrl+K" },
   { label: "Settings", keys: "Ctrl+," },
@@ -38,6 +39,8 @@ const APP_SHORTCUTS = [
 const TYPING_SHORTCUTS = [
   { label: "Heading", keys: "# at line start" },
   { label: "Task", keys: "[] at line start" },
+  { label: "Task due date", keys: "@today, @fri, @YYYY-MM-DD" },
+  { label: "Tag across shelves", keys: "#work" },
   { label: "Numbered list", keys: "1. at line start" },
   { label: "Quote", keys: "> at line start" },
   { label: "Definition", keys: ": under a term" },
@@ -325,7 +328,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
             )}
           </div>
           <p className="px-4 pb-3.5 text-[12px] leading-[18px] text-ink-3">
-            Each note is a Markdown file in this folder.{" "}
+            Each note is a Markdown file in this folder. Point it to a synced folder (OneDrive, Dropbox, iCloud Drive, or Syncthing) to keep notes synced across devices — external edits reload automatically.{" "}
             <button
               type="button"
               className="font-medium text-ink-2 underline decoration-[var(--l-border)] underline-offset-[3px] hover:text-ink-1"
@@ -337,7 +340,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
               Use the default folder
             </button>
           </p>
-          <Row label="Rescan the folder" hint={scan.message ?? "Picks up files added or changed outside DoIT."}>
+          <Row label="Rescan the folder" hint={scan.message ?? "Live folder watching is active; rescan anytime to force a full refresh."}>
             <button type="button" className="btn" onClick={() => void rescan()} disabled={scan.busy}>
               <RefreshCw size={14} className={scan.busy ? "animate-spin" : undefined} />
               Rescan
@@ -351,6 +354,16 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
               label="Closing the window opens Docking Mode"
               on={settings.dock_on_close ?? true}
               onChange={(on) => save({ ...settings, dock_on_close: on })}
+            />
+          </Row>
+        </Section>
+
+        <Section title="Reminders">
+          <Row label="Due-date reminders" hint="Show a daily summary toast when tasks are overdue or due today.">
+            <Switch
+              label="Due-date reminders"
+              on={settings.due_reminders ?? true}
+              onChange={(on) => save({ ...settings, due_reminders: on })}
             />
           </Row>
         </Section>

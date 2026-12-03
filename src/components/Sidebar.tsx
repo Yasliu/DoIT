@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { BarChart3, Check, ChevronsLeft, ChevronsRight, FileDown, FolderInput, FolderPlus, Palette, Plus, Settings, Trash2, X } from "lucide-react";
+import { BarChart3, CalendarDays, Check, ChevronsLeft, ChevronsRight, FileDown, FolderInput, FolderPlus, Hash, Palette, Plus, Settings, Trash2, X } from "lucide-react";
 import { Mark } from "./Mark";
+import type { WorkspaceTagSummary } from "../lib/tags";
 import { accentFor, cleanText, cx, initials } from "../lib/text";
 import { CATEGORY_ICONS, getCategoryIconName } from "../lib/categoryIcons";
 
@@ -9,13 +10,20 @@ interface SidebarProps {
   counts: Record<string, number>;
   total: number;
   active: string | null;
+  tags?: WorkspaceTagSummary[];
+  activeTag?: string | null;
   onSelect: (shelf: string | null) => void;
+  onSelectTag?: (tag: string | null) => void;
   onNew: () => void;
   onNewCategory?: (name: string) => void;
   open: boolean;
   onToggle: () => void;
   onOpenOverview?: () => void;
   isOverview?: boolean;
+  onToday?: () => void;
+  onOpenTrash?: () => void;
+  isTrash?: boolean;
+  trashCount?: number;
   onOpenSettings?: () => void;
   isSettings?: boolean;
   onDeleteCategory?: (shelf: string) => void;
@@ -30,13 +38,20 @@ export function Sidebar({
   counts,
   total,
   active,
+  tags = [],
+  activeTag = null,
   onSelect,
+  onSelectTag,
   onNew,
   onNewCategory,
   open,
   onToggle,
   onOpenOverview,
   isOverview,
+  onToday,
+  onOpenTrash,
+  isTrash,
+  trashCount = 0,
   onOpenSettings,
   isSettings,
   onDeleteCategory,
@@ -188,6 +203,31 @@ export function Sidebar({
               Scan Folder
             </span>
           </button>
+
+          {onToday && (
+            <button
+              type="button"
+              onClick={onToday}
+              title="Open today's daily note (Ctrl+D)"
+              style={{
+                width: open ? "100%" : 36,
+                transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms",
+              }}
+              className="h-8 rounded-[9px] bg-white/[0.035] text-ink-3 hover:bg-white/[0.07] hover:text-ink-1 cursor-pointer select-none flex items-center overflow-hidden shrink-0"
+            >
+              <div className="size-9 grid place-items-center shrink-0">
+                <CalendarDays size={14} strokeWidth={1.8} />
+              </div>
+              <span
+                className={cx(
+                  "truncate ml-1 whitespace-nowrap text-[12px] font-medium text-ink-3 transition-opacity duration-150 ease-out",
+                  open ? "opacity-100" : "opacity-0 pointer-events-none",
+                )}
+              >
+                Today&apos;s Note
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="my-2 px-3.5">
@@ -272,7 +312,7 @@ export function Sidebar({
 
           {/* Shelf rows */}
           {dockItems.map((item) => {
-            const isActive = active === item.key;
+            const isActive = !activeTag && active === item.key;
             const iconKey = item.key ? getCategoryIconName(item.key) : null;
             const CustomIcon = iconKey && iconKey !== "dot" ? CATEGORY_ICONS[iconKey] : null;
             const isDot = iconKey === "dot";
@@ -410,6 +450,37 @@ export function Sidebar({
               </button>
             );
           })}
+
+          {open && tags.length > 0 && onSelectTag && (
+            <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+              <div className="mb-1 px-1">
+                <span className="micro">Tags</span>
+              </div>
+              {tags.slice(0, 12).map((item) => {
+                const isTagActive = activeTag === item.tag;
+                return (
+                  <button
+                    key={item.tag}
+                    type="button"
+                    onClick={() => onSelectTag(item.tag)}
+                    title={`Filter by #${item.tag} (${item.count})`}
+                    className={cx(
+                      "mb-0.5 flex h-7 w-full items-center rounded-[8px] px-2 text-left transition-colors duration-150 cursor-pointer select-none",
+                      isTagActive
+                        ? "bg-white/[0.08] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)] font-medium"
+                        : "text-ink-3 hover:bg-white/[0.04] hover:text-ink-1",
+                    )}
+                  >
+                    <Hash size={12.5} strokeWidth={1.8} className="mr-2 shrink-0 opacity-75" />
+                    <span className="min-w-0 flex-1 truncate text-[12px]">{item.tag}</span>
+                    <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-4">
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </nav>
 
         {/* Bottom Actions */}
@@ -432,7 +503,7 @@ export function Sidebar({
                 }}
                 className={cx(
                   "h-8 rounded-[8px] text-[12px] transition-colors duration-150 cursor-pointer flex items-center overflow-hidden shrink-0",
-                  isOverview && !isSettings
+                  isOverview && !isSettings && !isTrash
                     ? "bg-white/[0.1] text-white font-medium"
                     : "text-ink-3 hover:bg-white/[0.05] hover:text-ink-1",
                 )}
@@ -449,6 +520,39 @@ export function Sidebar({
                 >
                   Overview
                 </span>
+              </button>
+            )}
+
+            {onOpenTrash && (
+              <button
+                type="button"
+                onClick={onOpenTrash}
+                style={{
+                  width: open ? "100%" : 36,
+                  transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms",
+                }}
+                className={cx(
+                  "h-8 rounded-[8px] text-[12px] transition-colors duration-150 cursor-pointer flex items-center overflow-hidden shrink-0",
+                  isTrash && !isSettings
+                    ? "bg-white/[0.1] text-white font-medium"
+                    : "text-ink-3 hover:bg-white/[0.05] hover:text-ink-1",
+                )}
+                title="Trash"
+              >
+                <div className="size-9 grid place-items-center shrink-0">
+                  <Trash2 size={14.5} strokeWidth={1.8} />
+                </div>
+                <span
+                  className={cx(
+                    "text-left truncate whitespace-nowrap ml-1 text-[12px] transition-opacity duration-150 ease-out flex-1",
+                    open ? "opacity-100" : "opacity-0 pointer-events-none",
+                  )}
+                >
+                  Trash
+                </span>
+                {open && trashCount > 0 && (
+                  <span className="mr-3 font-mono text-[10.5px] text-ink-4 tabular-nums">{trashCount}</span>
+                )}
               </button>
             )}
 

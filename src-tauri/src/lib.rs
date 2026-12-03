@@ -8,6 +8,7 @@ pub mod window;
 
 use actions::Action;
 use commands::files::{file_from_args, LaunchFile};
+use storage::activity::ActivityStore;
 use storage::StorageManager;
 use tauri::{
     image::Image,
@@ -38,6 +39,7 @@ pub fn run() {
     use_small_async_runtime();
 
     let storage_manager = StorageManager::new();
+    let activity_store = ActivityStore::load_or_default(ActivityStore::default_path());
 
     let argv = std::env::args().collect::<Vec<_>>();
     let launch_file = file_from_args(&argv);
@@ -67,6 +69,7 @@ pub fn run() {
             }
         }))
         .manage(storage_manager)
+        .manage(activity_store)
         .manage(LaunchFile(std::sync::Mutex::new(launch_file)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -88,6 +91,7 @@ pub fn run() {
                 actions::restore_shortcuts(app.handle(), &settings.quick_note_shortcut, &settings.dock_shortcut);
             }
             window::launch_canvas(app.handle(), app.state::<StorageManager>().get_is_maximized())?;
+            storage::watcher::start(app.handle().clone());
             // Native Windows taskbar notification tray icon
             let show_item = MenuItem::with_id(app, "show", "Open Canvas", true, None::<&str>)?;
             let tray_item = MenuItem::with_id(app, "tray", "Switch to Docking Mode", true, None::<&str>)?;
@@ -172,7 +176,17 @@ pub fn run() {
             commands::window::install_update,
             commands::window::quit_app,
             commands::window::flush_done,
-            commands::window::show_tray_context_menu
+            commands::window::show_tray_context_menu,
+            commands::workspace::get_activity_log,
+            commands::workspace::seed_activity_log,
+            commands::workspace::record_activity_event,
+            commands::workspace::list_trash,
+            commands::workspace::restore_trash_item,
+            commands::workspace::permanently_delete_trash_item,
+            commands::workspace::empty_trash,
+            commands::workspace::list_templates,
+            commands::workspace::save_template,
+            commands::workspace::delete_template
         ])
         .build(tauri::generate_context!())
         .expect("error while building DoIT")

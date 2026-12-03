@@ -4,13 +4,14 @@ import { Btn, Glyph } from "./controls";
 interface ToastProps {
   message: string;
   undo?: () => void;
+  actionLabel?: string;
   onDismiss: () => void;
   /** How long it stays; a rule under it drains over this time. */
   ms?: number;
 }
 
 /** One line at the bottom of the window, like a shell's status message. */
-export function Toast({ message, undo, onDismiss, ms = 6200 }: ToastProps) {
+export function Toast({ message, undo, actionLabel = "undo", onDismiss, ms = 6200 }: ToastProps) {
   return createPortal(
     <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-10 z-[140] flex justify-center px-4">
       <div
@@ -25,7 +26,7 @@ export function Toast({ message, undo, onDismiss, ms = 6200 }: ToastProps) {
               onDismiss();
             }}
           >
-            undo
+            {actionLabel}
           </Btn>
         )}
         <Glyph label="Dismiss" size="sm" onClick={onDismiss}>

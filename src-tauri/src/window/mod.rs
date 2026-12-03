@@ -92,9 +92,9 @@ pub fn canvas_ready(app: &AppHandle) {
     lifecycle::canvas_ready(app);
 }
 
-/// The dock page mounted; shows its window and returns the shape the page starts in, and the note
-/// to open.
-pub fn dock_ready(window: &WebviewWindow) -> (DockShape, Option<String>) {
+/// The dock page mounted; shows its window and returns the shape the page starts in, the note to
+/// open, and the growth quadrant when known.
+pub fn dock_ready(window: &WebviewWindow) -> (DockShape, Option<String>, Option<Growth>) {
     lifecycle::dock_ready(window)
 }
 

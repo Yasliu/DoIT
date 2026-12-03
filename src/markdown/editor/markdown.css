@@ -175,6 +175,44 @@
   color: var(--foreground);
   font-weight: 600;
 }
+.md-tag {
+  padding: 0 0.45ch;
+  border: 1px dashed var(--graph-frame);
+  background: var(--surface);
+  color: var(--graph-accent);
+  font-size: 0.9em;
+  font-weight: 600;
+  cursor: pointer;
+}
+.md-tag:hover {
+  border-style: solid;
+  border-color: var(--graph-accent);
+}
+.md-due {
+  padding: 0 0.45ch;
+  border: 1px solid var(--graph-frame);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.88em;
+  font-weight: 600;
+  cursor: pointer;
+}
+.md-due:hover {
+  border-color: var(--graph-accent);
+}
+.md-due[data-due-state="overdue"] {
+  border-color: var(--destructive);
+  color: var(--destructive);
+  background: color-mix(in oklab, var(--destructive) 12%, var(--background));
+}
+.md-due[data-due-state="today"] {
+  border-color: var(--graph-accent);
+  color: var(--graph-accent);
+  background: color-mix(in oklab, var(--graph-accent) 14%, var(--background));
+}
+.md-due[data-due-state="upcoming"] {
+  border-color: color-mix(in oklab, var(--graph-accent) 55%, var(--graph-frame));
+}
 
 /* Isolated horizontal scroll: wide tables never push the sheet or dock sideways. */
 .md-tablewrap {

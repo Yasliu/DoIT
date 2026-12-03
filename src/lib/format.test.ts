@@ -634,3 +634,38 @@ describe("images and the caret", () => {
     editor.remove();
   });
 });
+
+describe("inline #tags and @due dates", () => {
+  it("renders valid #tags and @YYYY-MM-DD pills while leaving hex colors, URLs, emails, and inline code alone", () => {
+    const html = inlineMarkdownToHtml(
+      "Ship #v2-beta @2026-12-08 but keep #fff #1b4ed8 bob@2026-12-08.com https://a.b/#top `#fake @2026-12-01`",
+    );
+    expect(html).toContain('<span class="md-tag" data-tag="v2-beta">#v2-beta</span>');
+    expect(html).toContain('<span class="md-due" data-due="2026-12-08"');
+    expect(html).not.toContain('data-tag="fff"');
+    expect(html).not.toContain('data-tag="1b4ed8"');
+    expect(html).not.toContain('data-tag="top"');
+    expect(html).not.toContain('data-tag="fake"');
+    expect(html).not.toContain('data-due="2026-12-01"');
+
+    // Lossless DOM -> Markdown round-trip
+    const host = document.createElement("div");
+    const raw = "- [ ] Call Sam @2026-12-08 #errands\nUse `#code-tag` and #1b4ed8";
+    host.innerHTML = markdownToHtml(raw);
+    expect(htmlToMarkdown(host)).toBe(raw);
+  });
+
+  it("expands natural @today/@tomorrow tokens in live task lines without swallowing following words", () => {
+    const editor = document.createElement("div");
+    editor.contentEditable = "true";
+    editor.innerHTML = markdownToHtml("- [ ] Follow up @tomorrow please");
+    document.body.appendChild(editor);
+
+    normalizeEditor(editor);
+    const dueEl = editor.querySelector("span.md-due") as HTMLElement | null;
+    expect(dueEl).not.toBeNull();
+    expect(dueEl?.textContent).toMatch(/^@20\d{2}-\d{2}-\d{2}$/);
+    expect(htmlToMarkdown(editor)).toMatch(/^- \[ \] Follow up @20\d{2}-\d{2}-\d{2} please$/);
+    editor.remove();
+  });
+});

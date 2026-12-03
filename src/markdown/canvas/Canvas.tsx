@@ -5,11 +5,16 @@ import { useWorkspace } from "../../hooks/useWorkspace";
 import { dismissBootScreen } from "../../lib/bootScreen";
 import { contentToMarkdown, setMarkdownBaseDir } from "../../lib/format";
 import { applyShortcutSettings, canvasShortcut } from "../../lib/shortcuts";
+import { computeWorkspaceTags } from "../../lib/tags";
+import { toLocalDateKey } from "../../lib/taskDates";
+import { dailyNoteTitle, type NoteTemplate } from "../../lib/templates";
+import { computeWorkspaceOverview } from "../../lib/workspaceOverview";
 import { cleanText } from "../../lib/text";
 import { APP_VERSION } from "../../lib/version";
 import { applyThemeSettings, isLinux } from "../../platform";
 import { cn } from "@/lib/utils";
 import { Btn, Menu, Toast, type MenuItem } from "../ui";
+import { NewNoteDialog } from "./NewNoteDialog";
 import { NoteGrid } from "./NoteGrid";
 import { noteMenuItems } from "./noteMenu";
 import { NoteSheet } from "./NoteSheet";
@@ -21,12 +26,14 @@ import { ShelfIndex, type CanvasView } from "./ShelfIndex";
 import { ShelfPicker } from "./ShelfPicker";
 import { Spotlight } from "./Spotlight";
 import { TopBar } from "./TopBar";
+import { Trash } from "./Trash";
 import { UpdateCard, type UpdateInfo } from "./UpdateCard";
 
 interface Toasted {
   id: number;
   message: string;
   undo?: () => void;
+  actionLabel?: string;
 }
 
 /** The settled view shows every note whatever the shelves' collapsed state. */
@@ -70,6 +77,8 @@ export default function Canvas() {
 
   const deletedRef = useRef<NoteItem[]>([]);
   const [view, setView] = useState<CanvasView>({ kind: "shelf", shelf: null });
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const dueReminderChecked = useRef(false);
   const [dialog, setDialog] = useState<null | "search" | "new-note" | "new-shelf">(null);
   const [shelfAction, setShelfAction] = useState<{ kind: "move" | "copy"; note: NoteItem } | null>(null);
   const [openNote, setOpenNote] = useState<NoteItem | null>(null);
@@ -218,9 +227,9 @@ export default function Canvas() {
     setToast(null);
   }, []);
 
-  const notify = useCallback((message: string, undo?: () => void) => {
+  const notify = useCallback((message: string, undo?: () => void, actionLabel?: string) => {
     window.clearTimeout(toastTimer.current);
-    setToast({ id: Date.now(), message, undo });
+    setToast({ id: Date.now(), message, undo, actionLabel });
     toastTimer.current = window.setTimeout(() => {
       deletedRef.current = [];
       setToast(null);
@@ -316,14 +325,40 @@ export default function Canvas() {
   }, []);
 
   const newNote = useCallback(
-    (shelf?: string) => {
+    (shelf?: string, template?: NoteTemplate) => {
       const target = shelf ?? active ?? shelves.find((s) => s.toLowerCase() !== "uncategorized") ?? shelves[0] ?? "Uncategorized";
-      const created = create(target);
+      const created = template
+        ? workspace.createFromTemplate(
+            target,
+            template.content,
+            template.id === "daily-plan" ? dailyNoteTitle() : "",
+          )
+        : create(target);
+      setActiveTag(null);
       open(created);
       if (shelf) showShelf(shelf);
     },
-    [active, create, shelves, open],
+    [active, create, shelves, open, workspace],
   );
+
+  const openToday = useCallback(async () => {
+    const note = await workspace.openOrCreateDailyNote();
+    setActiveTag(null);
+    if (view.kind !== "shelf") showShelf(note.category);
+    open(note);
+  }, [open, view.kind, workspace]);
+
+  const jumpToTag = useCallback((tag: string) => {
+    setView({ kind: "shelf", shelf: null });
+    setIsNoteMaximized(false);
+    setActiveTag(tag);
+  }, []);
+
+  const toggleTagFilter = useCallback((tag: string | null) => {
+    setView({ kind: "shelf", shelf: null });
+    setIsNoteMaximized(false);
+    setActiveTag((cur) => (tag && cur === tag ? null : tag));
+  }, []);
 
   /** Without a shelf, ask which one; a given shelf creates the note straight away. */
   const requestNewNote = useCallback(
@@ -449,6 +484,7 @@ export default function Canvas() {
     });
     return map;
   }, [deskNotes]);
+  const workspaceTags = useMemo(() => computeWorkspaceTags(deskNotes, false), [deskNotes]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -457,6 +493,8 @@ export default function Canvas() {
       event.preventDefault();
       if (shortcut === "new-note") {
         if (!openNote) requestNewNote();
+      } else if (shortcut === "daily-note") {
+        void openToday();
       } else if (shortcut === "search") {
         setDialog((d) => (d === "search" ? null : "search"));
       } else if (shortcut === "import-file") {
@@ -469,9 +507,34 @@ export default function Canvas() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [requestNewNote, openNote, toDock, importNote]);
+  }, [requestNewNote, openNote, openToday, toDock, importNote]);
 
   const openFresh = openNote ? (notes.find((note) => note.id === openNote.id) ?? openNote) : null;
+
+  useEffect(() => {
+    workspace.setActiveNoteId(openFresh?.id ?? null);
+  }, [openFresh?.id, workspace]);
+
+  useEffect(() => {
+    if (state !== "ready" || dueReminderChecked.current) return;
+    dueReminderChecked.current = true;
+    const todayKey = toLocalDateKey();
+    try {
+      if (localStorage.getItem("doit.due_reminder_day") === todayKey) return;
+    } catch {}
+    void tauriApi.getSettings().then((s) => {
+      if (s.due_reminders === false) return;
+      const summary = computeWorkspaceOverview(notes, shelves);
+      if (summary.overdueTaskCount === 0 && summary.todayTaskCount === 0) return;
+      try {
+        localStorage.setItem("doit.due_reminder_day", todayKey);
+      } catch {}
+      const parts: string[] = [];
+      if (summary.todayTaskCount > 0) parts.push(`${summary.todayTaskCount} due today`);
+      if (summary.overdueTaskCount > 0) parts.push(`${summary.overdueTaskCount} overdue`);
+      notify(`Tasks: ${parts.join(" · ")}`, () => setView({ kind: "overview" }), "view");
+    });
+  }, [notes, notify, shelves, state]);
   const isVertical = isVerticalScreen || window.innerWidth < 640;
   const isMaxClosing = sheetClosing && isNoteMaximized;
   const drawerOpen = !!openFresh && sheetOpening && !sheetClosing;
@@ -510,9 +573,18 @@ export default function Canvas() {
           counts={counts}
           total={deskNotes.length}
           settledCount={settledNotes.length}
+          trashCount={workspace.trashItems.length}
+          tags={workspaceTags}
+          activeTag={activeTag}
           view={view}
           open={railOpen}
-          onView={setView}
+          onView={(next) => {
+            setActiveTag(null);
+            if (next.kind === "trash") void workspace.reloadTrash();
+            setView(next);
+          }}
+          onSelectTag={toggleTagFilter}
+          onToday={() => void openToday()}
           onNewShelf={() => setDialog("new-shelf")}
           onShelfMenu={openShelfMenu}
           onReorderShelves={workspace.reorderShelves}
@@ -535,11 +607,42 @@ export default function Canvas() {
               <Overview
                 notes={notes}
                 shelves={shelves}
+                activityLog={workspace.activityLog}
+                trashCount={workspace.trashItems.length}
                 onOpenNote={(note) => open(note)}
-                onSelectShelf={(shelf) => showShelf(shelf)}
-                onOpenSettled={() => setView({ kind: "settled" })}
+                onSelectShelf={(shelf) => {
+                  setActiveTag(null);
+                  showShelf(shelf);
+                }}
+                onSelectTag={jumpToTag}
+                onOpenSettled={() => {
+                  setActiveTag(null);
+                  setView({ kind: "settled" });
+                }}
+                onOpenTrash={() => {
+                  void workspace.reloadTrash();
+                  setView({ kind: "trash" });
+                }}
                 onToggleTask={toggleItem}
+                onQuickAddTask={(text, targetNoteId, dueDate) => {
+                  const updated = workspace.quickAddTask(text, targetNoteId, dueDate);
+                  if (updated) notify(`Added task to “${cleanText(updated.title) || "untitled"}”.`);
+                }}
+                onSettleNote={toggleSettled}
+                onDeleteNote={deleteNote}
+                onToday={() => void openToday()}
                 onNewNote={() => requestNewNote()}
+              />
+            ) : view.kind === "trash" ? (
+              <Trash
+                items={workspace.trashItems}
+                onRestore={(trashId) => {
+                  void workspace.restoreFromTrash(trashId).then((restored) => {
+                    notify(`Restored “${cleanText(restored.title) || "untitled"}”.`);
+                  });
+                }}
+                onDeleteForever={(trashId) => void workspace.permanentlyDeleteTrash(trashId)}
+                onEmptyTrash={() => void workspace.emptyTrash().then(() => notify("Trash emptied."))}
               />
             ) : state === "error" ? (
               <div className="flex h-full flex-col items-start justify-center px-[6ch]">
@@ -553,8 +656,10 @@ export default function Canvas() {
               <NoteGrid
                 notes={view.kind === "settled" ? settledNotes : deskNotes}
                 shelves={shelves}
-                active={active}
+                active={activeTag ? null : active}
                 settledView={view.kind === "settled"}
+                activeTag={activeTag}
+                onSelectTag={toggleTagFilter}
                 onToggleSettled={toggleSettled}
                 loading={state === "loading"}
                 collapsed={view.kind === "settled" ? NOTHING_COLLAPSED : collapsed}
@@ -590,7 +695,27 @@ export default function Canvas() {
               <NoteSheet
                 key={openFresh.id}
                 note={openFresh}
+                allNotes={notes}
                 shelves={shelves}
+                syncVersion={workspace.syncVersions[openFresh.id] ?? 0}
+                externalConflict={workspace.externalConflicts[openFresh.id] ?? null}
+                onResolveConflict={(action) => {
+                  const next = workspace.resolveExternalConflict(openFresh.id, action);
+                  if (next && (action === "reload" || action === "copy")) setOpenNote(next);
+                }}
+                onCarryOverTasks={(priorId, todayId, tasksList, mode) => {
+                  const next = workspace.carryOverTasks(priorId, todayId, tasksList, mode);
+                  if (next) {
+                    setOpenNote(next);
+                    notify(mode === "move" ? "Moved tasks to today's note." : "Copied tasks to today's note.");
+                  }
+                }}
+                onSelectTag={jumpToTag}
+                onSaveAsTemplate={(name, content) => {
+                  void workspace.saveUserTemplate(name, content).then((saved) => {
+                    notify(`Saved template “${saved.name}”.`);
+                  });
+                }}
                 instant={wasSheetOpen.current}
                 width={isNoteMaximized || isVertical ? undefined : drawerWidth}
                 onResizeWidth={setDrawerWidth}
@@ -675,7 +800,7 @@ export default function Canvas() {
         />
       )}
 
-      {toast && <Toast key={toast.id} message={toast.message} undo={toast.undo} onDismiss={dismissToast} />}
+      {toast && <Toast key={toast.id} message={toast.message} undo={toast.undo} actionLabel={toast.actionLabel} onDismiss={dismissToast} />}
 
       {dialog === "search" && (
         <Spotlight
@@ -683,10 +808,19 @@ export default function Canvas() {
           shelves={shelves}
           onClose={() => setDialog(null)}
           onOpenNote={(note) => {
-            if (view.kind === "settings" || view.kind === "overview") showShelf(null);
+            if (view.kind === "settings" || view.kind === "overview" || view.kind === "trash") showShelf(null);
             open(note);
           }}
-          onOpenShelf={showShelf}
+          onOpenShelf={(shelf) => {
+            setActiveTag(null);
+            showShelf(shelf);
+          }}
+          onSelectTag={jumpToTag}
+          onToday={() => void openToday()}
+          onOpenTrash={() => {
+            void workspace.reloadTrash();
+            setView({ kind: "trash" });
+          }}
           onNewNote={() => setDialog("new-note")}
           onNewShelf={() => setDialog("new-shelf")}
           onOverview={() => setView({ kind: "overview" })}
@@ -695,20 +829,20 @@ export default function Canvas() {
         />
       )}
       {dialog === "new-note" && (
-        <ShelfPicker
-          title="new note"
-          placeholder="new note in…"
+        <NewNoteDialog
           shelves={shelves}
           current={active}
+          userTemplates={workspace.userTemplates}
+          onDeleteTemplate={(id) => void workspace.deleteUserTemplate(id)}
           onClose={() => setDialog(null)}
-          onPick={({ shelf, created }) => {
+          onCreate={(shelf, created, template) => {
             setDialog(null);
             void (async () => {
               if (created) await createCategory(shelf);
-              newNote(shelf);
+              newNote(shelf, template);
             })();
           }}
-          secondary={{ label: "import a file here", key: "o", run: ({ shelf, created }) => void importFileInto(shelf, created) }}
+          onImportFile={(shelf, created) => void importFileInto(shelf, created)}
         />
       )}
       {dialog === "new-shelf" && (

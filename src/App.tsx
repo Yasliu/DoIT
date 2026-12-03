@@ -15,10 +15,15 @@ import { OverviewPanel } from "./components/OverviewPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
+import { TrashPanel } from "./components/TrashPanel";
 import { UpdateInfo, UpdateModal } from "./components/UpdateModal";
 import { ReleaseLogModal } from "./components/ReleaseLogModal";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { dismissBootScreen } from "./lib/bootScreen";
+import { toLocalDateKey } from "./lib/taskDates";
+import { computeWorkspaceTags } from "./lib/tags";
+import { dailyNoteTitle, type NoteTemplate } from "./lib/templates";
+import { computeWorkspaceOverview } from "./lib/workspaceOverview";
 import { APP_VERSION } from "./lib/version";
 import { accentFor, cleanText, cx } from "./lib/text";
 import { applyThemeSettings, isLinux, isModern } from "./platform";
@@ -40,6 +45,7 @@ interface Toast {
   id: number;
   message: string;
   undo?: () => void;
+  actionLabel?: string;
 }
 
 /** The Settled view shows every note whatever the shelves' collapsed state. */
@@ -96,8 +102,11 @@ export default function App() {
   /** Modern design: a note on its way to another shelf, by Move to… or Copy to…. */
   const [shelfAction, setShelfAction] = useState<{ kind: "move" | "copy"; note: NoteItem } | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [activeTag, setActiveTag] = useState<string | null>(null);
   const [showSettled, setShowSettled] = useState(false);
   const [showOverview, setShowOverview] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
+  const dueReminderChecked = useRef(false);
   const [openNote, setOpenNote] = useState<OpenNote | null>(null);
   const [isNoteMaximized, setIsNoteMaximized] = useState(false);
   const [isVerticalScreen, setIsVerticalScreen] = useState(() => window.innerHeight > window.innerWidth);
@@ -263,9 +272,9 @@ export default function App() {
   }, []);
 
   const notify = useCallback(
-    (message: string, undo?: () => void) => {
+    (message: string, undo?: () => void, actionLabel?: string) => {
       window.clearTimeout(toastTimer.current);
-      setToast({ id: Date.now(), message, undo });
+      setToast({ id: Date.now(), message, undo, actionLabel });
       toastTimer.current = window.setTimeout(() => {
         deletedRef.current = [];
         setToast(null);
@@ -378,31 +387,50 @@ export default function App() {
     setOpenNote({ note, origin: rect });
   }, []);
 
+  const clearPanelViews = useCallback(() => {
+    setIsSettings(false);
+    setShowSettled(false);
+    setShowOverview(false);
+    setShowTrash(false);
+  }, []);
+
   const newNote = useCallback(
-    (shelf?: string) => {
+    (shelf?: string, template?: NoteTemplate) => {
       const target = shelf ?? active ?? shelves.find((s) => s.toLowerCase() !== "uncategorized") ?? shelves[0] ?? "Uncategorized";
-      const created = create(target);
-      setIsSettings(false);
-      setShowSettled(false);
-      setShowOverview(false);
+      const created = template
+        ? workspace.createFromTemplate(
+            target,
+            template.content,
+            template.id === "daily-plan" ? dailyNoteTitle() : "",
+          )
+        : create(target);
+      clearPanelViews();
+      setActiveTag(null);
       setIsNoteMaximized(false);
       setSheetClosing(false);
       setOpenNote({ note: created, origin: originFromCanvas() });
       if (shelf) setActive(shelf);
     },
-    [active, create, shelves, originFromCanvas],
+    [active, clearPanelViews, create, shelves, originFromCanvas, workspace],
   );
+
+  const openToday = useCallback(async () => {
+    const note = await workspace.openOrCreateDailyNote();
+    clearPanelViews();
+    setActiveTag(null);
+    setIsNoteMaximized(false);
+    setSheetClosing(false);
+    setOpenNote({ note, origin: originFromCanvas() });
+  }, [clearPanelViews, originFromCanvas, workspace]);
 
   /** The modern design asks which shelf a new note goes on; a given shelf, or the classic design, creates it directly. */
   const requestNewNote = useCallback(
     (shelf?: string) => {
-      setIsSettings(false);
-      setShowSettled(false);
-      setShowOverview(false);
+      clearPanelViews();
       if (!shelf && isModern) setModernDialog("new-note");
       else newNote(shelf);
     },
-    [newNote],
+    [clearPanelViews, newNote],
   );
 
   const closeSheet = useCallback(() => {
@@ -514,6 +542,7 @@ export default function App() {
     });
     return map;
   }, [deskNotes]);
+  const workspaceTags = useMemo(() => computeWorkspaceTags(deskNotes, false), [deskNotes]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -523,6 +552,8 @@ export default function App() {
       if (shortcut === "new-note") {
         if (isSettings) setIsSettings(false);
         if (!openNote) requestNewNote();
+      } else if (shortcut === "daily-note") {
+        void openToday();
       } else if (shortcut === "search") {
         setModernDialog((d) => (d === "search" ? null : "search"));
       } else if (shortcut === "import-file") {
@@ -532,14 +563,17 @@ export default function App() {
       } else {
         setIsSettings((prev) => {
           const next = !prev;
-          if (next) setShowOverview(false);
+          if (next) {
+            setShowOverview(false);
+            setShowTrash(false);
+          }
           return next;
         });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [requestNewNote, openNote, toggleMini, isSettings, handleImportNote]);
+  }, [requestNewNote, openNote, openToday, toggleMini, isSettings, handleImportNote]);
 
   /** Modern design: import one file onto `shelf` (made first when `created`), then open it. */
   const importFileInto = useCallback(
@@ -588,6 +622,59 @@ export default function App() {
 
   const openFresh = openNote ? notes.find((note) => note.id === openNote.note.id) ?? openNote.note : null;
 
+  useEffect(() => {
+    workspace.setActiveNoteId(openFresh?.id ?? null);
+  }, [openFresh?.id, workspace]);
+
+  // Gentle once-per-day launch reminder when tasks are due today or overdue
+  useEffect(() => {
+    if (state !== "ready" || dueReminderChecked.current) return;
+    dueReminderChecked.current = true;
+    const todayKey = toLocalDateKey();
+    try {
+      if (localStorage.getItem("doit.due_reminder_day") === todayKey) return;
+    } catch {}
+    void tauriApi.getSettings().then((s) => {
+      if (s.due_reminders === false) return;
+      const summary = computeWorkspaceOverview(notes, shelves);
+      if (summary.overdueTaskCount === 0 && summary.todayTaskCount === 0) return;
+      try {
+        localStorage.setItem("doit.due_reminder_day", todayKey);
+      } catch {}
+      const parts: string[] = [];
+      if (summary.todayTaskCount > 0) parts.push(`${summary.todayTaskCount} due today`);
+      if (summary.overdueTaskCount > 0) parts.push(`${summary.overdueTaskCount} overdue`);
+      notify(
+        `Tasks: ${parts.join(" · ")}`,
+        () => {
+          clearPanelViews();
+          setShowOverview(true);
+        },
+        "View",
+      );
+    });
+  }, [clearPanelViews, notes, notify, shelves, state]);
+
+  const jumpToTag = useCallback(
+    (tag: string) => {
+      clearPanelViews();
+      setActive(null);
+      setIsNoteMaximized(false);
+      setActiveTag(tag);
+    },
+    [clearPanelViews],
+  );
+
+  const toggleTagFilter = useCallback(
+    (tag: string | null) => {
+      clearPanelViews();
+      setIsNoteMaximized(false);
+      setActive(null);
+      setActiveTag((cur) => (tag && cur === tag ? null : tag));
+    },
+    [clearPanelViews],
+  );
+
   return (
     <div data-theme={themeMode} className="chassis flex h-full w-full overflow-hidden">
       {!mini && isModern && (
@@ -596,34 +683,46 @@ export default function App() {
           counts={counts}
           total={deskNotes.length}
           active={active}
+          tags={workspaceTags}
+          activeTag={activeTag}
           isSettings={isSettings}
           open={railOpen}
           settledCount={settledNotes.length}
           settledOpen={showSettled}
           overviewOpen={showOverview}
+          trashOpen={showTrash}
+          trashCount={workspace.trashItems.length}
+          onToday={() => void openToday()}
           onOpenSettled={() => {
-            setIsSettings(false);
-            setShowOverview(false);
+            clearPanelViews();
+            setActiveTag(null);
             setShowSettled(true);
           }}
           onOpenOverview={() => {
-            setIsSettings(false);
-            setShowSettled(false);
+            clearPanelViews();
             setShowOverview(true);
           }}
+          onOpenTrash={() => {
+            clearPanelViews();
+            void workspace.reloadTrash();
+            setShowTrash(true);
+          }}
           onSelect={(shelf) => {
-            setIsSettings(false);
-            setShowSettled(false);
-            setShowOverview(false);
+            clearPanelViews();
+            setActiveTag(null);
             setActive(shelf);
           }}
+          onSelectTag={toggleTagFilter}
           onNewNote={() => requestNewNote()}
           onNewShelf={() => setModernDialog("new-shelf")}
           onReorderShelves={workspace.reorderShelves}
           onOpenSettings={() =>
             setIsSettings((v) => {
               const next = !v;
-              if (next) setShowOverview(false);
+              if (next) {
+                setShowOverview(false);
+                setShowTrash(false);
+              }
               return next;
             })
           }
@@ -639,34 +738,49 @@ export default function App() {
           counts={counts}
           total={deskNotes.length}
           active={isSettings ? "SETTINGS" : showOverview ? "OVERVIEW" : active}
+          tags={workspaceTags}
+          activeTag={activeTag}
           onSelect={(shelf) => {
-            setIsSettings(false);
-            setShowOverview(false);
+            clearPanelViews();
+            setActiveTag(null);
             setActive(shelf);
           }}
+          onSelectTag={toggleTagFilter}
           onNew={() => {
-            setIsSettings(false);
-            setShowOverview(false);
+            clearPanelViews();
+            setActiveTag(null);
             newNote();
           }}
           onNewCategory={(name) => {
             void createCategory(name);
-            setIsSettings(false);
-            setShowOverview(false);
+            clearPanelViews();
+            setActiveTag(null);
             setActive(name);
           }}
           open={railOpen}
           onToggle={() => setRailOpen((prev) => !prev)}
+          onToday={() => void openToday()}
           onOpenOverview={() => {
-            setIsSettings(false);
-            setShowSettled(false);
-            setShowOverview((v) => !v);
+            const next = !showOverview;
+            clearPanelViews();
+            setShowOverview(next);
           }}
           isOverview={showOverview}
+          onOpenTrash={() => {
+            const next = !showTrash;
+            clearPanelViews();
+            if (next) void workspace.reloadTrash();
+            setShowTrash(next);
+          }}
+          isTrash={showTrash}
+          trashCount={workspace.trashItems.length}
           onOpenSettings={() =>
             setIsSettings((v) => {
               const next = !v;
-              if (next) setShowOverview(false);
+              if (next) {
+                setShowOverview(false);
+                setShowTrash(false);
+              }
               return next;
             })
           }
@@ -688,7 +802,10 @@ export default function App() {
           onOpenSettings={() =>
             setIsSettings((v) => {
               const next = !v;
-              if (next) setShowOverview(false);
+              if (next) {
+                setShowOverview(false);
+                setShowTrash(false);
+              }
               return next;
             })
           }
@@ -746,32 +863,63 @@ export default function App() {
                     <OverviewPanel
                       notes={notes}
                       shelves={shelves}
+                      activityLog={workspace.activityLog}
+                      trashCount={workspace.trashItems.length}
                       onBack={() => setShowOverview(false)}
                       onOpenNote={(note) => openTile(note, originFromCanvas())}
                       onSelectShelf={(shelf) => {
-                        setShowOverview(false);
-                        setShowSettled(false);
+                        clearPanelViews();
+                        setActiveTag(null);
                         setActive(shelf);
                       }}
+                      onSelectTag={jumpToTag}
                       onOpenSettled={
                         isModern
                           ? () => {
-                              setShowOverview(false);
-                              setIsSettings(false);
+                              clearPanelViews();
+                              setActiveTag(null);
                               setShowSettled(true);
                             }
                           : undefined
                       }
+                      onOpenTrash={() => {
+                        clearPanelViews();
+                        void workspace.reloadTrash();
+                        setShowTrash(true);
+                      }}
                       onToggleTask={toggleItem}
+                      onQuickAddTask={(text, targetNoteId, dueDate) => {
+                        const updated = workspace.quickAddTask(text, targetNoteId, dueDate);
+                        if (updated) notify(`Added task to “${cleanText(updated.title) || "Untitled"}”.`);
+                      }}
+                      onSettleNote={toggleSettled}
+                      onDeleteNote={deleteNote}
+                      onToday={() => void openToday()}
                       onNewNote={() => requestNewNote()}
+                    />
+                  </div>
+                ) : showTrash ? (
+                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable" }}>
+                    <TrashPanel
+                      items={workspace.trashItems}
+                      onBack={() => setShowTrash(false)}
+                      onRestore={(trashId) => {
+                        void workspace.restoreFromTrash(trashId).then((restored) => {
+                          notify(`Restored “${cleanText(restored.title) || "Untitled"}”.`);
+                        });
+                      }}
+                      onDeleteForever={(trashId) => void workspace.permanentlyDeleteTrash(trashId)}
+                      onEmptyTrash={() => void workspace.emptyTrash().then(() => notify("Trash emptied."))}
                     />
                   </div>
                 ) : (
                   <BentoCanvas
                     notes={showSettled ? settledNotes : deskNotes}
                     shelves={shelves}
-                    active={showSettled ? null : active}
+                    active={showSettled || activeTag ? null : active}
                     settledView={showSettled}
+                    activeTag={activeTag}
+                    onSelectTag={toggleTagFilter}
                     onToggleSettled={isModern ? toggleSettled : undefined}
                     query={isModern ? "" : query}
                     loading={state === "loading"}
@@ -850,9 +998,31 @@ export default function App() {
                   <NoteSheet
                     key={openFresh.id}
                     note={openFresh}
+                    allNotes={notes}
                     origin={openNote.origin}
                     canvas={canvasRef.current}
                     shelves={shelves}
+                    syncVersion={workspace.syncVersions[openFresh.id] ?? 0}
+                    externalConflict={workspace.externalConflicts[openFresh.id] ?? null}
+                    onResolveConflict={(action) => {
+                      const next = workspace.resolveExternalConflict(openFresh.id, action);
+                      if (next && (action === "reload" || action === "copy")) {
+                        setOpenNote((prev) => (prev ? { ...prev, note: next } : prev));
+                      }
+                    }}
+                    onCarryOverTasks={(priorId, todayId, tasksList, mode) => {
+                      const next = workspace.carryOverTasks(priorId, todayId, tasksList, mode);
+                      if (next) {
+                        setOpenNote((prev) => (prev ? { ...prev, note: next } : prev));
+                        notify(mode === "move" ? "Moved tasks to today's note." : "Copied tasks to today's note.");
+                      }
+                    }}
+                    onSelectTag={jumpToTag}
+                    onSaveAsTemplate={(name, content) => {
+                      void workspace.saveUserTemplate(name, content).then((saved) => {
+                        notify(`Saved template “${saved.name}”.`);
+                      });
+                    }}
                     instant={wasSheetOpen.current}
                     width={isNoteMaximized || isVerticalMode ? undefined : drawerWidth}
                     onResizeWidth={setDrawerWidth}
@@ -1011,7 +1181,7 @@ export default function App() {
                 }}
                 className="h-7 rounded-full bg-white/[0.1] px-2.5 text-[11.5px] font-medium text-ink-1 transition-colors hover:bg-white/[0.16]"
               >
-                Undo
+                {toast.actionLabel ?? "Undo"}
               </button>
             )}
             <button
@@ -1036,25 +1206,29 @@ export default function App() {
           shelves={shelves}
           onClose={() => setModernDialog(null)}
           onOpenNote={(note) => {
-            setIsSettings(false);
-            setShowOverview(false);
+            clearPanelViews();
             openTile(note, originFromCanvas());
           }}
           onOpenShelf={(shelf) => {
-            setIsSettings(false);
-            setShowSettled(false);
-            setShowOverview(false);
+            clearPanelViews();
+            setActiveTag(null);
             setActive(shelf);
+          }}
+          onSelectTag={jumpToTag}
+          onToday={() => void openToday()}
+          onOpenTrash={() => {
+            clearPanelViews();
+            void workspace.reloadTrash();
+            setShowTrash(true);
           }}
           onNewNote={() => setModernDialog("new-note")}
           onNewShelf={() => setModernDialog("new-shelf")}
           onOverview={() => {
-            setIsSettings(false);
-            setShowSettled(false);
+            clearPanelViews();
             setShowOverview(true);
           }}
           onSettings={() => {
-            setShowOverview(false);
+            clearPanelViews();
             setIsSettings(true);
           }}
           onDock={toggleMini}
@@ -1064,12 +1238,14 @@ export default function App() {
         <ModernNewNoteDialog
           shelves={shelves}
           current={active}
+          userTemplates={workspace.userTemplates}
+          onDeleteTemplate={(id) => void workspace.deleteUserTemplate(id)}
           onClose={() => setModernDialog(null)}
-          onCreate={(shelf, created) => {
+          onCreate={(shelf, created, template) => {
             setModernDialog(null);
             void (async () => {
               if (created) await createCategory(shelf);
-              newNote(shelf);
+              newNote(shelf, template);
             })();
           }}
           onImportFile={(shelf, created) => void importFileInto(shelf, created)}

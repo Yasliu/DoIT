@@ -2,20 +2,26 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Reorder } from "motion/react";
 import { cn } from "@/lib/utils";
 import { shelfMark, useShelfMarks } from "../../lib/shelfMarks";
+import type { WorkspaceTagSummary } from "../../lib/tags";
 import { cleanText } from "../../lib/text";
 import { Glyph } from "../ui";
 
-export type CanvasView = { kind: "shelf"; shelf: string | null } | { kind: "settled" } | { kind: "overview" } | { kind: "settings" };
+export type CanvasView = { kind: "shelf"; shelf: string | null } | { kind: "settled" } | { kind: "overview" } | { kind: "trash" } | { kind: "settings" };
 
 interface ShelfIndexProps {
   shelves: string[];
   counts: Record<string, number>;
   total: number;
   settledCount: number;
+  trashCount?: number;
+  tags?: WorkspaceTagSummary[];
+  activeTag?: string | null;
   view: CanvasView;
   /** Collapsed, it is a rail of marks. */
   open: boolean;
   onView: (view: CanvasView) => void;
+  onSelectTag?: (tag: string | null) => void;
+  onToday?: () => void;
   onNewShelf: () => void;
   onShelfMenu: (event: React.MouseEvent, shelf: string) => void;
   /** The shelves (without Uncategorized, which stays last) in their new order. */
@@ -26,7 +32,7 @@ const isUncategorized = (shelf: string) => shelf.toLowerCase() === "uncategorize
 
 /** The left index: every shelf with its count, then the views that are not shelves. */
 export function ShelfIndex(props: ShelfIndexProps) {
-  const { shelves, counts, total, settledCount, view, open } = props;
+  const { shelves, counts, total, settledCount, trashCount = 0, tags = [], activeTag = null, view, open } = props;
   useShelfMarks();
 
   const movable = shelves.filter((shelf) => !isUncategorized(shelf));
@@ -51,6 +57,7 @@ export function ShelfIndex(props: ShelfIndexProps) {
   };
 
   const isActive = (target: CanvasView) => {
+    if (activeTag && target.kind === "shelf") return false;
     if (target.kind !== view.kind) return false;
     return target.kind !== "shelf" || view.kind !== "shelf" || target.shelf === view.shelf;
   };
@@ -117,6 +124,19 @@ export function ShelfIndex(props: ShelfIndexProps) {
         <span className={cn("transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}>new shelf</span>
       </button>
       <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        {props.onToday && (
+          <button
+            type="button"
+            onClick={props.onToday}
+            title="Today's daily note (Ctrl+D)"
+            className="flex h-9 w-full items-center gap-[1ch] px-[14px] text-left whitespace-nowrap text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
+          >
+            <span className="w-[24px] shrink-0 text-center text-graph-accent">@</span>
+            <span className={cn("min-w-0 flex-1 truncate transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}>
+              today
+            </span>
+          </button>
+        )}
         {row({ kind: "shelf", shelf: null }, open ? "" : "*", "all notes", total)}
         <Reorder.Group as="div" axis="y" values={order} onReorder={setOrder}>
           {order.map((shelf) => (
@@ -149,6 +169,31 @@ export function ShelfIndex(props: ShelfIndexProps) {
             </Reorder.Item>
           ))}
         </Reorder.Group>
+        {open && tags.length > 0 && props.onSelectTag && (
+          <div className="tm-rule-t mt-2 pt-2">
+            <div className="px-[14px] pb-1 text-[11px] uppercase tracking-[0.06em] text-graph-muted">tags</div>
+            {tags.slice(0, 12).map((item) => {
+              const selected = view.kind === "shelf" && activeTag === item.tag;
+              return (
+                <button
+                  key={item.tag}
+                  type="button"
+                  data-active={selected || undefined}
+                  onClick={() => props.onSelectTag?.(item.tag)}
+                  title={`Filter notes by #${item.tag}`}
+                  className={cn(
+                    "flex h-8 w-full items-center gap-[1ch] px-[14px] text-left whitespace-nowrap text-[12.5px] transition-colors",
+                    selected ? "bg-invert text-background" : "hover:bg-hover",
+                  )}
+                >
+                  <span className={cn("w-[24px] shrink-0 text-center", selected ? "" : "text-graph-accent")}>#</span>
+                  <span className="min-w-0 flex-1 truncate">{item.tag}</span>
+                  <span className={cn("shrink-0 tabular-nums", selected ? "" : "text-graph-muted")}>{item.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </nav>
 
       <div className="tm-rule-t mt-3 pt-3">
@@ -159,6 +204,7 @@ export function ShelfIndex(props: ShelfIndexProps) {
         ))}
         {row({ kind: "settled" }, open ? "" : "✓", "settled", settledCount)}
         {row({ kind: "overview" }, open ? "" : "Σ", "overview", null)}
+        {row({ kind: "trash" }, open ? "" : "⌫", "trash", trashCount > 0 ? trashCount : null)}
         {row({ kind: "settings" }, open ? "" : "%", "settings", null)}
       </div>
 

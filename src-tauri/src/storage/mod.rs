@@ -1,5 +1,9 @@
+pub mod activity;
 mod attachments;
 pub mod shelves;
+pub mod templates;
+pub mod trash;
+pub mod watcher;
 mod writer;
 
 use std::collections::{HashMap, HashSet};
@@ -9,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use crate::models::{
-    compute_note_filename, AppSettings, AppStateData, CategoryInfo, FolderImport, GridCoordinates,
-    NoteItem, ScanSummary, MAX_FILE_SIZE_BYTES,
+    compute_note_filename, AppSettings, AppStateData, CategoryInfo, ExternalSyncPayload,
+    FolderImport, GridCoordinates, NoteItem, ScanSummary, TrashItem, UserTemplate,
+    MAX_FILE_SIZE_BYTES,
 };
 
 /// Unlinks a single note file (`.md`, `.markdown` or `.txt`, the kinds DoIT opens) and never
@@ -41,6 +46,7 @@ pub struct StorageManager {
     notes: Arc<RwLock<Vec<NoteItem>>>,
     shelves: RwLock<shelves::Shelves>,
     file_map: Arc<RwLock<HashMap<String, PathBuf>>>,
+    tracker: writer::SelfWriteTracker,
     writer: writer::NoteWriter,
 }
 
@@ -50,6 +56,7 @@ impl StorageManager {
         let mut settings = Self::load_settings_from_disk(&settings_path).unwrap_or_default();
         let storage_path = PathBuf::from(&settings.storage_path);
         let _ = fs::create_dir_all(&storage_path);
+        let _ = trash::purge_expired(&storage_path, trash::now_ms());
 
         let (notes, file_map) = Self::load_markdown_repository(&storage_path);
         let migrating = settings.shelves.is_none();
@@ -61,13 +68,15 @@ impl StorageManager {
         );
         settings.shelves = Some(shelves.list().to_vec());
 
+        let tracker = writer::SelfWriteTracker::default();
         let manager = Self {
             settings_path,
             settings: Arc::new(RwLock::new(settings)),
             notes: Arc::new(RwLock::new(notes)),
             shelves: RwLock::new(shelves),
             file_map: Arc::new(RwLock::new(file_map)),
-            writer: writer::NoteWriter::new(),
+            writer: writer::NoteWriter::new_with_tracker(tracker.clone()),
+            tracker,
         };
         if migrating {
             // Shelf order and icons now live in `shelves`; drop the settings they came from.
@@ -152,6 +161,23 @@ impl StorageManager {
         Some(NoteItem::from_file(&content, stem, &ext, modified_ms))
     }
 
+    fn normalize_loaded_note(mut note: NoteItem) -> NoteItem {
+        // Eliminate all pre-made categories across versions/updates
+        if note.category.eq_ignore_ascii_case("Architecture") || note.category.eq_ignore_ascii_case("Ideas") {
+            note.category = "Uncategorized".to_string();
+        }
+        note.title = crate::models::clean_yaml_scalar(&note.title);
+        note.category = crate::models::clean_yaml_scalar(&note.category);
+        if note.category.trim().is_empty() {
+            note.category = "Uncategorized".to_string();
+        }
+        if let Some(ref f) = note.font_family {
+            note.font_family = Some(crate::models::clean_yaml_scalar(f));
+        }
+        note.content.retain(|c| !(c.text.trim().eq_ignore_ascii_case("Line") && !c.is_todo));
+        note
+    }
+
     /// High-speed memory-optimized indexing of all .md / .txt files in the storage directory
     fn load_markdown_repository(dir: &PathBuf) -> (Vec<NoteItem>, HashMap<String, PathBuf>) {
         let mut notes: Vec<NoteItem> = Vec::new();
@@ -160,20 +186,8 @@ impl StorageManager {
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if let Some(mut note) = Self::read_note_file(&path) {
-                    // Eliminate all pre-made categories across versions/updates
-                    if note.category.eq_ignore_ascii_case("Architecture") || note.category.eq_ignore_ascii_case("Ideas") {
-                        note.category = "Uncategorized".to_string();
-                    }
-                    note.title = crate::models::clean_yaml_scalar(&note.title);
-                    note.category = crate::models::clean_yaml_scalar(&note.category);
-                    if note.category.trim().is_empty() {
-                        note.category = "Uncategorized".to_string();
-                    }
-                    if let Some(ref f) = note.font_family {
-                        note.font_family = Some(crate::models::clean_yaml_scalar(f));
-                    }
-                    note.content.retain(|c| !(c.text.trim().eq_ignore_ascii_case("Line") && !c.is_todo));
+                if let Some(raw_note) = Self::read_note_file(&path) {
+                    let note = Self::normalize_loaded_note(raw_note);
                     file_map.insert(note.id.clone(), path.clone());
                     notes.push(note);
                 }
@@ -181,6 +195,10 @@ impl StorageManager {
         }
         notes.sort_by(|a, b| b.last_edited.cmp(&a.last_edited));
         (notes, file_map)
+    }
+
+    pub fn self_write_tracker(&self) -> writer::SelfWriteTracker {
+        self.tracker.clone()
     }
 
     /// Stores an image in the notes folder; returns the relative path a note links to.
@@ -567,22 +585,220 @@ impl StorageManager {
     }
 
     pub fn delete_note(&self, id: &str) -> Result<bool, String> {
-        let mut lock = self.notes.write().map_err(|e| e.to_string())?;
-        let initial_len = lock.len();
-        lock.retain(|n| n.id != id);
-        let removed = lock.len() < initial_len;
-        drop(lock);
+        let (removed, _) = self.soft_delete_note_inner(id)?;
+        Ok(removed)
+    }
+
+    pub fn soft_delete_note(&self, id: &str) -> Result<Option<TrashItem>, String> {
+        let (_removed, trash_item) = self.soft_delete_note_inner(id)?;
+        Ok(trash_item)
+    }
+
+    fn soft_delete_note_inner(&self, id: &str) -> Result<(bool, Option<TrashItem>), String> {
+        self.writer.flush();
+
+        let removed_note = {
+            let mut lock = self.notes.write().map_err(|e| e.to_string())?;
+            let idx = lock.iter().position(|n| n.id == id);
+            idx.map(|i| lock.remove(i))
+        };
 
         let path_to_remove = {
             let mut map = self.file_map.write().map_err(|e| e.to_string())?;
             map.remove(id)
         };
 
-        if let Some(p) = path_to_remove {
-            self.writer.delete(id, p);
+        let Some(p) = path_to_remove else {
+            return Ok((removed_note.is_some(), None));
+        };
+
+        self.tracker.mark(&p);
+        let storage_dir = self.notes_dir()?;
+        let note_meta = removed_note.clone().unwrap_or_else(|| NoteItem {
+            id: id.to_string(),
+            title: String::new(),
+            content: vec![],
+            category: shelves::UNCATEGORIZED.to_string(),
+            last_edited: 0,
+            grid_coordinates: GridCoordinates::default(),
+            font_family: None,
+            is_bold: None,
+            is_italic: None,
+            media_url: None,
+            media_urls: vec![],
+            is_collapsed: None,
+            is_pinned: None,
+            is_settled: None,
+            format: None,
+            source_path: None,
+            external_header: None,
+        });
+
+        let trashed = if p.is_file() {
+            match trash::move_to_trash(&storage_dir, &p, &note_meta, trash::now_ms()) {
+                Ok(item) => Some(item),
+                Err(_) => {
+                    self.writer.delete(id, p);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        Ok((removed_note.is_some() || trashed.is_some(), trashed))
+    }
+
+    pub fn list_trash(&self) -> Result<Vec<TrashItem>, String> {
+        let dir = self.notes_dir()?;
+        Ok(trash::list_trash(&dir, trash::now_ms()))
+    }
+
+    pub fn restore_from_trash(&self, trash_id: &str) -> Result<NoteItem, String> {
+        let dir = self.notes_dir()?;
+        let (_meta, restored_path) = trash::restore_trash_item(&dir, trash_id)?;
+        self.tracker.mark(&restored_path);
+
+        let raw = Self::read_note_file(&restored_path)
+            .ok_or_else(|| "Restored note file could not be read.".to_string())?;
+        let mut note = Self::normalize_loaded_note(raw);
+        note.category = self.shelf_for(&note.category)?;
+
+        {
+            let lock = self.notes.read().map_err(|e| e.to_string())?;
+            if lock.iter().any(|existing| existing.id == note.id) {
+                note.id = format!("{}_{}", note.id, trash::now_ms());
+            }
         }
 
-        Ok(removed)
+        {
+            let mut map = self.file_map.write().map_err(|e| e.to_string())?;
+            map.insert(note.id.clone(), restored_path);
+        }
+        {
+            let mut lock = self.notes.write().map_err(|e| e.to_string())?;
+            lock.insert(0, note.clone());
+        }
+
+        Ok(note)
+    }
+
+    pub fn permanently_delete_trash_item(&self, trash_id: &str) -> Result<(), String> {
+        let dir = self.notes_dir()?;
+        trash::permanently_delete_trash_item(&dir, trash_id)
+    }
+
+    pub fn empty_trash(&self) -> Result<usize, String> {
+        let dir = self.notes_dir()?;
+        trash::empty_trash(&dir)
+    }
+
+    pub fn list_templates(&self) -> Result<Vec<UserTemplate>, String> {
+        let dir = self.notes_dir()?;
+        Ok(templates::list_templates(&dir))
+    }
+
+    pub fn save_template(&self, name: &str, content: &str) -> Result<UserTemplate, String> {
+        let dir = self.notes_dir()?;
+        templates::save_template(&dir, name, content)
+    }
+
+    pub fn delete_template(&self, id: &str) -> Result<(), String> {
+        let dir = self.notes_dir()?;
+        templates::delete_template(&dir, id)
+    }
+
+    pub fn sync_external_changes(
+        &self,
+        changed: &[PathBuf],
+        removed: &[PathBuf],
+    ) -> ExternalSyncPayload {
+        let mut payload = ExternalSyncPayload::default();
+
+        let map_snapshot = match self.file_map.read() {
+            Ok(m) => m.clone(),
+            Err(_) => return payload,
+        };
+
+        let mut parsed_changes = Vec::new();
+        for path in changed {
+            if let Some(raw) = Self::read_note_file(path) {
+                parsed_changes.push((path.clone(), Self::normalize_loaded_note(raw)));
+            }
+        }
+
+        for (path, mut incoming) in parsed_changes {
+            let existing_id = map_snapshot
+                .iter()
+                .find(|(_, p)| same_file(p, &path))
+                .map(|(id, _)| id.clone());
+
+            if let Ok(shelf) = self.shelf_for(&incoming.category) {
+                incoming.category = shelf;
+            }
+
+            if let Some(id) = existing_id {
+                incoming.id = id.clone();
+                let mut changed_content = false;
+                if let Ok(mut lock) = self.notes.write() {
+                    if let Some(existing) = lock.iter_mut().find(|n| n.id == id) {
+                        if !notes_semantically_equal(existing, &incoming) {
+                            *existing = incoming.clone();
+                            changed_content = true;
+                        }
+                    } else {
+                        lock.insert(0, incoming.clone());
+                        changed_content = true;
+                    }
+                }
+                if let Ok(mut map) = self.file_map.write() {
+                    map.insert(id, path);
+                }
+                if changed_content {
+                    payload.updated.push(incoming);
+                }
+            } else {
+                let id_exists = self
+                    .notes
+                    .read()
+                    .map(|lock| lock.iter().any(|n| n.id == incoming.id))
+                    .unwrap_or(false);
+                if id_exists {
+                    incoming.id = format!("{}_{}", incoming.id, trash::now_ms());
+                }
+                if let Ok(mut map) = self.file_map.write() {
+                    map.insert(incoming.id.clone(), path);
+                }
+                if let Ok(mut lock) = self.notes.write() {
+                    lock.insert(0, incoming.clone());
+                }
+                payload.added.push(incoming);
+            }
+        }
+
+        for rem_path in removed {
+            let removed_id = {
+                let Ok(mut map) = self.file_map.write() else {
+                    continue;
+                };
+                let found = map
+                    .iter()
+                    .find(|(_, p)| same_file(p, rem_path) || writer::normalize_watch_key(p) == writer::normalize_watch_key(rem_path))
+                    .map(|(id, _)| id.clone());
+                if let Some(ref id) = found {
+                    map.remove(id);
+                }
+                found
+            };
+            if let Some(id) = removed_id {
+                if let Ok(mut lock) = self.notes.write() {
+                    lock.retain(|n| n.id != id);
+                }
+                payload.removed_ids.push(id);
+            }
+        }
+
+        payload
     }
 
 
@@ -747,6 +963,22 @@ fn same_file(a: &Path, b: &Path) -> bool {
     a == b || (name_key(a) == name_key(b) && fs::canonicalize(a).ok().zip(fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b))
 }
 
+fn notes_semantically_equal(a: &NoteItem, b: &NoteItem) -> bool {
+    a.title == b.title
+        && a.category == b.category
+        && a.is_settled.unwrap_or(false) == b.is_settled.unwrap_or(false)
+        && a.is_pinned.unwrap_or(false) == b.is_pinned.unwrap_or(false)
+        && a.format == b.format
+        && a.font_family == b.font_family
+        && a.content.len() == b.content.len()
+        && a.content.iter().zip(b.content.iter()).all(|(x, y)| {
+            x.text == y.text
+                && x.is_todo == y.is_todo
+                && x.completed == y.completed
+                && x.indent == y.indent
+        })
+}
+
 fn merge_settings(current: &AppSettings, patch: serde_json::Map<String, serde_json::Value>) -> Result<AppSettings, String> {
     let mut fields = match serde_json::to_value(current).map_err(|e| e.to_string())? {
         serde_json::Value::Object(map) => map,
@@ -789,13 +1021,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("notes")).unwrap();
         let settings = AppSettings { storage_path: dir.join("notes").to_string_lossy().into_owned(), ..AppSettings::default() };
+        let tracker = writer::SelfWriteTracker::default();
         let manager = StorageManager {
             settings_path: dir.join("settings.json"),
             settings: Arc::new(RwLock::new(settings)),
             notes: Arc::default(),
             shelves: RwLock::new(shelves::Shelves::load(None, &[], &HashMap::new(), std::iter::empty())),
             file_map: Arc::default(),
-            writer: writer::NoteWriter::new(),
+            writer: writer::NoteWriter::new_with_tracker(tracker.clone()),
+            tracker,
         };
         (manager, dir)
     }
@@ -922,5 +1156,47 @@ mod tests {
         assert!(!external_note.exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn soft_delete_moves_to_trash_and_restores_cleanly() {
+        let (manager, dir) = manager_in_temp_dir("soft-delete");
+        manager.upsert_note(note("n-del", "Trash Me", "important text")).unwrap();
+        let trashed = manager.soft_delete_note("n-del").unwrap().unwrap();
+        assert_eq!(trashed.original_id, "n-del");
+        assert!(manager.get_all_notes().unwrap().is_empty());
+        assert_eq!(manager.list_trash().unwrap().len(), 1);
+
+        let restored = manager.restore_from_trash(&trashed.trash_id).unwrap();
+        assert_eq!(restored.title, "Trash Me");
+        assert_eq!(manager.get_all_notes().unwrap().len(), 1);
+        assert!(manager.list_trash().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sync_external_changes_handles_create_update_and_delete() {
+        let (manager, dir) = manager_in_temp_dir("external-sync");
+        let notes_dir = dir.join("notes");
+        let ext_file = notes_dir.join("External Note.md");
+        std::fs::write(&ext_file, "---\ntitle: \"From Sync\"\ncategory: \"SyncShelf\"\n---\nhello").unwrap();
+
+        let created = manager.sync_external_changes(&[ext_file.clone()], &[]);
+        assert_eq!(created.added.len(), 1);
+        let note_id = created.added[0].id.clone();
+
+        std::fs::write(&ext_file, "---\ntitle: \"From Sync\"\ncategory: \"SyncShelf\"\n---\nupdated body").unwrap();
+        let updated = manager.sync_external_changes(&[ext_file.clone()], &[]);
+        assert_eq!(updated.updated.len(), 1);
+        assert_eq!(updated.updated[0].id, note_id);
+        assert_eq!(updated.updated[0].content[0].text, "updated body");
+
+        std::fs::remove_file(&ext_file).unwrap();
+        let removed = manager.sync_external_changes(&[], &[ext_file]);
+        assert_eq!(removed.removed_ids, vec![note_id]);
+        assert!(manager.get_all_notes().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

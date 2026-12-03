@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { TABLE_META_RE } from "../../lib/format";
 import { shelfMark } from "../../lib/shelfMarks";
+import { computeWorkspaceTags, noteHasTag } from "../../lib/tags";
 import { cleanText, relativeShort } from "../../lib/text";
 import { Kbd, Palette, type PaletteItem } from "../ui";
 
@@ -11,6 +12,9 @@ interface SpotlightProps {
   onClose: () => void;
   onOpenNote: (note: NoteItem) => void;
   onOpenShelf: (shelf: string | null) => void;
+  onSelectTag?: (tag: string) => void;
+  onToday?: () => void;
+  onOpenTrash?: () => void;
   onNewNote: () => void;
   onNewShelf: () => void;
   onOverview: () => void;
@@ -66,8 +70,28 @@ export function Spotlight(props: SpotlightProps) {
     });
 
     const notes: PaletteItem[] = [];
+    const tagQuery = q.startsWith("#") ? q.slice(1) : q;
+    const allTags = computeWorkspaceTags(props.notes, true);
+    const matchingTags: PaletteItem[] = props.onSelectTag
+      ? (q
+          ? allTags.filter((t) => !tagQuery || t.tag.includes(tagQuery)).slice(0, 6)
+          : allTags.slice(0, 4)
+        ).map((t) => ({
+          key: `tag:${t.tag}`,
+          section: "tags",
+          lead: "#",
+          label: highlight(`#${t.tag}`, q),
+          meta: `${t.count}`,
+          run: close(() => props.onSelectTag?.(t.tag)),
+        }))
+      : [];
+
     if (q) {
-      const inTitle = props.notes.filter((n) => (cleanText(n.title) || "untitled").toLowerCase().includes(q));
+      const inTitle = props.notes.filter(
+        (n) =>
+          (cleanText(n.title) || "untitled").toLowerCase().includes(q) ||
+          (q.startsWith("#") && tagQuery.length > 0 && noteHasTag(n, tagQuery)),
+      );
       const inBody = props.notes.filter((n) => !inTitle.includes(n) && n.content.some((c) => c.text.toLowerCase().includes(q)));
       const byRecent = (a: NoteItem, b: NoteItem) => b.last_edited - a.last_edited;
       notes.push(...inTitle.sort(byRecent).slice(0, 12).map((n) => noteItem(n)));
@@ -88,9 +112,11 @@ export function Spotlight(props: SpotlightProps) {
       }));
 
     const commands = [
+      ...(props.onToday ? [{ key: "today", label: "today's note", lead: "@", keys: "Ctrl+D", run: props.onToday }] : []),
       { key: "new-note", label: "new note", lead: "+", keys: "Ctrl+N", run: props.onNewNote },
       { key: "new-shelf", label: "new shelf", lead: "■", run: props.onNewShelf },
       { key: "overview", label: "overview", lead: "Σ", run: props.onOverview },
+      ...(props.onOpenTrash ? [{ key: "trash", label: "trash", lead: "⌫", run: props.onOpenTrash }] : []),
       { key: "dock", label: "shrink to the dock", lead: "↘", keys: "Ctrl+J", run: props.onDock },
       { key: "settings", label: "settings", lead: "%", keys: "Ctrl+,", run: props.onSettings },
     ]
@@ -106,14 +132,14 @@ export function Spotlight(props: SpotlightProps) {
         }),
       );
 
-    return [...notes, ...shelves, ...commands];
+    return [...matchingTags, ...notes, ...shelves, ...commands];
   }, [q, props]);
 
   return (
     <Palette
       title="search"
       prompt="/"
-      placeholder="search notes, shelves and actions"
+      placeholder="search notes, #tags, shelves, or commands..."
       query={query}
       onQuery={setQuery}
       items={items}

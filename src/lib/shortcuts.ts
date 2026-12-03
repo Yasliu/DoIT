@@ -143,7 +143,7 @@ export function matchesCombo(e: KeyEventLike, combo: string): boolean {
   return !!label && normalizeCombo(label) === normalizeCombo(combo);
 }
 
-export type CanvasShortcut = "new-note" | "search" | "import-file" | "dock" | "settings";
+export type CanvasShortcut = "new-note" | "daily-note" | "search" | "import-file" | "dock" | "settings";
 
 /**
  * The canvas window's own shortcuts. A key that something closer to the focus already handled
@@ -153,6 +153,7 @@ export function canvasShortcut(e: KeyEventLike & { defaultPrevented: boolean }):
   if (e.defaultPrevented || !(e.ctrlKey || e.metaKey)) return null;
   const key = e.key.toLowerCase();
   if (key === "n") return "new-note";
+  if (key === "d" && !e.shiftKey && !e.altKey) return "daily-note";
   if (key === "k") return "search";
   if (key === "o") return "import-file";
   if (key === "j") return "dock";

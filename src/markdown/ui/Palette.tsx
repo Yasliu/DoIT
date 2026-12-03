@@ -27,6 +27,7 @@ interface PaletteProps {
   onClose: () => void;
   /** Extra keys while the input has focus; return true when handled. */
   onKey?: (event: React.KeyboardEvent<HTMLInputElement>, active: PaletteItem | undefined) => boolean;
+  subbar?: ReactNode;
   /** Extra content in the footer, at the right. */
   footer?: (active: PaletteItem | undefined) => ReactNode;
   empty?: ReactNode;
@@ -98,6 +99,7 @@ export function Palette(props: PaletteProps) {
                 className="h-full min-w-0 flex-1 text-[14px] caret-[var(--graph-accent)]"
               />
             </div>
+            {props.subbar}
             <div ref={listRef} id="tm-palette-list" role="listbox" className="max-h-[min(52vh,460px)] overflow-y-auto py-3">
               {items.length === 0 && <div className="px-[2ch] py-8 text-center text-graph-muted">{props.empty ?? "no results"}</div>}
               {items.map((item, i) => {

@@ -9,14 +9,53 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Default)]
+pub struct SelfWriteTracker {
+    recent: Arc<Mutex<HashMap<PathBuf, Instant>>>,
+}
+
+impl SelfWriteTracker {
+    pub fn mark(&self, path: &Path) {
+        let key = normalize_watch_key(path);
+        let now = Instant::now();
+        let mut guard = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        guard.insert(key, now);
+        if guard.len() > 128 {
+            guard.retain(|_, ts| now.duration_since(*ts) < Duration::from_secs(15));
+        }
+    }
+
+    pub fn was_self_written(&self, path: &Path, window: Duration) -> bool {
+        let key = normalize_watch_key(path);
+        let guard = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .get(&key)
+            .is_some_and(|ts| Instant::now().duration_since(*ts) <= window)
+    }
+}
+
+pub(crate) fn normalize_watch_key(path: &Path) -> PathBuf {
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        let canon_parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+        return canon_parent.join(name);
+    }
+    path.to_path_buf()
+}
 
 pub struct NoteWriter {
     shared: Arc<Shared>,
 }
 
 impl NoteWriter {
+    #[cfg(test)]
     pub fn new() -> Self {
-        let shared = Arc::new(Shared::default());
+        Self::new_with_tracker(SelfWriteTracker::default())
+    }
+
+    pub fn new_with_tracker(tracker: SelfWriteTracker) -> Self {
+        let shared = Arc::new(Shared::with_tracker(tracker));
         let worker = shared.clone();
         std::thread::Builder::new()
             .name("doit-notes".into())
@@ -27,11 +66,16 @@ impl NoteWriter {
 
     /// Writes the note `id` to `path`, then removes `previous` (its old file name) if that differs.
     pub fn write(&self, id: &str, path: PathBuf, content: String, previous: Option<PathBuf>) {
+        self.shared.tracker.mark(&path);
+        if let Some(ref prev) = previous {
+            self.shared.tracker.mark(prev);
+        }
         self.shared.enqueue(id, previous, Some((path, content)));
     }
 
     /// Removes the note `id`, whose file is `path`.
     pub fn delete(&self, id: &str, path: PathBuf) {
+        self.shared.tracker.mark(&path);
         self.shared.enqueue(id, Some(path), None);
     }
 
@@ -48,6 +92,7 @@ impl NoteWriter {
 struct Shared {
     queue: Mutex<Queue>,
     wake: Condvar,
+    tracker: SelfWriteTracker,
 }
 
 #[derive(Default)]
@@ -65,6 +110,14 @@ struct Job {
 }
 
 impl Shared {
+    fn with_tracker(tracker: SelfWriteTracker) -> Self {
+        Self {
+            queue: Mutex::default(),
+            wake: Condvar::default(),
+            tracker,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -95,7 +148,7 @@ impl Shared {
                 }
             };
             if let Some(job) = job {
-                apply(job);
+                apply(job, &self.tracker);
             }
             self.lock().busy = false;
             self.wake.notify_all();
@@ -103,24 +156,34 @@ impl Shared {
     }
 }
 
-fn apply(mut job: Job) {
+fn apply(mut job: Job, tracker: &SelfWriteTracker) {
     // A change of capitals only ("plan" to "Plan"): where the file system ignores case both names
     // are one file, and removing the old name afterwards would remove the note. Rename it instead.
     if let (Some(old), Some((new, _))) = (&job.on_disk, &job.target) {
         let lower = |path: &Path| path.to_string_lossy().to_lowercase();
         if old != new && lower(old) == lower(new) {
+            tracker.mark(old);
+            tracker.mark(new);
             let _ = fs::rename(old, new);
             job.on_disk = None;
         }
     }
     let written = match &job.target {
-        Some((path, content)) => write_atomically(path, content).then_some(path.as_path()),
+        Some((path, content)) => {
+            tracker.mark(path);
+            let ok = write_atomically(path, content);
+            if ok {
+                tracker.mark(path);
+            }
+            ok.then_some(path.as_path())
+        }
         None => None,
     };
     let Some(old) = job.on_disk else { return };
     // Keep the old file when the new one could not be written.
     let replaced = job.target.is_none() || written.is_some_and(|new| new != old);
     if replaced {
+        tracker.mark(&old);
         super::remove_note_file_safely(&old);
     }
 }

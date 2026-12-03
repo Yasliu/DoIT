@@ -42,13 +42,18 @@ pub fn open_canvas_mode(app: AppHandle) {
 pub struct DockReady {
     shape: &'static str,
     note: Option<String>,
+    growth: Option<QuadrantInfo>,
 }
 
 /// Called by the dock page after mount: reveals the (already positioned) window.
 #[tauri::command]
 pub fn tray_ready(window: WebviewWindow) -> DockReady {
-    let (shape, note) = window::dock_ready(&window);
-    DockReady { shape: shape.as_str(), note }
+    let (shape, note, growth) = window::dock_ready(&window);
+    DockReady {
+        shape: shape.as_str(),
+        note,
+        growth: growth.map(|g| QuadrantInfo { grow_x: g.grow_x.to_string(), grow_y: g.grow_y.to_string() }),
+    }
 }
 
 #[tauri::command]

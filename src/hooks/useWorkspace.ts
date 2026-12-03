@@ -1,10 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { NoteItem, ScanSummary, Shelf, tauriApi } from "../api/tauriBridge";
+import {
+  ActivityLog,
+  ContentItem,
+  ExternalSyncPayload,
+  NoteItem,
+  ScanSummary,
+  Shelf,
+  TrashItem,
+  UserTemplate,
+  tauriApi,
+} from "../api/tauriBridge";
 import { initCategoryIcons } from "../lib/categoryIcons";
 import { setMarkdownBaseDir } from "../lib/format";
 import { initShelfMarks } from "../lib/shelfMarks";
+import { expandNaturalDueDatesInText, setTaskDueDate, toLocalDateKey } from "../lib/taskDates";
+import {
+  BUILTIN_TEMPLATES,
+  DAILY_SHELF,
+  dailyNoteTitle,
+  expandTemplateVariables,
+  findTodayDailyNote,
+  templateMarkdownToContent,
+} from "../lib/templates";
 import { uid } from "../lib/text";
+import { isoDay } from "../lib/workspaceOverview";
 
 export type LoadState = "loading" | "ready" | "error";
 
@@ -55,6 +75,48 @@ export function useWorkspace() {
   }, []);
 
   const [state, setState] = useState<LoadState>("loading");
+  const [activityLog, setActivityLog] = useState<ActivityLog | null>(null);
+  const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
+  const [userTemplates, setUserTemplates] = useState<UserTemplate[]>([]);
+  const [externalConflicts, setExternalConflicts] = useState<Record<string, NoteItem>>({});
+  const [syncVersions, setSyncVersions] = useState<Record<string, number>>({});
+
+  const notesRef = useRef<NoteItem[]>([]);
+  notesRef.current = notes;
+  const activeNoteIdRef = useRef<string | null>(null);
+  const setActiveNoteId = useCallback((id: string | null) => {
+    activeNoteIdRef.current = id;
+  }, []);
+  const recentTrashByNoteId = useRef(new Map<string, string>());
+  const lastEditPing = useRef(new Map<string, number>());
+
+  const bumpSyncVersion = useCallback((id: string) => {
+    setSyncVersions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+  }, []);
+
+  const pingActivity = useCallback((kind: "edit" | "create" | "task_completed", noteId?: string, delta = 1) => {
+    if (!tauriApi.recordActivityEvent) return;
+    const day = toLocalDateKey();
+    if (kind === "edit" && noteId) {
+      const key = `${day}:${noteId}`;
+      const now = Date.now();
+      const prev = lastEditPing.current.get(key) ?? 0;
+      if (now - prev < 240_000) return;
+      lastEditPing.current.set(key, now);
+    }
+    void Promise.resolve(tauriApi.recordActivityEvent(day, kind, noteId, delta))
+      .then((next) => {
+        if (next) setActivityLog(next);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const recordTaskCompleted = useCallback(
+    (noteId: string, completed: boolean) => {
+      pingActivity("task_completed", noteId, completed ? 1 : -1);
+    },
+    [pingActivity],
+  );
 
   const saveTimers = useRef(new Map<string, number>());
   const pending = useRef(new Map<string, NoteItem>());
@@ -73,21 +135,40 @@ export function useWorkspace() {
   const load = useCallback(async () => {
     setState("loading");
     try {
-      const [loadedNotes, loadedShelves, settings] = await Promise.all([
+      const [loadedNotes, loadedShelves, settings, loadedActivity, loadedTrash, loadedTemplates] = await Promise.all([
         tauriApi.getNotes(),
         tauriApi.getShelves(),
         tauriApi.getSettings?.().catch(() => null),
+        tauriApi.getActivityLog?.().catch(() => null),
+        tauriApi.listTrash?.().catch(() => []),
+        tauriApi.listTemplates?.().catch(() => []),
       ]);
       if (settings?.storage_path) setMarkdownBaseDir(settings.storage_path);
       showAll(loadedNotes);
       setShelfList(loadedShelves);
+      setExternalConflicts({});
+      if (Array.isArray(loadedTrash)) setTrashItems(loadedTrash);
+      if (Array.isArray(loadedTemplates)) setUserTemplates(loadedTemplates);
+      if (loadedActivity) {
+        if (!loadedActivity.seeded && loadedNotes.length > 0 && tauriApi.seedActivityLog) {
+          const seedDays: Record<string, number> = {};
+          for (const n of loadedNotes) {
+            const key = isoDay(n.last_edited);
+            seedDays[key] = (seedDays[key] ?? 0) + 1;
+          }
+          const seeded = await Promise.resolve(tauriApi.seedActivityLog(seedDays)).catch(() => loadedActivity);
+          setActivityLog(seeded ?? loadedActivity);
+        } else {
+          setActivityLog(loadedActivity);
+        }
+      }
       migrateCollapsedShelves(loadedShelves);
       setState("ready");
     } catch (err) {
       console.error("workspace load failed", err);
       setState("error");
     }
-  }, []);
+  }, [showAll]);
 
   useEffect(() => {
     void load();
@@ -102,13 +183,15 @@ export function useWorkspace() {
     setNotes((prev) => prev.filter((note) => note.id !== id));
   }, []);
 
-  // Real-time synchronization across main window and desk tray window
+  // Real-time synchronization across main window, dock window, and disk folder watcher
   useEffect(() => {
     let unlistenSaved: (() => void) | null = null;
     let unlistenDeleted: (() => void) | null = null;
     let unlistenCats: (() => void) | null = null;
+    let unlistenSync: (() => void) | null = null;
+    const win = getCurrentWindow();
 
-    getCurrentWindow()
+    win
       .listen<NoteItem>("note-saved", (event) => {
         const incoming = event.payload;
         // Saved again somewhere (an undone delete, perhaps in the other window): it is back.
@@ -133,13 +216,13 @@ export function useWorkspace() {
         unlistenSaved = unlisten;
       });
 
-    getCurrentWindow()
+    win
       .listen<void>("shelves-changed", reloadShelves)
       .then((unlisten) => {
         unlistenCats = unlisten;
       });
 
-    getCurrentWindow()
+    win
       .listen<string>("note-deleted", (event) => {
         forget(event.payload);
       })
@@ -147,12 +230,57 @@ export function useWorkspace() {
         unlistenDeleted = unlisten;
       });
 
+    win
+      .listen<ExternalSyncPayload>("workspace-external-sync", (event) => {
+        const { added = [], updated = [], removed_ids = [] } = event.payload || {};
+        if (added.length > 0) reloadShelves();
+
+        if (removed_ids.length > 0) {
+          const openId = activeNoteIdRef.current;
+          const safeRemove = new Set(removed_ids.filter((id) => id !== openId));
+          if (safeRemove.size > 0) {
+            setNotes((prev) => prev.filter((n) => !safeRemove.has(n.id)));
+          }
+        }
+
+        if (added.length > 0 || updated.length > 0) {
+          const openId = activeNoteIdRef.current;
+          const conflicts: Record<string, NoteItem> = {};
+          const directUpdates = new Map<string, NoteItem>();
+
+          for (const inc of updated) {
+            if (openId === inc.id || pending.current.has(inc.id)) {
+              conflicts[inc.id] = inc;
+            } else {
+              directUpdates.set(inc.id, inc);
+            }
+          }
+
+          if (Object.keys(conflicts).length > 0) {
+            setExternalConflicts((prev) => ({ ...prev, ...conflicts }));
+          }
+
+          if (added.length > 0 || directUpdates.size > 0) {
+            setNotes((prev) => {
+              const seen = new Set(prev.map((n) => n.id));
+              const next = prev.map((n) => directUpdates.get(n.id) ?? n);
+              const fresh = added.filter((n) => !seen.has(n.id) && !removed.current.has(n.id));
+              return fresh.length > 0 ? [...fresh, ...next] : next;
+            });
+          }
+        }
+      })
+      .then((unlisten) => {
+        unlistenSync = unlisten;
+      });
+
     return () => {
       if (unlistenSaved) unlistenSaved();
       if (unlistenDeleted) unlistenDeleted();
       if (unlistenCats) unlistenCats();
+      if (unlistenSync) unlistenSync();
     };
-  }, []);
+  }, [forget, reloadShelves]);
 
   useEffect(() => {
     const timers = saveTimers.current;
@@ -173,6 +301,7 @@ export function useWorkspace() {
       timers.delete(note.id);
       pending.current.delete(note.id);
       void tauriApi.saveNote(note);
+      pingActivity("edit", note.id, 1);
     };
 
     if (immediate) {
@@ -182,14 +311,22 @@ export function useWorkspace() {
 
     const timer = window.setTimeout(write, 320);
     timers.set(note.id, timer);
-  }, []);
+  }, [pingActivity]);
 
   const patch = useCallback(
     (next: NoteItem, immediate = false) => {
+      const prevNote = notesRef.current.find((n) => n.id === next.id);
+      if (prevNote) {
+        const prevDone = prevNote.content.filter((c) => c.is_todo && c.completed).length;
+        const nextDone = next.content.filter((c) => c.is_todo && c.completed).length;
+        if (nextDone !== prevDone) {
+          pingActivity("task_completed", next.id, nextDone - prevDone);
+        }
+      }
       setNotes((prev) => prev.map((note) => (note.id === next.id ? next : note)));
       persist(next, immediate);
     },
-    [persist],
+    [persist, pingActivity],
   );
 
   const create = useCallback(
@@ -209,23 +346,44 @@ export function useWorkspace() {
 
       setNotes((prev) => [note, ...prev]);
       persist(note, true);
+      pingActivity("create", note.id, 1);
       return note;
     },
-    [persist],
+    [persist, pingActivity],
   );
 
   const remove = useCallback((id: string) => {
     forget(id);
-    void tauriApi.deleteNote(id);
+    void Promise.resolve(tauriApi.deleteNote(id))
+      .then((item) => {
+        if (item) {
+          recentTrashByNoteId.current.set(id, item.trash_id);
+          setTrashItems((prev) => [item, ...prev.filter((t) => t.trash_id !== item.trash_id)]);
+        }
+      })
+      .catch(() => undefined);
   }, [forget]);
 
   const restore = useCallback(
     (note: NoteItem) => {
       removed.current.delete(note.id);
+      const trashId = recentTrashByNoteId.current.get(note.id);
+      if (trashId && tauriApi.restoreTrashItem) {
+        recentTrashByNoteId.current.delete(note.id);
+        setNotes((prev) => (prev.some((n) => n.id === note.id) ? prev : [note, ...prev]));
+        setTrashItems((prev) => prev.filter((t) => t.trash_id !== trashId));
+        void tauriApi.restoreTrashItem(trashId).then((restored) => {
+          setNotes((prev) => prev.map((n) => (n.id === note.id || n.id === restored.id ? restored : n)));
+          reloadShelves();
+        }).catch(() => {
+          persist(note, true);
+        });
+        return;
+      }
       setNotes((prev) => (prev.some((n) => n.id === note.id) ? prev : [note, ...prev]));
       persist(note, true);
     },
-    [persist],
+    [persist, reloadShelves],
   );
 
   const moveCategory = useCallback(
@@ -448,6 +606,218 @@ export function useWorkspace() {
     if (icon) await tauriApi.setShelfIcon(result.shelf, icon);
     reloadShelves();
     return result;
+  }, [reloadShelves, showAll]);
+
+  const createFromTemplate = useCallback(
+    (category: string, templateMarkdown: string, rawTitle?: string): NoteItem => {
+      const now = new Date();
+      const title = rawTitle ?? "";
+      const expanded = expandTemplateVariables(templateMarkdown, { now, title });
+      const content = templateMarkdownToContent(expanded);
+      const createdAt = now.getTime();
+      const shelf = category && category.trim().length > 0 ? category.trim() : "Uncategorized";
+      const note: NoteItem = {
+        id: uid("note"),
+        title,
+        content,
+        category: shelf,
+        last_edited: createdAt,
+        grid_coordinates: { x: 0, y: 0, w: 0, h: 0 },
+        font_family: "Instrument Sans",
+        is_bold: false,
+        is_italic: false,
+      };
+      setNotes((prev) => [note, ...prev]);
+      persist(note, true);
+      pingActivity("create", note.id, 1);
+      return note;
+    },
+    [persist, pingActivity],
+  );
+
+  const openOrCreateDailyNote = useCallback(async (): Promise<NoteItem> => {
+    const now = new Date();
+    const existing = findTodayDailyNote(notesRef.current, now);
+    if (existing) return existing;
+
+    if (!shelves.some((s) => s.toLowerCase() === DAILY_SHELF.toLowerCase())) {
+      await createCategory(DAILY_SHELF);
+    }
+    const dailyPlan = BUILTIN_TEMPLATES.find((t) => t.id === "daily-plan")?.content ?? "- [ ] ";
+    return createFromTemplate(DAILY_SHELF, dailyPlan, dailyNoteTitle(now));
+  }, [createCategory, createFromTemplate, shelves]);
+
+  const quickAddTask = useCallback(
+    (rawText: string, targetNoteId?: string | null, dueDate?: string | null): NoteItem | null => {
+      const expanded = expandNaturalDueDatesInText(rawText.trim());
+      const finalText = dueDate ? setTaskDueDate(expanded, dueDate) : expanded;
+      if (!finalText.trim()) return null;
+
+      const deskNotes = notesRef.current.filter((n) => !n.is_settled && !n.source_path);
+      let target =
+        (targetNoteId ? deskNotes.find((n) => n.id === targetNoteId) : undefined) ??
+        deskNotes.find((n) => n.title.trim().toLowerCase() === "quick tasks");
+
+      const newLine: ContentItem = {
+        id: uid("line"),
+        text: finalText,
+        is_todo: true,
+        completed: false,
+      };
+
+      if (!target) {
+        const defaultShelf = shelves.find((s) => s.toLowerCase() !== "uncategorized") ?? shelves[0] ?? "Uncategorized";
+        const createdAt = Date.now();
+        const created: NoteItem = {
+          id: uid("note"),
+          title: "Quick Tasks",
+          content: [newLine],
+          category: defaultShelf,
+          last_edited: createdAt,
+          grid_coordinates: { x: 0, y: 0, w: 0, h: 0 },
+          font_family: "Instrument Sans",
+          is_bold: false,
+          is_italic: false,
+        };
+        setNotes((prev) => [created, ...prev]);
+        persist(created, true);
+        pingActivity("create", created.id, 1);
+        return created;
+      }
+
+      const existingLines = target.content || [];
+      const hasOnlyEmptyPlaceholder =
+        existingLines.length === 1 && !existingLines[0].text.trim() && !existingLines[0].is_todo;
+      const nextContent = hasOnlyEmptyPlaceholder ? [newLine] : [...existingLines, newLine];
+      const updated: NoteItem = { ...target, content: nextContent, last_edited: Date.now() };
+      patch(updated, true);
+      bumpSyncVersion(updated.id);
+      return updated;
+    },
+    [bumpSyncVersion, patch, persist, pingActivity, shelves],
+  );
+
+  const carryOverTasks = useCallback(
+    (priorNoteId: string, todayNoteId: string, tasks: ContentItem[], mode: "move" | "copy"): NoteItem | null => {
+      const todayNote = notesRef.current.find((n) => n.id === todayNoteId);
+      const priorNote = notesRef.current.find((n) => n.id === priorNoteId);
+      if (!todayNote || !priorNote || tasks.length === 0) return null;
+
+      const appended: ContentItem[] = tasks.map((t) => ({
+        ...t,
+        id: uid("line"),
+        completed: false,
+      }));
+      const baseContent = [...todayNote.content];
+      while (baseContent.length > 0 && baseContent[baseContent.length - 1].is_todo && !baseContent[baseContent.length - 1].text.trim()) {
+        baseContent.pop();
+      }
+      const nextToday: NoteItem = {
+        ...todayNote,
+        content: [...baseContent, ...appended],
+        last_edited: Date.now(),
+      };
+      patch(nextToday, true);
+      bumpSyncVersion(nextToday.id);
+
+      if (mode === "move") {
+        const moveIds = new Set(tasks.map((t) => t.id));
+        const remaining = priorNote.content.filter((item) => !moveIds.has(item.id));
+        const nextPriorContent =
+          remaining.length > 0 ? remaining : [{ id: uid("line"), text: "", is_todo: false, completed: false }];
+        const nextPrior: NoteItem = {
+          ...priorNote,
+          content: nextPriorContent,
+          last_edited: Date.now(),
+        };
+        patch(nextPrior, true);
+        bumpSyncVersion(nextPrior.id);
+      }
+
+      return nextToday;
+    },
+    [bumpSyncVersion, patch],
+  );
+
+  const resolveExternalConflict = useCallback(
+    (noteId: string, action: "reload" | "keep" | "copy"): NoteItem | null => {
+      const diskNote = externalConflicts[noteId];
+      const localNote = notesRef.current.find((n) => n.id === noteId);
+      setExternalConflicts((prev) => {
+        const copy = { ...prev };
+        delete copy[noteId];
+        return copy;
+      });
+      if (!diskNote) return localNote ?? null;
+
+      if (action === "keep") {
+        if (localNote) persist(localNote, true);
+        return localNote ?? null;
+      }
+
+      if (action === "copy" && localNote) {
+        const conflictCopy: NoteItem = {
+          ...localNote,
+          id: uid("note"),
+          title: `${localNote.title || "Untitled"} (Local copy)`,
+          last_edited: Date.now(),
+          grid_coordinates: { x: 0, y: 0, w: 0, h: 0 },
+          source_path: undefined,
+          external_header: undefined,
+        };
+        setNotes((prev) => [conflictCopy, ...prev.map((n) => (n.id === noteId ? diskNote : n))]);
+        persist(conflictCopy, true);
+        bumpSyncVersion(diskNote.id);
+        return diskNote;
+      }
+
+      setNotes((prev) => prev.map((n) => (n.id === noteId ? diskNote : n)));
+      bumpSyncVersion(diskNote.id);
+      return diskNote;
+    },
+    [bumpSyncVersion, externalConflicts, persist],
+  );
+
+  const reloadTrash = useCallback(async () => {
+    if (!tauriApi.listTrash) return;
+    const list = await tauriApi.listTrash();
+    setTrashItems(list);
+  }, []);
+
+  const restoreFromTrash = useCallback(
+    async (trashId: string): Promise<NoteItem> => {
+      const restored = await tauriApi.restoreTrashItem(trashId);
+      removed.current.delete(restored.id);
+      setTrashItems((prev) => prev.filter((t) => t.trash_id !== trashId));
+      setNotes((prev) => [restored, ...prev.filter((n) => n.id !== restored.id)]);
+      reloadShelves();
+      return restored;
+    },
+    [reloadShelves],
+  );
+
+  const permanentlyDeleteTrash = useCallback(async (trashId: string) => {
+    await tauriApi.permanentlyDeleteTrashItem(trashId);
+    setTrashItems((prev) => prev.filter((t) => t.trash_id !== trashId));
+  }, []);
+
+  const emptyTrash = useCallback(async () => {
+    await tauriApi.emptyTrash();
+    setTrashItems([]);
+  }, []);
+
+  const saveUserTemplate = useCallback(async (name: string, content: string) => {
+    const saved = await tauriApi.saveTemplate(name, content);
+    setUserTemplates((prev) => {
+      const filtered = prev.filter((t) => t.id !== saved.id);
+      return [saved, ...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    });
+    return saved;
+  }, []);
+
+  const deleteUserTemplate = useCallback(async (id: string) => {
+    await tauriApi.deleteTemplate(id);
+    setUserTemplates((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   return {
@@ -456,8 +826,27 @@ export function useWorkspace() {
     collapsed,
     toggleCollapsed,
     state,
+    activityLog,
+    trashItems,
+    userTemplates,
+    externalConflicts,
+    syncVersions,
+    setActiveNoteId,
+    bumpSyncVersion,
+    recordTaskCompleted,
     reload: load,
     create,
+    createFromTemplate,
+    openOrCreateDailyNote,
+    quickAddTask,
+    carryOverTasks,
+    resolveExternalConflict,
+    reloadTrash,
+    restoreFromTrash,
+    permanentlyDeleteTrash,
+    emptyTrash,
+    saveUserTemplate,
+    deleteUserTemplate,
     patch,
     remove,
     restore,

@@ -5,6 +5,7 @@ import type { NoteItem } from "../api/tauriBridge";
 import { fontStack } from "../api/tauriBridge";
 import { accentFor, cleanText, cx, densityOf, edgeOpacity, relativeShort, stripDate } from "../lib/text";
 import { previewMarkup, previewText, openExternalUrl } from "../lib/format";
+import { extractNoteTags } from "../lib/tags";
 import { pick, text } from "../platform";
 import { ImageLightbox } from "./ImageLightbox";
 
@@ -21,6 +22,7 @@ interface NoteTileProps {
   onContextMenu?: (event: React.MouseEvent, note: NoteItem) => void;
   /** Settles the note, or brings a settled one back. */
   onToggleSettled?: (note: NoteItem) => void;
+  onSelectTag?: (tag: string) => void;
 }
 
 function NoteTileComponent({
@@ -35,6 +37,7 @@ function NoteTileComponent({
   onToggleItem,
   onContextMenu,
   onToggleSettled,
+  onSelectTag,
 }: NoteTileProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const density = densityOf(note);
@@ -43,6 +46,7 @@ function NoteTileComponent({
   const rawMode = note.format === "txt";
   const empty = note.content.every((item) => item.text.trim().length === 0);
   const preview = useMemo(() => (rawMode ? null : previewMarkup(note.content)), [note.content, rawMode]);
+  const noteTags = useMemo(() => extractNoteTags(note), [note.title, note.content]);
   const previewRef = useRef<HTMLElement | null>(null);
   const previewMax = Math.max(40, density.lines * 34);
   const total = note.content.filter((item) => item.is_todo).length;
@@ -260,10 +264,21 @@ function NoteTileComponent({
             className="md-preview mt-2.5 overflow-hidden"
             style={{ maxHeight: previewMax, fontFamily: fontStack(note.font_family) }}
             onPointerDown={(event) => {
-              if ((event.target as HTMLElement).closest(".md-cb, img.md-img")) event.stopPropagation();
+              if ((event.target as HTMLElement).closest(".md-cb, img.md-img, span.md-tag")) event.stopPropagation();
             }}
             onClick={(event) => {
-              const img = (event.target as HTMLElement).closest("img.md-img") as HTMLImageElement | null;
+              const target = event.target as HTMLElement;
+              const tagEl = target.closest("span.md-tag") as HTMLElement | null;
+              if (tagEl && onSelectTag) {
+                const tag = tagEl.getAttribute("data-tag");
+                if (tag) {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  onSelectTag(tag);
+                  return;
+                }
+              }
+              const img = target.closest("img.md-img") as HTMLImageElement | null;
               if (img) {
                 event.stopPropagation();
                 event.preventDefault();
@@ -289,6 +304,30 @@ function NoteTileComponent({
           />
         )}
         {previewImage && <ImageLightbox src={previewImage} onClose={() => setPreviewImage(null)} />}
+        {noteTags.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1">
+            {noteTags.slice(0, 3).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTag?.(tag);
+                }}
+                title={`Filter by #${tag}`}
+                className="ui-card-tag"
+              >
+                #{tag}
+              </button>
+            ))}
+            {noteTags.length > 3 && (
+              <span className="ui-card-tag-more" title={noteTags.slice(3).map((t) => `#${t}`).join(" ")}>
+                +{noteTags.length - 3}
+              </span>
+            )}
+          </div>
+        )}
         <div data-slot="card-meta" className="mt-auto flex items-center justify-between gap-3 pt-3.5">
           <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
             {total > 0

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, Reorder } from "motion/react";
-import { BarChart3, CircleCheck, FolderPlus, MoreHorizontal, Settings, SquarePen } from "lucide-react";
+import { BarChart3, CalendarDays, CircleCheck, FolderPlus, Hash, MoreHorizontal, Settings, SquarePen, Trash2 } from "lucide-react";
 import { Mark } from "../../components/Mark";
+import type { WorkspaceTagSummary } from "../../lib/tags";
 import { cleanText, cx } from "../../lib/text";
 import { shelfIcon } from "./ModernSpotlight";
 
@@ -10,6 +11,8 @@ interface ModernSidebarProps {
   counts: Record<string, number>;
   total: number;
   active: string | null;
+  tags?: WorkspaceTagSummary[];
+  activeTag?: string | null;
   isSettings: boolean;
   /** Collapsed, it is an icon rail; the toggle lives in the title bar. */
   open: boolean;
@@ -18,9 +21,14 @@ interface ModernSidebarProps {
   settledOpen: boolean;
   /** The Overview dashboard is showing instead of a shelf. */
   overviewOpen: boolean;
+  trashOpen?: boolean;
+  trashCount?: number;
+  onToday?: () => void;
   onOpenSettled: () => void;
   onOpenOverview: () => void;
+  onOpenTrash?: () => void;
   onSelect: (shelf: string | null) => void;
+  onSelectTag?: (tag: string | null) => void;
   onNewNote: () => void;
   onNewShelf: () => void;
   onOpenSettings: () => void;
@@ -33,7 +41,7 @@ const isUncategorized = (shelf: string) => shelf.toLowerCase() === "uncategorize
 
 /** The modern sidebar, laid out like T3 Code's: create on top, the shelves, then Settings. */
 export function ModernSidebar(props: ModernSidebarProps) {
-  const { shelves, counts, total, active, isSettings, open, settledCount, settledOpen, overviewOpen } = props;
+  const { shelves, counts, total, active, tags = [], activeTag = null, isSettings, open, settledCount, settledOpen, overviewOpen, trashOpen = false, trashCount = 0 } = props;
   const [, setIconsVersion] = useState(0);
 
   useEffect(() => {
@@ -67,7 +75,7 @@ export function ModernSidebar(props: ModernSidebarProps) {
   };
 
   const row = (key: string | null, label: string, count: number, sortable: boolean) => {
-    const selected = !isSettings && !settledOpen && !overviewOpen && active === key;
+    const selected = !isSettings && !settledOpen && !overviewOpen && !trashOpen && !activeTag && active === key;
     const editable = key !== null && !isUncategorized(key);
     return (
       <>
@@ -136,6 +144,23 @@ export function ModernSidebar(props: ModernSidebarProps) {
       </div>
 
       <nav className="ui-sidebar-list" aria-label="Shelves">
+        {props.onToday && (
+          <div className="ui-row-wrap mb-0.5">
+            <button
+              type="button"
+              className="ui-row"
+              onClick={props.onToday}
+              title="Today's daily note (Ctrl D)"
+              aria-label="Today's daily note"
+            >
+              <span className="ui-row-icon">
+                <CalendarDays size={16} />
+              </span>
+              {open && <span className="ui-row-label">Today</span>}
+              {open && <span className="ui-row-count">Ctrl D</span>}
+            </button>
+          </div>
+        )}
         <div className="ui-row-wrap">{row(null, "All notes", total, false)}</div>
         <Reorder.Group as="div" axis="y" values={order} onReorder={setOrder} className="flex flex-col gap-px">
           {order.map((shelf) => (
@@ -166,6 +191,36 @@ export function ModernSidebar(props: ModernSidebarProps) {
             </Reorder.Item>
           ))}
         </Reorder.Group>
+        {open && tags.length > 0 && props.onSelectTag && (
+          <div className="mt-3 border-t border-[var(--l-sidebar-border,var(--l-border))] pt-2">
+            <div className="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--l-sidebar-muted-foreground)]">
+              Tags
+            </div>
+            {tags.slice(0, 12).map((item) => {
+              const selected = !isSettings && !settledOpen && !overviewOpen && !trashOpen && activeTag === item.tag;
+              return (
+                <div key={item.tag} className="ui-row-wrap">
+                  <button
+                    type="button"
+                    className="ui-row"
+                    data-active={selected || undefined}
+                    onClick={() => props.onSelectTag?.(item.tag)}
+                    title={`Filter notes by #${item.tag}`}
+                  >
+                    {selected && (
+                      <motion.span layoutId="ui-selected-row" className="ui-row-selected" transition={{ type: "spring", duration: 0.3, bounce: 0.1 }} />
+                    )}
+                    <span className="ui-row-icon">
+                      <Hash size={14} />
+                    </span>
+                    <span className="ui-row-label">{item.tag}</span>
+                    <span className="ui-row-count">{item.count}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </nav>
 
       <div className="ui-sidebar-footer">
@@ -178,7 +233,7 @@ export function ModernSidebar(props: ModernSidebarProps) {
         <button
           type="button"
           className="ui-row"
-          data-active={(settledOpen && !isSettings && !overviewOpen) || undefined}
+          data-active={(settledOpen && !isSettings && !overviewOpen && !trashOpen) || undefined}
           onClick={props.onOpenSettled}
           title={open ? undefined : "Settled"}
           aria-label={`Settled, ${settledCount} note${settledCount === 1 ? "" : "s"}`}
@@ -192,7 +247,7 @@ export function ModernSidebar(props: ModernSidebarProps) {
         <button
           type="button"
           className="ui-row"
-          data-active={(overviewOpen && !isSettings) || undefined}
+          data-active={(overviewOpen && !isSettings && !trashOpen) || undefined}
           onClick={props.onOpenOverview}
           title={open ? undefined : "Overview"}
           aria-label="Overview"
@@ -202,6 +257,22 @@ export function ModernSidebar(props: ModernSidebarProps) {
           </span>
           {open && <span className="ui-row-label">Overview</span>}
         </button>
+        {props.onOpenTrash && (
+          <button
+            type="button"
+            className="ui-row"
+            data-active={(trashOpen && !isSettings) || undefined}
+            onClick={props.onOpenTrash}
+            title={open ? undefined : "Trash"}
+            aria-label={`Trash, ${trashCount} note${trashCount === 1 ? "" : "s"}`}
+          >
+            <span className="ui-row-icon">
+              <Trash2 size={16} />
+            </span>
+            {open && <span className="ui-row-label">Trash</span>}
+            {open && trashCount > 0 && <span className="ui-row-count">{trashCount}</span>}
+          </button>
+        )}
         <button
           type="button"
           className={cx("ui-row")}

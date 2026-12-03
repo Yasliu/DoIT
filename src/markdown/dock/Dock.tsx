@@ -42,15 +42,16 @@ function dockGrowth(quadrant: { grow_x: "right" | "left" | "center"; grow_y: "do
  * nothing then); expanded it is this panel: a list of notes, or one note open in the editor.
  */
 export function Dock() {
-  const { notes, shelves, patch, create, remove, moveCategory, createCategory } = useWorkspace();
+  const { notes, shelves, patch, create, openOrCreateDailyNote, remove, moveCategory, createCategory } = useWorkspace();
   const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [movingNote, setMovingNote] = useState<NoteItem | null>(null);
   const [deletingNote, setDeletingNote] = useState<NoteItem | null>(null);
   const [shelfMenu, setShelfMenu] = useState<DOMRect | null>(null);
-  const [shown, setShown] = useState(false);
+  const [phase, setPhase] = useState<"pre" | "in" | "open" | "out">("pre");
   const shownRef = useRef(false);
   const closingRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
+  const openRafRef = useRef<number | null>(null);
   const collapsingRef = useRef(false);
   const modeRef = useRef<Mode>("switching");
   const [mode, setMode] = useState<Mode>("switching");
@@ -108,19 +109,24 @@ export function Dock() {
   const rawMode = editor.rawMode;
   const zoom = useZoom("doit:dock-zoom", Boolean(activeNoteId) && !editor.previewImage);
 
-  // One frame for both shapes: fade the panel out, resize the native frame while nothing is drawn,
-  // then fade back in, and the reverse on expand.
-  const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-
+  // One frame for both shapes: keep the final closed frame painted while the backend shows the
+  // native pill, avoiding a blank flash between states.
   const collapseToPill = useCallback(async () => {
     if (collapsingRef.current) return;
     collapsingRef.current = true;
-    changeMode("switching");
     await tauriApi.setTrayMode("pill", activeNoteIdRef.current);
-    await wait(45);
     changeMode("pill");
     collapsingRef.current = false;
   }, [changeMode]);
+
+  const cancelOpenRaf = useCallback(() => {
+    if (openRafRef.current !== null) {
+      window.cancelAnimationFrame(openRafRef.current);
+      openRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelOpenRaf, [cancelOpenRaf]);
 
   const hideNow = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
@@ -134,46 +140,58 @@ export function Dock() {
   const openTray = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = null;
+    cancelOpenRaf();
     closingRef.current = false;
     shownRef.current = true;
-    setShown(true);
-  }, []);
+    if (modeRef.current === "panel") {
+      setPhase("in");
+      return;
+    }
+    setPhase("pre");
+    openRafRef.current = window.requestAnimationFrame(() => {
+      openRafRef.current = window.requestAnimationFrame(() => {
+        openRafRef.current = null;
+        if (shownRef.current && !closingRef.current) setPhase("in");
+      });
+    });
+  }, [cancelOpenRaf]);
 
   const [quadrant, setQuadrant] = useState<{ grow_x: "right" | "left" | "center"; grow_y: "down" | "up" }>({ grow_x: "left", grow_y: "up" });
 
   const expandFromPill = useCallback(async () => {
+    cancelOpenRaf();
     closingRef.current = false;
     shownRef.current = false;
-    setShown(false);
-    changeMode("switching");
     const q = await tauriApi.setTrayMode("panel");
     if (q) setQuadrant(q);
     openTray();
     changeMode("panel");
-  }, [changeMode, openTray]);
+  }, [cancelOpenRaf, changeMode, openTray]);
 
   const closeTray = useCallback(() => {
     if (!shownRef.current || closingRef.current) return;
+    cancelOpenRaf();
     closingRef.current = true;
     shownRef.current = false;
-    setShown(false);
-    // In case the fade's completion never fires.
-    hideTimerRef.current = window.setTimeout(hideNow, 340);
-  }, [hideNow]);
+    setPhase("out");
+    // In case the animation's completion never fires.
+    hideTimerRef.current = window.setTimeout(hideNow, 360);
+  }, [cancelOpenRaf, hideNow]);
 
   /** Maximize: the panel shrinks away, then the canvas takes over. */
   const openCanvas = useCallback(() => {
     if (collapsingRef.current || closingRef.current) return;
+    cancelOpenRaf();
     collapsingRef.current = true;
     shownRef.current = false;
-    setShown(false);
-    window.setTimeout(() => void tauriApi.openCanvasMode(), 270);
+    setPhase("out");
+    window.setTimeout(() => void tauriApi.openCanvasMode(), 280);
     // Should the canvas not come (this page would be gone by then), the panel returns.
     window.setTimeout(() => {
       collapsingRef.current = false;
       openTray();
     }, 5000);
-  }, [openTray]);
+  }, [cancelOpenRaf, openTray]);
 
   const toggleMinimize = useCallback(() => {
     if (Date.now() < visibilityLockRef.current) return;
@@ -185,8 +203,9 @@ export function Dock() {
   // report in and show whichever shape the backend asks for.
   const startedRef = useRef<Promise<void> | null>(null);
   const start = useCallback(() => {
-    startedRef.current ??= tauriApi.trayReady().then(({ shape, note }) => {
+    startedRef.current ??= tauriApi.trayReady().then(({ shape, note, growth }) => {
       if (note) setActiveNoteId(note);
+      if (growth) setQuadrant(growth);
       if (shape === "pill") changeMode("pill");
       else {
         openTray();
@@ -269,6 +288,7 @@ export function Dock() {
   }, [notes, selectedShelf, filter]);
 
   const createNote = () => openNoteById(create(selectedShelf ?? "Uncategorized", false).id);
+  const openTodayNote = () => void openOrCreateDailyNote().then((note) => openNoteById(note.id));
 
   // The top strip: hold and drag to move the dock, click to put it away.
   const onStripDown = (e: React.PointerEvent) => {
@@ -310,9 +330,14 @@ export function Dock() {
     <div className="flex h-screen w-screen overflow-hidden">
       <div
         data-slot="dock-panel"
-        data-state={shown ? "in" : "out"}
+        data-state={phase}
         onAnimationEnd={(e) => {
-          if (e.target === e.currentTarget && !shown && !shownRef.current && closingRef.current) hideNow();
+          if (e.target !== e.currentTarget) return;
+          if (phase === "in" && shownRef.current && !closingRef.current) {
+            setPhase("open");
+          } else if (phase === "out" && !shownRef.current && closingRef.current) {
+            hideNow();
+          }
         }}
         onPaste={editor.onPaste}
         onDragOver={(e) => {
@@ -327,7 +352,7 @@ export function Dock() {
           void tauriApi.showTrayContextMenu();
         }}
         className="flex h-full w-full bg-background p-[9px]"
-        style={{ ...dockGrowth(quadrant), pointerEvents: shown ? "auto" : "none" }}
+        style={{ ...dockGrowth(quadrant), pointerEvents: phase === "in" || phase === "open" ? "auto" : "none" }}
       >
         <Frame className="tm-layer flex h-full w-full flex-col pb-2 pt-3" surface="var(--background)">
           <div onPointerDown={onStripDown} title="Click to put away, or drag to move" className="flex h-10 shrink-0 cursor-grab items-center gap-[1ch] px-[1.5ch]">
@@ -341,9 +366,14 @@ export function Dock() {
             <span className="flex-1" />
             <span className="flex items-center" onPointerDown={stop}>
               {!activeNote && (
-                <Glyph label="New note" onClick={createNote}>
-                  +
-                </Glyph>
+                <>
+                  <Glyph label="Today's daily note" onClick={openTodayNote}>
+                    @
+                  </Glyph>
+                  <Glyph label="New note" onClick={createNote}>
+                    +
+                  </Glyph>
+                </>
               )}
               <Glyph label="Open the canvas" onClick={() => openCanvas()}>
                 ↗

@@ -26,6 +26,7 @@ interface ModernPaletteProps {
   onClose: () => void;
   /** Extra keys while the input has focus; return true when handled. */
   onKey?: (event: React.KeyboardEvent<HTMLInputElement>, active: PaletteItem | undefined) => boolean;
+  subbar?: ReactNode;
   footer?: (active: PaletteItem | undefined) => ReactNode;
   empty?: ReactNode;
   /** The field's icon (a magnifier by default) and what Enter does, for the hint. */
@@ -151,6 +152,7 @@ export function ModernPalette(props: ModernPaletteProps) {
               className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink-1 placeholder:text-[var(--l-placeholder)]"
             />
           </div>
+          {props.subbar}
           <div ref={listRef} id="ui-palette-list" role="listbox" className="ui-palette-list">
             {items.length === 0 && <div className="px-4 py-8 text-center text-[13px] text-ink-3">{props.empty ?? "No results"}</div>}
             {items.map((item, i) => {

@@ -38,6 +38,8 @@ interface ToolbarProps {
   compact?: boolean;
   /** Maximized canvas sheet hint before ResizeObserver measures actual bar width. */
   maximized?: boolean;
+  onSetDueDate?: () => void;
+  onSaveAsTemplate?: () => void;
 }
 
 export interface ToolbarLayout {
@@ -140,7 +142,7 @@ function useHeadingLevel(body: React.RefObject<HTMLElement | null>) {
  * The formatting line above a note, shared by the canvas sheet and the dock panel:
  * `md|txt  font  B I  ¶  +  ☺  − 100% +`. Every control keeps the editor's caret.
  */
-export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, maximized = false }: ToolbarProps) {
+export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, maximized = false, onSetDueDate, onSaveAsTemplate }: ToolbarProps) {
   const rawMode = editor.rawMode;
   const [open, setOpen] = useState<Open>(null);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -233,6 +235,20 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, m
   const insertItems: MenuItem[] = [
     { key: "table", glyph: "▦", label: "table", hint: <Kbd keys="Ctrl+T" />, run: act(insertTableAtCaret) },
     { key: "task", glyph: "☐", label: "checklist", hint: <Kbd keys="Ctrl+L" />, run: act(applyTask) },
+    ...(onSetDueDate
+      ? [
+          {
+            key: "due",
+            glyph: "@",
+            label: "set due date",
+            hint: "@today",
+            run: () => {
+              restoreCaret();
+              onSetDueDate();
+            },
+          },
+        ]
+      : []),
     { key: "ol", glyph: "1.", label: "numbered list", hint: "1.", run: act(applyOrderedList) },
     { key: "quote", glyph: ">", label: "quote", hint: ">", run: act(applyBlockquote) },
     { key: "code", glyph: "`", label: "code block", hint: "```", run: act((ed) => insertCodeBlockAtCaret(ed)) },
@@ -254,9 +270,20 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, m
     { key: "sub", glyph: "₂", label: "subscript", hint: "~2~", run: act(applySubscript) },
     { key: "sup", glyph: "²", label: "superscript", hint: "^2^", run: act(applySuperscript) },
     { key: "fn", glyph: "†", label: "footnote", hint: "[^1]", run: act(applyFootnote) },
+    ...(onSaveAsTemplate
+      ? [
+          {
+            key: "save-template",
+            section: " ",
+            glyph: "▤",
+            label: "save as template",
+            run: () => onSaveAsTemplate(),
+          },
+        ]
+      : []),
     {
       key: "export-pdf",
-      section: " ",
+      section: onSaveAsTemplate ? undefined : " ",
       glyph: "⇩",
       label: "export as pdf",
       hint: "A4",

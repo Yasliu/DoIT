@@ -6,6 +6,7 @@ export { Frame } from "./Frame";
 export { Bar, Btn, Choices, Field, Glyph, Kbd, Row, Spin, Toggle, splitKeys } from "./controls";
 export { Dialog } from "./Dialog";
 export { Confirm } from "./Confirm";
+export { DueDatePicker } from "./DueDatePicker";
 export { Menu, type MenuItem } from "./Menu";
 export { Palette, type PaletteItem } from "./Palette";
 export { Toast } from "./Toast";

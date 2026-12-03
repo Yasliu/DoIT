@@ -5,6 +5,8 @@ import { getMarkdownShortcuts, matchesCombo } from "./shortcuts";
 import { EMOJI_MAP } from "./emoji";
 import { INDENT_STEP, indentWidth, layoutLists, type ListLine, type ListPlace } from "./listLayout";
 import { figureOpening, isFigureClosing } from "../markdown/figures/catalog";
+import { isLikelyHexColor } from "./tags";
+import { classifyDueDate, parseDateKey, resolveNaturalDateToken } from "./taskDates";
 
 /**
  * Renders inline markdown bold and italic formatting without raw asterisks.
@@ -413,6 +415,13 @@ export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>)
     return `\u0003${links.length - 1}\u0004`;
   });
 
+  // Pull inline code out before escaping/inline formatting so code never gets tags/due/marks inside it
+  const codes: string[] = [];
+  work = work.replace(/(?<!`)([`])([^`\n]+?)\1(?!`)/g, (_m: string, _q: string, inner: string) => {
+    codes.push(`<code class="md-code">${escapeHtml(inner)}</code>`);
+    return `\u0005${codes.length - 1}\u0006`;
+  });
+
   let formatted = escapeHtml(work);
 
   // Emojis: :name: -> emoji
@@ -431,15 +440,33 @@ export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>)
   formatted = formatted.replace(/~~([^~\n]+?)~~/g, '<del class="md-del">$1</del>');
   // Replace highlight ===text=== or ==text== -> <mark class="md-mark">$1</mark>
   formatted = formatted.replace(/(?:===|==)([^=\n]+?)(?:===|==)/g, '<mark class="md-mark">$1</mark>');
-  // Replace inline code `text` -> <code class="md-code">$2</code>
-  formatted = formatted.replace(/(?<!`)([`])([^`\n]+?)\1(?!`)/g, '<code class="md-code">$2</code>');
   // Replace subscript ~text~ (single ~ not adjacent to ~)
   formatted = formatted.replace(/(?<!~)~([^~\s\n]+?)~(?!~)/g, '<sub class="md-sub">$1</sub>');
   // Replace superscript ^text^ or letter^number (e.g. x^2)
   formatted = formatted.replace(/\^([^^ \n]+?)\^/g, '<sup class="md-sup">$1</sup>');
   formatted = formatted.replace(/([a-zA-Z0-9])\^(\d+)\b/g, '$1<sup class="md-sup">$2</sup>');
 
-  // Restore links and images
+  // Inline #tags (excluding CSS hex colors with digits / uniform repeats)
+  formatted = formatted.replace(
+    /(^|[\s(])#([a-zA-Z][a-zA-Z0-9_-]{0,31})(?=$|[\s)]|[.,;:!?](?=$|\s))/g,
+    (full: string, prefix: string, rawTag: string) => {
+      if (isLikelyHexColor(rawTag)) return full;
+      return `${prefix}<span class="md-tag" data-tag="${escapeAttr(rawTag.toLowerCase())}">#${rawTag}</span>`;
+    },
+  );
+
+  // Inline task due dates @YYYY-MM-DD (ignoring emails and invalid calendar dates)
+  formatted = formatted.replace(
+    /(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/g,
+    (full: string, prefix: string, dateKey: string) => {
+      if (!parseDateKey(dateKey)) return full;
+      const state = classifyDueDate(dateKey);
+      return `${prefix}<span class="md-due" data-due="${escapeAttr(dateKey)}" data-due-state="${state}">@${dateKey}</span>`;
+    },
+  );
+
+  // Restore inline code, links, and images
+  formatted = formatted.replace(/\u0005(\d+)\u0006/g, (_m: string, i: string) => codes[Number(i)] ?? "");
   formatted = formatted.replace(/\u0003(\d+)\u0004/g, (_m: string, i: string) => links[Number(i)] ?? "");
   return formatted.replace(/\u0001(\d+)\u0002/g, (_m: string, i: string) => images[Number(i)] ?? "");
 }
@@ -1027,7 +1054,74 @@ export function editStaysInBlock(block: HTMLElement): boolean {
 /** Tidies the editor after an edit. With `only`, tidies just that block (see `editStaysInBlock`). */
 export function normalizeEditor(editor: HTMLElement, only?: HTMLElement): void {
 
+function unwrapInlineSpanPreservingCaret(span: HTMLElement): void {
+  const sel = window.getSelection();
+  const inside = Boolean(sel && sel.rangeCount > 0 && span.contains(sel.anchorNode));
+  const offset = inside && sel?.anchorNode?.nodeType === Node.TEXT_NODE ? sel.anchorOffset : 0;
+  const text = span.textContent || "";
+  const txtNode = document.createTextNode(text);
+  span.replaceWith(txtNode);
+  if (inside && sel) {
+    const r = document.createRange();
+    r.setStart(txtNode, Math.min(offset, text.length));
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+}
+
+function ejectTrailingTextFromSpan(span: HTMLElement, tokenLen: number): void {
+  const raw = span.textContent || "";
+  if (raw.length <= tokenLen) return;
+  const sel = window.getSelection();
+  const inside = Boolean(sel && sel.rangeCount > 0 && span.contains(sel.anchorNode));
+  const offset = inside && sel?.anchorNode?.nodeType === Node.TEXT_NODE ? sel.anchorOffset : -1;
+
+  const head = raw.slice(0, tokenLen);
+  const tail = raw.slice(tokenLen);
+  span.textContent = head;
+  const tailNode = document.createTextNode(tail);
+  span.after(tailNode);
+
+  if (inside && sel && offset >= tokenLen) {
+    const r = document.createRange();
+    r.setStart(tailNode, Math.min(offset - tokenLen, tail.length));
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+}
+
+function reconcileTagAndDueSpans(container: HTMLElement): void {
+  for (const el of Array.from(container.querySelectorAll<HTMLElement>("span.md-tag"))) {
+    const raw = el.textContent || "";
+    const m = /^#([a-zA-Z][a-zA-Z0-9_-]{0,31})(.*)$/.exec(raw);
+    if (!m || isLikelyHexColor(m[1])) {
+      unwrapInlineSpanPreservingCaret(el);
+      continue;
+    }
+    const token = `#${m[1]}`;
+    if (m[2]) ejectTrailingTextFromSpan(el, token.length);
+    el.setAttribute("data-tag", m[1].toLowerCase());
+  }
+
+  for (const el of Array.from(container.querySelectorAll<HTMLElement>("span.md-due"))) {
+    const raw = el.textContent || "";
+    const m = /^@(20\d{2}-\d{2}-\d{2})(.*)$/.exec(raw);
+    if (!m || !parseDateKey(m[1])) {
+      unwrapInlineSpanPreservingCaret(el);
+      continue;
+    }
+    const token = `@${m[1]}`;
+    if (m[2]) ejectTrailingTextFromSpan(el, token.length);
+    el.setAttribute("data-due", m[1]);
+    el.setAttribute("data-due-state", classifyDueDate(m[1]));
+  }
+}
+
 function convertInlineInTextNodes(container: HTMLElement): void {
+  reconcileTagAndDueSpans(container);
+
   const sel = window.getSelection();
   const anchorNode = sel?.anchorNode;
   const anchorOffset = sel?.anchorOffset ?? 0;
@@ -1043,6 +1137,8 @@ function convertInlineInTextNodes(container: HTMLElement): void {
       !parent.closest(".md-figure") &&
       !parent.closest("code.md-code") &&
       !parent.closest("a.md-link") &&
+      !parent.closest("span.md-tag") &&
+      !parent.closest("span.md-due") &&
       !parent.classList.contains("md-cb") &&
       !parent.classList.contains("md-fn-badge") &&
       !parent.classList.contains("md-footnote-ref")
@@ -1337,6 +1433,104 @@ function convertInlineInTextNodes(container: HTMLElement): void {
         sel.addRange(r);
       }
       return;
+    }
+
+    // 8.5 Natural due-date shortcut expansion on task lines (@today, @tomorrow, @mon..@sun, @next-week + space)
+    if (node.parentElement?.closest(".md-task")) {
+      const natMatch = val.match(
+        /(^|[\s(])@(today|tod|tomorrow|tmrw|next-week|nextweek|sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(\s)/i,
+      );
+      if (natMatch && natMatch.index !== undefined) {
+        const resolved = resolveNaturalDateToken(natMatch[2]);
+        if (resolved) {
+          const prefixLen = natMatch[1].length;
+          const tokenStart = natMatch.index + prefixLen;
+          const tokenEnd = tokenStart + 1 + natMatch[2].length;
+          const spaceAndRest = val.slice(tokenEnd);
+          const isCaretAfterSpace = anchorNode === node && anchorOffset >= tokenEnd + natMatch[3].length;
+
+          const dueEl = document.createElement("span");
+          dueEl.className = "md-due";
+          dueEl.setAttribute("data-due", resolved);
+          dueEl.setAttribute("data-due-state", classifyDueDate(resolved));
+          dueEl.textContent = `@${resolved}`;
+
+          const afterNode = document.createTextNode(spaceAndRest);
+          node.data = val.slice(0, tokenStart);
+          node.after(dueEl);
+          dueEl.after(afterNode);
+
+          if (isCaretAfterSpace && sel) {
+            const r = document.createRange();
+            r.setStart(afterNode, natMatch[3].length);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+          }
+          return;
+        }
+      }
+    }
+
+    // 9. Explicit due dates @YYYY-MM-DD (once completed by delimiter or when caret is elsewhere)
+    const dueMatch = val.match(/(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/);
+    if (dueMatch && dueMatch.index !== undefined && parseDateKey(dueMatch[2])) {
+      const prefixLen = dueMatch[1].length;
+      const startIdx = dueMatch.index + prefixLen;
+      const tokenLen = 1 + dueMatch[2].length;
+      const afterToken = val.slice(startIdx + tokenLen);
+      const typingInside = anchorNode === node && anchorOffset >= startIdx && anchorOffset <= startIdx + tokenLen && afterToken === "";
+      if (!typingInside) {
+        const dueEl = document.createElement("span");
+        dueEl.className = "md-due";
+        dueEl.setAttribute("data-due", dueMatch[2]);
+        dueEl.setAttribute("data-due-state", classifyDueDate(dueMatch[2]));
+        dueEl.textContent = `@${dueMatch[2]}`;
+
+        const afterNode = document.createTextNode(afterToken || "");
+        node.data = val.slice(0, startIdx);
+        node.after(dueEl);
+        if (afterNode.data) dueEl.after(afterNode);
+
+        if (anchorNode === node && anchorOffset > startIdx + tokenLen && sel && afterNode.data) {
+          const r = document.createRange();
+          r.setStart(afterNode, Math.min(anchorOffset - (startIdx + tokenLen), afterNode.data.length));
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        return;
+      }
+    }
+
+    // 10. Inline #tag (once completed by delimiter or when caret is elsewhere)
+    const tagMatch = val.match(/(^|[\s(])#([a-zA-Z][a-zA-Z0-9_-]{0,31})(?=$|[\s)]|[.,;:!?](?=$|\s))/);
+    if (tagMatch && tagMatch.index !== undefined && !isLikelyHexColor(tagMatch[2])) {
+      const prefixLen = tagMatch[1].length;
+      const startIdx = tagMatch.index + prefixLen;
+      const tokenLen = 1 + tagMatch[2].length;
+      const afterToken = val.slice(startIdx + tokenLen);
+      const typingInside = anchorNode === node && anchorOffset >= startIdx && anchorOffset <= startIdx + tokenLen && afterToken === "";
+      if (!typingInside) {
+        const tagEl = document.createElement("span");
+        tagEl.className = "md-tag";
+        tagEl.setAttribute("data-tag", tagMatch[2].toLowerCase());
+        tagEl.textContent = `#${tagMatch[2]}`;
+
+        const afterNode = document.createTextNode(afterToken || "");
+        node.data = val.slice(0, startIdx);
+        node.after(tagEl);
+        if (afterNode.data) tagEl.after(afterNode);
+
+        if (anchorNode === node && anchorOffset > startIdx + tokenLen && sel && afterNode.data) {
+          const r = document.createRange();
+          r.setStart(afterNode, Math.min(anchorOffset - (startIdx + tokenLen), afterNode.data.length));
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        return;
+      }
     }
   }
 }
@@ -3394,6 +3588,89 @@ export function applyTask(editor: HTMLElement): void {
   block.setAttribute("data-p", "- [ ] ");
   block.className = "md-task";
   ensureCheckbox(block, true);
+}
+
+/** Returns any active `.md-due` span and bounding rect on the caret's current line. */
+export function getCurrentLineDueDate(editor: HTMLElement): {
+  element: HTMLElement | null;
+  dueDate: string | null;
+  rect: DOMRect | null;
+} {
+  wrapStrayNodes(editor);
+  const block = currentBlock(editor);
+  if (!block) return { element: null, dueDate: null, rect: null };
+  const existing = block.querySelector<HTMLElement>("span.md-due");
+  return {
+    element: existing,
+    dueDate: existing?.getAttribute("data-due") ?? null,
+    rect: (existing ?? block).getBoundingClientRect(),
+  };
+}
+
+/** Sets, replaces, or clears an inline `@YYYY-MM-DD` due date on `dueEl` or the caret's line. */
+export function setCurrentTaskDueDate(
+  editor: HTMLElement,
+  dueEl: HTMLElement | null,
+  dueDate: string | null,
+): boolean {
+  if (dueEl && editor.contains(dueEl)) {
+    if (!dueDate || !parseDateKey(dueDate)) {
+      const prev = dueEl.previousSibling;
+      if (prev && prev.nodeType === Node.TEXT_NODE && prev.textContent?.endsWith(" ")) {
+        prev.textContent = prev.textContent.slice(0, -1);
+      }
+      dueEl.remove();
+      return true;
+    }
+    dueEl.textContent = `@${dueDate}`;
+    dueEl.setAttribute("data-due", dueDate);
+    dueEl.setAttribute("data-due-state", classifyDueDate(dueDate));
+    return true;
+  }
+
+  wrapStrayNodes(editor);
+  const block = currentBlock(editor) ?? (editor.lastElementChild as HTMLElement | null);
+  if (!block || block.tagName !== "DIV" || isSpecialBlock(block)) return false;
+
+  const existing = block.querySelector<HTMLElement>("span.md-due");
+  if (existing) {
+    return setCurrentTaskDueDate(editor, existing, dueDate);
+  }
+  if (!dueDate || !parseDateKey(dueDate)) return false;
+
+  if (!block.classList.contains("md-task") && !block.hasAttribute("data-p")) {
+    block.setAttribute("data-p", "- [ ] ");
+    block.className = "md-task";
+    ensureCheckbox(block, false);
+  }
+
+  const trailingBr = block.lastElementChild?.tagName === "BR" ? block.lastElementChild : null;
+  const visibleText = (block.textContent || "").replace(/\u200B/g, "");
+  if (visibleText.length > 0 && !/\s$/.test(visibleText)) {
+    const space = document.createTextNode(" ");
+    if (trailingBr) trailingBr.before(space);
+    else block.appendChild(space);
+  }
+  const span = document.createElement("span");
+  span.className = "md-due";
+  span.setAttribute("data-due", dueDate);
+  span.setAttribute("data-due-state", classifyDueDate(dueDate));
+  span.textContent = `@${dueDate}`;
+  if (trailingBr) trailingBr.before(span);
+  else block.appendChild(span);
+
+  const afterSpace = document.createTextNode(" ");
+  span.after(afterSpace);
+
+  const sel = window.getSelection();
+  if (sel) {
+    const r = document.createRange();
+    r.setStart(afterSpace, 1);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  return true;
 }
 
 /** Click on a rendered checkbox flips `- [ ]` <-> `- [x]` on that line only. Returns true when handled. */

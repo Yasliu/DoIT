@@ -45,13 +45,24 @@ import {
 } from "../lib/format";
 import { isModern } from "../platform";
 import { ModernConfirm } from "../platform/modern/ModernConfirm";
+import { DueDatePicker } from "./DueDatePicker";
+import { extractNoteTags } from "../lib/tags";
+import { dailyNoteTitle, extractCarryOverTasks, findLatestPriorDailyNote, isDailyNote } from "../lib/templates";
+import { contentToMarkdown } from "../lib/format";
 import { accentFor, cleanText, cx, fullStamp, uid } from "../lib/text";
 
 interface NoteSheetProps {
   note: NoteItem;
+  allNotes?: NoteItem[];
   origin: DOMRect;
   canvas: HTMLElement | null;
   shelves: string[];
+  syncVersion?: number;
+  externalConflict?: NoteItem | null;
+  onResolveConflict?: (action: "reload" | "keep" | "copy") => void;
+  onCarryOverTasks?: (priorNoteId: string, todayNoteId: string, tasks: NoteItem["content"], mode: "move" | "copy") => void;
+  onSelectTag?: (tag: string) => void;
+  onSaveAsTemplate?: (name: string, content: string) => void;
   onCommit: (note: NoteItem) => void;
   onClose: () => void;
   onDelete: (note: NoteItem) => void;
@@ -80,9 +91,16 @@ function toolbarRoom(width: number): ToolbarRoom {
 
 export function NoteSheet({
   note,
+  allNotes = [],
   origin: _origin,
   canvas: _canvas,
   shelves,
+  syncVersion = 0,
+  externalConflict = null,
+  onResolveConflict,
+  onCarryOverTasks,
+  onSelectTag,
+  onSaveAsTemplate,
   onCommit,
   onClose,
   onDelete,
@@ -126,6 +144,16 @@ export function NoteSheet({
   const [shelfMenuStyle, setShelfMenuStyle] = useState<React.CSSProperties>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [duePicker, setDuePicker] = useState<{ element: HTMLElement | null; dueDate: string | null; rect: DOMRect } | null>(null);
+  const [saveTplOpen, setSaveTplOpen] = useState(false);
+  const [tplName, setTplName] = useState("");
+  const [carryDismissed, setCarryDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem(`doit.carryover_dismissed:${note.title}`) === "1";
+    } catch {
+      return false;
+    }
+  });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [newShelf, setNewShelf] = useState("");
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -352,10 +380,20 @@ export function NoteSheet({
     commit({ ...draftRef.current, format: raw ? "txt" : "md", last_edited: Date.now() });
   };
 
+  const lastSyncRef = useRef(syncVersion);
+  useEffect(() => {
+    if (syncVersion !== lastSyncRef.current) {
+      lastSyncRef.current = syncVersion;
+      draftRef.current = note;
+      setDraft(note);
+    }
+  }, [syncVersion, note]);
+
   const editor = useNoteEditor({
     note: draft,
     edit,
     titleRef,
+    syncVersion,
     onSave: () => {
       if (draftRef.current.source_path) void saveExternal();
     }
@@ -493,10 +531,34 @@ export function NoteSheet({
 
   const body = draft.content;
 
+  const priorDaily = useMemo(() => {
+    if (!isDailyNote(draft) || draft.title.trim() !== dailyNoteTitle()) return null;
+    return findLatestPriorDailyNote(allNotes, draft.title.trim());
+  }, [allNotes, draft]);
+
+  const carryOverList = useMemo(
+    () => (priorDaily && !carryDismissed ? extractCarryOverTasks(priorDaily, draft) : []),
+    [priorDaily, carryDismissed, draft],
+  );
+
+  const dismissCarryOver = () => {
+    setCarryDismissed(true);
+    try {
+      sessionStorage.setItem(`doit.carryover_dismissed:${draft.title}`, "1");
+    } catch {}
+  };
+
+  const openLineDuePicker = () => {
+    const info = editor.inspectActiveDueDate();
+    const anchor = info.rect ?? toolbarRef.current?.getBoundingClientRect() ?? new DOMRect(120, 120, 40, 24);
+    setDuePicker({ element: info.element, dueDate: info.dueDate, rect: anchor });
+  };
+
   const tasks = {
     total: body.filter((item) => item.is_todo).length,
     done: body.filter((item) => item.is_todo && item.completed).length
   };
+  const noteTags = useMemo(() => extractNoteTags(draft), [draft.title, draft.content]);
 
   return (
     <>
@@ -950,6 +1012,15 @@ export function NoteSheet({
               onInsertHighlight={() => editor.run((ed) => applyHighlight(ed))}
               onInsertSubscript={() => editor.run((ed) => applySubscript(ed))}
               onInsertSuperscript={() => editor.run((ed) => applySuperscript(ed))}
+              onSetDueDate={openLineDuePicker}
+              onSaveAsTemplate={
+                onSaveAsTemplate
+                  ? () => {
+                      setTplName(cleanText(draftRef.current.title) || "Custom Template");
+                      setSaveTplOpen(true);
+                    }
+                  : undefined
+              }
               onExportPdf={() => {
                 void exportNoteAsPdf(draftRef.current, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
               }}
@@ -1093,13 +1164,129 @@ export function NoteSheet({
               }}
             />
 
+            {saveTplOpen && onSaveAsTemplate && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--l-border,rgba(255,255,255,0.12))] bg-[var(--hover)] px-3 py-2 text-[12px]">
+                <span className="font-medium text-ink-2">Save as template:</span>
+                <input
+                  type="text"
+                  autoFocus
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter" && tplName.trim()) {
+                      onSaveAsTemplate(tplName.trim(), contentToMarkdown(draftRef.current.content));
+                      setSaveTplOpen(false);
+                    } else if (e.key === "Escape") {
+                      setSaveTplOpen(false);
+                    }
+                  }}
+                  placeholder="Template name"
+                  className="h-7 min-w-[140px] flex-1 rounded-lg border border-[var(--l-border,rgba(255,255,255,0.15))] bg-transparent px-2 text-ink-1 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (tplName.trim()) {
+                      onSaveAsTemplate(tplName.trim(), contentToMarkdown(draftRef.current.content));
+                      setSaveTplOpen(false);
+                    }
+                  }}
+                  className="btn h-7 px-2.5 text-[11.5px]"
+                  data-variant="primary"
+                >
+                  Save
+                </button>
+                <button type="button" onClick={() => setSaveTplOpen(false)} className="btn h-7 px-2 text-[11.5px]">
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {externalConflict && onResolveConflict && (
+              <div className="ui-sheet-banner mb-3" data-tone="warning">
+                <span className="min-w-0 flex-1 text-[12px]">
+                  Updated externally on disk. Choose which version to keep:
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button type="button" onClick={() => onResolveConflict("reload")} className="btn h-7 px-2.5 text-[11.5px]" data-variant="primary">
+                    Reload
+                  </button>
+                  <button type="button" onClick={() => onResolveConflict("keep")} className="btn h-7 px-2.5 text-[11.5px]">
+                    Keep mine
+                  </button>
+                  <button type="button" onClick={() => onResolveConflict("copy")} className="btn h-7 px-2.5 text-[11.5px]">
+                    Save copy
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {priorDaily && carryOverList.length > 0 && onCarryOverTasks && (
+              <div className="ui-sheet-banner mb-3">
+                <span className="min-w-0 flex-1 text-[12px]">
+                  {carryOverList.length} unfinished {carryOverList.length === 1 ? "task" : "tasks"} from {priorDaily.title}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCarryOverTasks(priorDaily.id, draft.id, carryOverList, "move");
+                      dismissCarryOver();
+                    }}
+                    className="btn h-7 px-2.5 text-[11.5px]"
+                    data-variant="primary"
+                  >
+                    Move here
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCarryOverTasks(priorDaily.id, draft.id, carryOverList, "copy");
+                      dismissCarryOver();
+                    }}
+                    className="btn h-7 px-2.5 text-[11.5px]"
+                  >
+                    Copy
+                  </button>
+                  <button type="button" onClick={dismissCarryOver} className="btn h-7 px-2 text-[11.5px]">
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
             <NoteGallery editor={editor} variant="sheet" />
 
             <div data-slot="title-rule" className="rule my-5" />
 
-            <NoteBody editor={editor} variant="sheet" maximized={isMaximized} />
+            <NoteBody
+              editor={editor}
+              variant="sheet"
+              maximized={isMaximized}
+              onTagClick={onSelectTag}
+              onDueDateClick={(info) =>
+                setDuePicker({ element: info.element, dueDate: info.currentDue, rect: info.rect })
+              }
+            />
           </div>
         </div>
+
+        {noteTags.length > 0 && onSelectTag && (
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto no-scrollbar border-t border-[var(--l-border,rgba(255,255,255,0.06))] px-6 py-1.5">
+            {noteTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => onSelectTag(tag)}
+                title={`Filter notes by #${tag}`}
+                className="ui-card-tag shrink-0"
+              >
+                #{tag}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div data-slot="sheet-footer" className="flex h-10 shrink-0 items-center justify-between gap-6 px-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
           <span className="truncate font-mono text-[9px] uppercase tracking-[0.1em] text-ink-4">
@@ -1136,6 +1323,15 @@ export function NoteSheet({
       </div>
 
       <EditorOverlays editor={editor} />
+
+      {duePicker && (
+        <DueDatePicker
+          anchor={duePicker.rect}
+          value={duePicker.dueDate}
+          onSelect={(next) => editor.applyDueDate(duePicker.element, next)}
+          onClose={() => setDuePicker(null)}
+        />
+      )}
 
       {/* Theme-matched destructive action confirmation modal */}
       {showDeleteConfirm && isModern && (

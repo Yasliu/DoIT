@@ -4,6 +4,7 @@ import { useUndoStack } from "../hooks/useUndoStack";
 import {
   contentToMarkdown,
   extractClipboardHtmlImage,
+  getCurrentLineDueDate,
   insertEmojiAtCaret,
   insertInlineImageAtCaret,
   insertInlineImageInMarkdown,
@@ -15,8 +16,10 @@ import {
   markdownToHtml,
   rememberImageSrc,
   scrollCaretIntoView,
+  setCurrentTaskDueDate,
   settleImageBlocks,
 } from "../lib/format";
+import { setTaskDueDate } from "../lib/taskDates";
 import { createBodyReader, type BodyReader } from "./bodyReader";
 import { uid } from "../lib/text";
 import { listenZoomWheel } from "../lib/zoomWheel";
@@ -99,6 +102,8 @@ export interface NoteEditorOptions {
   titleRef: React.RefObject<HTMLInputElement | null>;
   /** Ctrl+S inside the note (saving an externally opened file). */
   onSave?: () => void;
+  /** Bumped on external reload or carry-over to re-render the body DOM in place. */
+  syncVersion?: number;
 }
 
 /**
@@ -109,14 +114,16 @@ export interface NoteEditorOptions {
  * Render `<NoteBody editor={...} />` and `<EditorOverlays editor={...} />`, and put `onKeyDown`,
  * `onPaste` and `onDrop` on the element that contains the title and body.
  */
-export function useNoteEditor({ note, edit, titleRef, onSave }: NoteEditorOptions) {
+export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }: NoteEditorOptions) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const bodyReader = useRef<BodyReader | null>(null);
   const rawRef = useRef<HTMLTextAreaElement | null>(null);
   // The latest note, including edits made since the last render (async image reads need it).
   const noteRef = useRef(note);
   noteRef.current = note;
-  const renderedId = useRef<string | null>(null);
+  const renderedKey = useRef<string | null>(null);
+  const syncVersionRef = useRef(syncVersion);
+  syncVersionRef.current = syncVersion;
   const rawMode = note?.format === "txt";
   const rawModeRef = useRef(rawMode);
   rawModeRef.current = rawMode;
@@ -237,8 +244,9 @@ export function useNoteEditor({ note, edit, titleRef, onSave }: NoteEditorOption
       bodyReader.current?.disconnect();
       bodyReader.current = node ? createBodyReader(node) : null;
       const current = noteRef.current;
-      if (node && current && (renderedId.current !== current.id || !node.innerHTML || node.innerHTML === "<div><br></div>")) {
-        renderedId.current = current.id;
+      const key = current ? `${current.id}:${syncVersionRef.current}` : null;
+      if (node && current && (renderedKey.current !== key || !node.innerHTML || node.innerHTML === "<div><br></div>")) {
+        renderedKey.current = key;
         node.innerHTML = markdownToHtml(contentToMarkdown(current.content));
         settleImageBlocks(node);
       }
@@ -247,14 +255,15 @@ export function useNoteEditor({ note, edit, titleRef, onSave }: NoteEditorOption
   );
   useEffect(() => {
     if (!note) {
-      renderedId.current = null;
+      renderedKey.current = null;
       return;
     }
-    if (renderedId.current !== note.id) {
-      renderedId.current = note.id;
+    const key = `${note.id}:${syncVersion}`;
+    if (renderedKey.current !== key) {
+      renderedKey.current = key;
       render(note.content);
     }
-  }, [note, render]);
+  }, [note, syncVersion, render]);
 
   const titleHistory = useUndoStack<string>(note?.id ?? null, note?.title ?? "", (title) => change({ title }));
   const bodyHistory = useUndoStack<ContentItem[]>(note?.id ?? null, note?.content ?? NO_CONTENT, (content) => {
@@ -485,6 +494,40 @@ export function useNoteEditor({ note, edit, titleRef, onSave }: NoteEditorOption
     insertImages(files, "Dropped Image");
   };
 
+  const applyDueDate = useCallback(
+    (dueEl: HTMLElement | null, dueDate: string | null) => {
+      const current = noteRef.current;
+      if (!current) return;
+      if (rawModeRef.current) {
+        const area = rawRef.current;
+        const md = contentToMarkdown(current.content);
+        const pos = area?.selectionStart ?? md.length;
+        const lines = md.split("\n");
+        let acc = 0;
+        let lineIdx = lines.length - 1;
+        for (let i = 0; i < lines.length; i++) {
+          acc += lines[i].length + 1;
+          if (pos <= acc) {
+            lineIdx = i;
+            break;
+          }
+        }
+        lines[lineIdx] = setTaskDueDate(lines[lineIdx], dueDate);
+        change({ content: markdownToContent(lines.join("\n"), current.content, () => uid("line")) });
+        return;
+      }
+      if (bodyRef.current && setCurrentTaskDueDate(bodyRef.current, dueEl, dueDate)) {
+        input();
+      }
+    },
+    [change, input],
+  );
+
+  const inspectActiveDueDate = useCallback(() => {
+    if (!bodyRef.current) return { element: null, dueDate: null, rect: null };
+    return getCurrentLineDueDate(bodyRef.current);
+  }, []);
+
   return {
     note,
     rawMode,
@@ -501,6 +544,8 @@ export function useNoteEditor({ note, edit, titleRef, onSave }: NoteEditorOption
     format,
     insertImages,
     insertEmoji,
+    applyDueDate,
+    inspectActiveDueDate,
     onKeyDown,
     onPaste,
     onDrop,

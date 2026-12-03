@@ -27,6 +27,7 @@ interface ShelfSectionProps {
   onToggleItem: (note: NoteItem, itemId: string) => void;
   onContextMenu?: (event: React.MouseEvent, note: NoteItem) => void;
   onToggleSettled?: (note: NoteItem) => void;
+  onSelectTag?: (tag: string) => void;
 }
 
 /** One shelf on the canvas: a ruled heading, then its cards. Also a drop target for dragged notes. */
@@ -98,6 +99,7 @@ function ShelfSectionComponent(props: ShelfSectionProps) {
                   onToggleItem={props.onToggleItem}
                   onContextMenu={props.onContextMenu}
                   onToggleSettled={props.onToggleSettled}
+                  onSelectTag={props.onSelectTag}
                 />
               ))
             )}

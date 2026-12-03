@@ -1,8 +1,9 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, FolderPlus, Plus, X } from "lucide-react";
+import { Check, FolderPlus, Hash, Plus, X } from "lucide-react";
 import type { NoteItem } from "../api/tauriBridge";
+import { computeWorkspaceTags, noteHasTag } from "../lib/tags";
 import { cx, longDate, noteMatches, relativeShort } from "../lib/text";
 import { CategoryShelf } from "./CategoryShelf";
 import { text } from "../platform";
@@ -31,6 +32,8 @@ interface BentoCanvasProps {
   onToggleSettled?: (note: NoteItem) => void;
   /** Showing the settled notes: empty shelves and the create buttons step aside. */
   settledView?: boolean;
+  activeTag?: string | null;
+  onSelectTag?: (tag: string | null) => void;
 }
 
 interface DragState {
@@ -77,6 +80,8 @@ export function BentoCanvas({
   onContextMenu,
   onToggleSettled,
   settledView = false,
+  activeTag = null,
+  onSelectTag,
 }: BentoCanvasProps) {
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCatName, setNewCatName] = useState("");
@@ -100,8 +105,14 @@ export function BentoCanvas({
   );
 
   const visible = useMemo(
-    () => notes.filter((note) => (active ? note.category === active : true) && noteMatches(note, query)),
-    [notes, active, query],
+    () =>
+      notes.filter(
+        (note) =>
+          (active ? note.category === active : true) &&
+          (!activeTag || noteHasTag(note, activeTag)) &&
+          noteMatches(note, query),
+      ),
+    [notes, active, activeTag, query],
   );
 
   const groups = useMemo(
@@ -112,10 +123,19 @@ export function BentoCanvas({
           shelf,
           notes: visible.filter((note) => (note.category || "Uncategorized") === shelf).sort(byOrder),
         }))
-        .filter((group) => (query.trim() || active || settledView ? group.notes.length > 0 : true)),
-    [shelves, visible, active, query, settledView],
+        .filter((group) => (query.trim() || active || settledView || activeTag ? group.notes.length > 0 : true)),
+    [shelves, visible, active, activeTag, query, settledView],
   );
 
+  const workspaceTags = useMemo(() => computeWorkspaceTags(notes, false), [notes]);
+  const topTags = useMemo(() => {
+    const base = workspaceTags.slice(0, 12);
+    if (activeTag && !base.some((t) => t.tag === activeTag)) {
+      const found = workspaceTags.find((t) => t.tag === activeTag);
+      if (found) base.push(found);
+    }
+    return base;
+  }, [activeTag, workspaceTags]);
   const totalVisible = visible.length;
   const newest = notes.reduce((max, note) => Math.max(max, note.last_edited), 0);
 
@@ -311,13 +331,15 @@ export function BentoCanvas({
           <div className="min-w-0">
             <div className="micro">{today}</div>
             <h1 data-slot="page-title" className="mt-2.5 text-[32px] font-medium leading-[1.04] tracking-[-0.04em] text-ink-1">
-              {title}
+              {activeTag ? `#${activeTag}` : title}
             </h1>
             <p data-slot="page-meta" className="mt-2.5 max-w-[52ch] text-[12.5px] leading-relaxed text-ink-3">
               {loading
                 ? text.loadingWorkspace
                 : settledView
                   ? `${notes.length} settled note${notes.length === 1 ? "" : "s"}. Search still finds them.`
+                : activeTag
+                  ? `${totalVisible} tagged note${totalVisible === 1 ? "" : "s"} across ${groups.length} shelf${groups.length === 1 ? "" : "s"}.`
                 : notes.length === 0
                   ? text.noNotes
                   : query.trim()
@@ -398,6 +420,61 @@ export function BentoCanvas({
           </div>
         </header>
 
+        {!settledView && topTags.length > 0 && onSelectTag && (
+          <div className="mt-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by tag">
+            <button
+              type="button"
+              onClick={() => onSelectTag(null)}
+              data-active={!activeTag || undefined}
+              className="ui-tag-chip"
+            >
+              All
+            </button>
+            {topTags.map((item) => {
+              const isSelected = activeTag === item.tag;
+              return (
+                <button
+                  key={item.tag}
+                  type="button"
+                  onClick={() => onSelectTag(item.tag)}
+                  data-active={isSelected || undefined}
+                  className="ui-tag-chip"
+                >
+                  <span>#{item.tag}</span>
+                  <span className="text-[10.5px] opacity-70 tabular-nums">{item.count}</span>
+                </button>
+              );
+            })}
+            {activeTag && (
+              <span className="ml-1 inline-flex items-center gap-2 text-[11.5px] text-ink-3">
+                <span>
+                  {totalVisible} {totalVisible === 1 ? "note" : "notes"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSelectTag(null)}
+                  className="underline decoration-dotted underline-offset-2 hover:text-ink-1 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </span>
+            )}
+          </div>
+        )}
+
+        {activeTag && onSelectTag && (settledView || topTags.length === 0) && (
+          <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-[var(--l-border,rgba(255,255,255,0.12))] bg-[var(--hover)] px-3.5 py-2 text-[12.5px]">
+            <span className="flex items-center gap-1.5 font-medium text-ink-1">
+              <Hash size={13.5} className="text-[var(--l-accent,#fff)]" />
+              Filtered by tag <span className="font-semibold">#{activeTag}</span>
+              <span className="text-ink-3">({totalVisible})</span>
+            </span>
+            <button type="button" onClick={() => onSelectTag(null)} className="btn h-7 px-2.5 text-[11.5px]">
+              Clear filter
+            </button>
+          </div>
+        )}
+
         <div className="mt-8 space-y-5">
           {loading ? (
             <div className="space-y-7">
@@ -473,6 +550,7 @@ export function BentoCanvas({
                 onToggleItem={onToggleItem}
                 onContextMenu={onContextMenu && stableContextMenu}
                 onToggleSettled={onToggleSettled}
+                onSelectTag={(tag) => onSelectTag?.(tag)}
               />
             ))
           )}

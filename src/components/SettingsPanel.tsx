@@ -263,6 +263,15 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
     await tauriApi.patchSettings({ dock_on_close: checked });
   };
 
+  const handleToggleDueReminders = async (checked: boolean) => {
+    const nextSettings: AppSettings = {
+      ...settings,
+      due_reminders: checked,
+    };
+    setSettings(nextSettings);
+    await tauriApi.patchSettings({ due_reminders: checked });
+  };
+
   const handleSave = async () => {
     const nextSettings: AppSettings = {
       ...settings,
@@ -505,6 +514,26 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
               <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-white/30 border border-white/20"></div>
             </label>
           </div>
+
+          <div className="mt-3 rounded-xl bg-white/[0.03] p-4 border border-white/[0.06] flex items-center justify-between">
+            <div className="pr-4">
+              <div className="text-[13px] font-medium text-ink-1">
+                Daily Due-Date Reminders
+              </div>
+              <div className="mt-0.5 text-[11.5px] text-ink-4">
+                Show a gentle summary toast once per day when you have overdue tasks or tasks due today (built-in <kbd className="font-mono text-white/80">Ctrl+D</kbd> opens Today&apos;s Daily Note).
+              </div>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={settings.due_reminders ?? true}
+                onChange={(e) => void handleToggleDueReminders(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-white/30 border border-white/20"></div>
+            </label>
+          </div>
         </section>
 
         {/* SECTION 4: Repository Synchronization */}
@@ -518,7 +547,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
                 Repository Synchronization
               </h2>
               <p className="mt-1 text-[12px] leading-relaxed text-ink-3">
-                Rescan and index all <code className="text-white font-mono text-[11px] bg-white/10 px-1 py-0.5 rounded">.md</code> or <code className="text-white font-mono text-[11px] bg-white/10 px-1 py-0.5 rounded">.txt</code> files in the active notes storage directory. File import and custom folder scans are also accessible on the main dashboard sidebar.
+                Rescan and index all <code className="text-white font-mono text-[11px] bg-white/10 px-1 py-0.5 rounded">.md</code> or <code className="text-white font-mono text-[11px] bg-white/10 px-1 py-0.5 rounded">.txt</code> files in the active notes storage directory. Point this folder to OneDrive, Dropbox, iCloud Drive, or Syncthing to sync across devices — external updates reload live.
               </p>
             </div>
           </div>
@@ -752,7 +781,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
           icon={Sparkles}
           title="Live Markdown Typing Triggers"
           description="Type these live syntax triggers directly in the note to format on the fly"
-          badge="11 triggers"
+          badge="13 triggers"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div className="flex flex-col justify-between rounded-xl bg-white/[0.03] p-3.5 border border-white/[0.08] hover:border-white/20 transition-colors">
@@ -841,6 +870,22 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
                 <kbd className="px-2 py-0.5 rounded bg-white/[0.08] border border-white/15 text-[11px] font-mono font-medium text-white shadow-sm shrink-0">:fire:</kbd>
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-ink-4">Type <code className="font-mono text-white/80">:smile:</code>, <code className="font-mono text-white/80">:heart:</code>, <code className="font-mono text-white/80">:rocket:</code>, etc.</p>
+            </div>
+
+            <div className="flex flex-col justify-between rounded-xl bg-white/[0.03] p-3.5 border border-white/[0.08] hover:border-white/20 transition-colors">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-medium text-ink-1">Task Due Dates</span>
+                <kbd className="px-2 py-0.5 rounded bg-white/[0.08] border border-white/15 text-[11px] font-mono font-medium text-white shadow-sm shrink-0">@today</kbd>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-ink-4">Inside a task type <code className="font-mono text-white/80">@today</code>, <code className="font-mono text-white/80">@tomorrow</code>, <code className="font-mono text-white/80">@fri</code>, or <code className="font-mono text-white/80">@YYYY-MM-DD</code></p>
+            </div>
+
+            <div className="flex flex-col justify-between rounded-xl bg-white/[0.03] p-3.5 border border-white/[0.08] hover:border-white/20 transition-colors">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-medium text-ink-1">Cross-Shelf Tags</span>
+                <kbd className="px-2 py-0.5 rounded bg-white/[0.08] border border-white/15 text-[11px] font-mono font-medium text-white shadow-sm shrink-0">#work</kbd>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-ink-4">Tag notes inline with <code className="font-mono text-white/80">#project</code>; Ctrl+Click or click in Overview to filter</p>
             </div>
           </div>
         </CollapsibleShortcutCategory>

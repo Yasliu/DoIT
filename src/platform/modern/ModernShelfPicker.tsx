@@ -23,6 +23,7 @@ interface ModernShelfPickerProps {
   exclude?: string;
   onClose: () => void;
   onPick: (choice: ShelfChoice) => void;
+  subbar?: ReactNode;
   /** A second action on the highlighted shelf, run by Ctrl+`key` or its footer button. */
   secondary?: { label: string; icon: ReactNode; key: string; run: (choice: ShelfChoice) => void };
 }
@@ -73,6 +74,7 @@ export function ModernShelfPicker(props: ModernShelfPickerProps) {
       items={items}
       initialKey={props.current && shelves.includes(props.current) ? props.current : undefined}
       onClose={props.onClose}
+      subbar={props.subbar}
       anchorSelector={SEARCH_FIELD}
       topSelector={FIRST_SHELF_LINE}
       empty="No shelves to choose"

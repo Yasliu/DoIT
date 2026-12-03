@@ -28,6 +28,7 @@ interface CategoryShelfProps {
   onToggleItem: (note: NoteItem, itemId: string) => void;
   onContextMenu?: (event: React.MouseEvent, note: NoteItem) => void;
   onToggleSettled?: (note: NoteItem) => void;
+  onSelectTag?: (tag: string) => void;
 }
 
 function CategoryShelfComponent({
@@ -51,6 +52,7 @@ function CategoryShelfComponent({
   onToggleItem,
   onContextMenu,
   onToggleSettled,
+  onSelectTag,
 }: CategoryShelfProps) {
   const [, setIconsVersion] = useState(0);
 
@@ -225,6 +227,7 @@ function CategoryShelfComponent({
                   onToggleItem={onToggleItem}
                   onContextMenu={onContextMenu}
                   onToggleSettled={onToggleSettled}
+                  onSelectTag={onSelectTag}
                 />
               ))
             )}

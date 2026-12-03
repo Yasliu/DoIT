@@ -706,6 +706,42 @@ function renderPdfDocumentHtml(title: string, titleBlock: string, contentHtml: s
     overflow-wrap: anywhere;
   }
 
+  .md-tag {
+    display: inline-block;
+    font-size: 8.8pt;
+    font-weight: 500;
+    color: #27272a;
+    background: #f4f4f5;
+    border: 0.75px solid #d4d4d8;
+    border-radius: 999px;
+    padding: 0 5px;
+    line-height: 1.4;
+  }
+
+  .md-due {
+    display: inline-block;
+    font-size: 8.8pt;
+    font-weight: 600;
+    color: #1e40af;
+    background: #eff6ff;
+    border: 0.75px solid #bfdbfe;
+    border-radius: 4px;
+    padding: 0 5px;
+    line-height: 1.4;
+  }
+
+  .md-due[data-due-state="overdue"] {
+    color: #b91c1c;
+    background: #fef2f2;
+    border-color: #fecaca;
+  }
+
+  .md-due[data-due-state="today"] {
+    color: #b45309;
+    background: #fffbeb;
+    border-color: #fde68a;
+  }
+
   sub { font-size: 0.75em; vertical-align: sub; }
   sup { font-size: 0.75em; vertical-align: super; }
 

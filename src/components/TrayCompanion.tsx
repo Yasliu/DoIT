@@ -9,6 +9,7 @@ import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
   ArrowLeft,
   ArrowUpRight,
+  CalendarDays,
   FolderInput,
   Bold,
   Check,
@@ -84,14 +85,15 @@ function dockGrowth(quadrant: { grow_x: "right" | "left" | "center"; grow_y: "do
 }
 
 export function TrayCompanion() {
-  const { notes, shelves, patch, create, remove, moveCategory, createCategory } = useWorkspace();
+  const { notes, shelves, patch, create, openOrCreateDailyNote, remove, moveCategory, createCategory } = useWorkspace();
   const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [movingNote, setMovingNote] = useState<NoteItem | null>(null);
   const [deletingNote, setDeletingNote] = useState<NoteItem | null>(null);
-  const [shown, setShown] = useState(false);
+  const [phase, setPhase] = useState<"pre" | "in" | "open" | "out">("pre");
   const shownRef = useRef(false);
   const closingRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
+  const openRafRef = useRef<number | null>(null);
   const collapsingRef = useRef(false);
   const modeRef = useRef<"switching" | "panel" | "pill">("switching");
   const [mode, setMode] = useState<"switching" | "panel" | "pill">("switching");
@@ -243,6 +245,15 @@ export function TrayCompanion() {
     collapsingRef.current = false;
   }, [changeMode]);
 
+  const cancelOpenRaf = useCallback(() => {
+    if (openRafRef.current !== null) {
+      window.cancelAnimationFrame(openRafRef.current);
+      openRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelOpenRaf, [cancelOpenRaf]);
+
   const hideNow = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = null;
@@ -255,10 +266,21 @@ export function TrayCompanion() {
   const openTray = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = null;
+    cancelOpenRaf();
     closingRef.current = false;
     shownRef.current = true;
-    setShown(true);
-  }, []);
+    if (modeRef.current === "panel") {
+      setPhase("in");
+      return;
+    }
+    setPhase("pre");
+    openRafRef.current = window.requestAnimationFrame(() => {
+      openRafRef.current = window.requestAnimationFrame(() => {
+        openRafRef.current = null;
+        if (shownRef.current && !closingRef.current) setPhase("in");
+      });
+    });
+  }, [cancelOpenRaf]);
 
   const [quadrant, setQuadrant] = useState<{ grow_x: "right" | "left" | "center"; grow_y: "down" | "up" }>({
     grow_x: "left",
@@ -266,38 +288,39 @@ export function TrayCompanion() {
   });
 
   const expandFromPill = useCallback(async () => {
+    cancelOpenRaf();
     closingRef.current = false;
     shownRef.current = false;
-    setShown(false);
-    changeMode("switching");
     const q = await tauriApi.setTrayMode("panel");
     if (q) setQuadrant(q);
     openTray();
     changeMode("panel");
-  }, [changeMode, openTray]);
+  }, [cancelOpenRaf, changeMode, openTray]);
 
   const closeTray = useCallback(() => {
     if (!shownRef.current || closingRef.current) return;
+    cancelOpenRaf();
     closingRef.current = true;
     shownRef.current = false;
-    setShown(false);
-    // Fallback in case transitionend never fires
-    hideTimerRef.current = window.setTimeout(hideNow, 700);
-  }, [hideNow]);
+    setPhase("out");
+    // Fallback in case animationend never fires
+    hideTimerRef.current = window.setTimeout(hideNow, 380);
+  }, [cancelOpenRaf, hideNow]);
 
   /** Maximize: the panel shrinks away, then the canvas takes over. */
   const openCanvas = useCallback(() => {
     if (collapsingRef.current || closingRef.current) return;
+    cancelOpenRaf();
     collapsingRef.current = true;
     shownRef.current = false;
-    setShown(false);
+    setPhase("out");
     window.setTimeout(() => void tauriApi.openCanvasMode(), 300);
     // Should the canvas not come (this page would be gone by then), the panel returns.
     window.setTimeout(() => {
       collapsingRef.current = false;
       openTray();
     }, 5000);
-  }, [openTray]);
+  }, [cancelOpenRaf, openTray]);
 
   const toggleMinimize = useCallback(() => {
     if (Date.now() < visibilityLockRef.current) return;
@@ -310,8 +333,9 @@ export function TrayCompanion() {
   // sends one.
   const startedRef = useRef<Promise<void> | null>(null);
   const start = useCallback(() => {
-    startedRef.current ??= tauriApi.trayReady().then(({ shape: start, note }) => {
+    startedRef.current ??= tauriApi.trayReady().then(({ shape: start, note, growth }) => {
       if (note) setActiveNoteId(note);
+      if (growth) setQuadrant(growth);
       if (start === "pill") {
         changeMode("pill");
       } else {
@@ -535,9 +559,14 @@ export function TrayCompanion() {
       <div
         ref={panelRef}
         data-slot="dock-panel"
-        data-state={shown ? "in" : "out"}
+        data-state={phase}
         onAnimationEnd={(e) => {
-          if (e.target === e.currentTarget && !shown && !shownRef.current && closingRef.current) hideNow();
+          if (e.target !== e.currentTarget) return;
+          if (phase === "in" && shownRef.current && !closingRef.current) {
+            setPhase("open");
+          } else if (phase === "out" && !shownRef.current && closingRef.current) {
+            hideNow();
+          }
         }}
         onPaste={editor.onPaste}
         onDragOver={(e) => {
@@ -550,7 +579,7 @@ export function TrayCompanion() {
         className="box-border flex h-full w-full flex-col overflow-hidden whitespace-nowrap text-ink-1 rounded-2xl border border-white/10 select-none p-2.5 shadow-none scale-100"
         style={{
           ...dockGrowth(quadrant),
-          pointerEvents: shown ? "auto" : "none",
+          pointerEvents: phase === "in" || phase === "open" ? "auto" : "none",
           backgroundColor: "var(--theme-tray-bg)",
           backdropFilter: "var(--theme-tray-blur)",
           WebkitBackdropFilter: "var(--theme-tray-blur)",
@@ -599,9 +628,20 @@ export function TrayCompanion() {
             onClick={(e) => e.stopPropagation()}
           >
             {isModern && !activeNote && (
-              <button type="button" onClick={handleCreate} className="ui-icon-button size-7!" title="New note" aria-label="New note">
-                <SquarePen size={15} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void openOrCreateDailyNote().then((n) => openNoteById(n.id))}
+                  className="ui-icon-button size-7!"
+                  title="Today's daily note"
+                  aria-label="Today's daily note"
+                >
+                  <CalendarDays size={14.5} />
+                </button>
+                <button type="button" onClick={handleCreate} className="ui-icon-button size-7!" title="New note" aria-label="New note">
+                  <SquarePen size={15} />
+                </button>
+              </>
             )}
             {isModern && (
               <button type="button" onClick={() => toggleMinimize()} className="ui-icon-button size-7!" title="Minimize to the pill" aria-label="Minimize">
@@ -1046,17 +1086,28 @@ export function TrayCompanion() {
           key="main-menu"
           className="flex flex-1 flex-col overflow-hidden px-1 space-y-2 scale-100 animate-in fade-in duration-150"
         >
-          {/* + New note button matching Screenshot 3 */}
-          <button
-            type="button"
-            onClick={handleCreate}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[14px] bg-white/[0.07] px-3.5 text-[13px] font-medium text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-all hover:bg-white/[0.12] active:scale-[0.99] scale-100 cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate"
-          >
-            <span className="inline-flex shrink-0">
-              <Plus size={15} strokeWidth={2} className="text-white/80 shrink-0" />
-            </span>
-            <span className="whitespace-nowrap overflow-hidden text-ellipsis truncate">New note</span>
-          </button>
+          {/* + New note and Today buttons */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCreate}
+              className="flex h-11 flex-1 items-center gap-2.5 rounded-[14px] bg-white/[0.07] px-3.5 text-[13px] font-medium text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-all hover:bg-white/[0.12] active:scale-[0.99] scale-100 cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate"
+            >
+              <span className="inline-flex shrink-0">
+                <Plus size={15} strokeWidth={2} className="text-white/80 shrink-0" />
+              </span>
+              <span className="whitespace-nowrap overflow-hidden text-ellipsis truncate">New note</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void openOrCreateDailyNote().then((n) => openNoteById(n.id))}
+              title="Open today's daily note"
+              className="flex h-11 shrink-0 items-center gap-1.5 rounded-[14px] bg-white/[0.06] px-3 text-[12px] font-medium text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-all hover:bg-white/[0.12] cursor-pointer"
+            >
+              <CalendarDays size={14} strokeWidth={1.8} />
+              <span>Today</span>
+            </button>
+          </div>
 
           {/* Pull up an old note input matching Screenshot 3 */}
           <div

@@ -1,4 +1,6 @@
-import type { NoteItem } from "../api/tauriBridge";
+import type { ActivityLog, NoteItem } from "../api/tauriBridge";
+import { computeWorkspaceTags, extractTagsFromText, type WorkspaceTagSummary } from "./tags";
+import { classifyDueDate, extractTaskDueDate, stripTaskDueDate, type DueBucket } from "./taskDates";
 
 export interface ActivityDay {
   date: string;
@@ -24,6 +26,21 @@ export interface OverviewTask {
   itemId: string;
   label: string;
   completed: boolean;
+  dueDate: string | null;
+  dueBucket: DueBucket;
+  tags: string[];
+}
+
+export interface WorkspaceHygiene {
+  untitledEmptyNotes: NoteItem[];
+  staleDraftNotes: NoteItem[];
+  trashCount: number;
+}
+
+export interface OverviewOptions {
+  now?: number;
+  activityLog?: ActivityLog | null;
+  trashCount?: number;
 }
 
 export interface WorkspaceOverviewData {
@@ -35,6 +52,9 @@ export interface WorkspaceOverviewData {
   openTaskCount: number;
   doneTaskCount: number;
   totalTaskCount: number;
+  overdueTaskCount: number;
+  todayTaskCount: number;
+  upcomingTaskCount: number;
   completionRatio: number;
   days: ActivityDay[];
   maxDayCount: number;
@@ -44,21 +64,37 @@ export interface WorkspaceOverviewData {
   peakDay: ActivityDay | null;
   lastTwoWeeks: number[];
   lastTwoWeekDays: ActivityDay[];
+  taskDays: ActivityDay[];
+  maxTaskDayCount: number;
+  lastTwoWeekTaskDays: ActivityDay[];
+  tasksCompletedThisWeek: number;
+  streakDays: number;
+  usingPersistentActivity: boolean;
   thisWeek: number;
   lastWeek: number;
   weekDelta: number;
   rankedShelves: ShelfRankItem[];
+  pinnedNotes: NoteItem[];
   recentNotes: NoteItem[];
+  topTags: WorkspaceTagSummary[];
   openTasksByNoteId: Record<string, number>;
   allOpenTasks: OverviewTask[];
   allClosedTasks: OverviewTask[];
   openTasks: OverviewTask[];
   closedTasks: OverviewTask[];
+  hygiene: WorkspaceHygiene;
 }
 
 const DAY_MS = 86_400_000;
 const ACTIVITY_WEEKS = 22;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DUE_ORDER: Record<DueBucket, number> = {
+  overdue: 0,
+  today: 1,
+  upcoming: 2,
+  later: 3,
+  none: 4,
+};
 
 /** A local calendar day formatted as YYYY-MM-DD. */
 export function isoDay(ts: number): string {
@@ -88,17 +124,30 @@ export function formatShortDate(iso: string): string {
   return `${MONTHS[month - 1]} ${day}`;
 }
 
-/** Computes workspace totals, 22-week edit cadence, shelf rankings, recent notes, and task progress. */
+function isEmptyUntitledNote(note: NoteItem): boolean {
+  if ((note.title || "").trim()) return false;
+  if (note.media_url || (note.media_urls && note.media_urls.length > 0)) return false;
+  return (note.content || []).every((item) => !item.text.trim());
+}
+
+/** Computes workspace totals, 22-week edit cadence, shelf rankings, recent notes, task progress, tags, and hygiene. */
 export function computeWorkspaceOverview(
   notes: NoteItem[],
   shelves: string[],
-  now = Date.now(),
+  optionsOrNow: number | OverviewOptions = Date.now(),
 ): WorkspaceOverviewData {
+  const options: OverviewOptions = typeof optionsOrNow === "number" ? { now: optionsOrNow } : optionsOrNow;
+  const now = options.now ?? Date.now();
+  const nowDate = new Date(now);
+  const activityLog = options.activityLog ?? null;
+  const trashCount = options.trashCount ?? 0;
+
   const desk = notes.filter((n) => !n.is_settled).sort((a, b) => b.last_edited - a.last_edited);
   const deskCount = desk.length;
   const settledCount = notes.length - deskCount;
   const shelfCount = shelves.length;
-  const pinnedCount = desk.filter((n) => Boolean(n.is_pinned)).length;
+  const pinnedNotes = desk.filter((n) => Boolean(n.is_pinned));
+  const pinnedCount = pinnedNotes.length;
 
   const openTasksByNoteId: Record<string, number> = {};
   const allTasks: OverviewTask[] = [];
@@ -107,11 +156,17 @@ export function computeWorkspaceOverview(
     for (const c of n.content) {
       if (!c.is_todo) continue;
       if (!c.completed) noteOpen += 1;
+      const dueDate = extractTaskDueDate(c.text);
+      const dueBucket = classifyDueDate(dueDate, nowDate);
+      const labelSource = dueDate ? stripTaskDueDate(c.text) : c.text;
       allTasks.push({
         note: n,
         itemId: c.id,
-        label: plainTaskLabel(c.text),
+        label: plainTaskLabel(labelSource),
         completed: c.completed,
+        dueDate,
+        dueBucket,
+        tags: extractTagsFromText(c.text),
       });
     }
     if (noteOpen > 0) openTasksByNoteId[n.id] = noteOpen;
@@ -122,23 +177,37 @@ export function computeWorkspaceOverview(
   const openTaskCount = totalTaskCount - doneTaskCount;
   const completionRatio = totalTaskCount > 0 ? doneTaskCount / totalTaskCount : 0;
 
-  // Each note counts once on the local calendar day it was last edited.
   const today = new Date(now);
   today.setHours(12, 0, 0, 0);
   const span = 7 * ACTIVITY_WEEKS;
-  const perDay = new Map<string, number>();
+
+  const usingPersistentActivity = Boolean(
+    activityLog && (activityLog.seeded || Object.keys(activityLog.days || {}).length > 0),
+  );
+
+  const perDayFallback = new Map<string, number>();
   for (const n of notes) {
     const key = isoDay(n.last_edited);
-    perDay.set(key, (perDay.get(key) ?? 0) + 1);
+    perDayFallback.set(key, (perDayFallback.get(key) ?? 0) + 1);
   }
 
   let maxDayCount = 0;
   let notesInWindow = 0;
   let activeDaysInWindow = 0;
   let peakDay: ActivityDay | null = null;
-  const days: ActivityDay[] = Array.from({ length: span }, (_, i) => {
+  let maxTaskDayCount = 0;
+
+  const days: ActivityDay[] = [];
+  const taskDays: ActivityDay[] = [];
+
+  for (let i = 0; i < span; i++) {
     const date = isoDay(today.getTime() - (span - 1 - i) * DAY_MS);
-    const count = perDay.get(date) ?? 0;
+    const logRec = activityLog?.days?.[date];
+    const count = usingPersistentActivity
+      ? (logRec?.edits ?? 0) + (logRec?.created ?? 0)
+      : (perDayFallback.get(date) ?? 0);
+    const taskCount = logRec?.tasks_completed ?? 0;
+
     notesInWindow += count;
     if (count > 0) activeDaysInWindow += 1;
     if (count > maxDayCount) maxDayCount = count;
@@ -146,8 +215,22 @@ export function computeWorkspaceOverview(
     if (count > 0 && (!peakDay || count >= peakDay.count)) {
       peakDay = entry;
     }
-    return entry;
-  });
+    days.push(entry);
+
+    if (taskCount > maxTaskDayCount) maxTaskDayCount = taskCount;
+    taskDays.push({ date, count: taskCount });
+  }
+
+  // Consecutive active days ending today (or yesterday so morning before editing preserves streak).
+  let streakDays = 0;
+  if (days.length > 0) {
+    const hasActivityAt = (idx: number) => days[idx].count + taskDays[idx].count > 0;
+    let cursor = hasActivityAt(days.length - 1) ? days.length - 1 : days.length - 2;
+    while (cursor >= 0 && hasActivityAt(cursor)) {
+      streakDays += 1;
+      cursor -= 1;
+    }
+  }
 
   const lastTwoWeekDays = days.slice(-14);
   const lastTwoWeeks = lastTwoWeekDays.map((d) => d.count);
@@ -156,6 +239,9 @@ export function computeWorkspaceOverview(
   const activeDaysThisWeek = thisWeekDays.filter((d) => d.count > 0).length;
   const lastWeek = lastTwoWeeks.slice(0, 7).reduce((a, b) => a + b, 0);
   const weekDelta = thisWeek - lastWeek;
+
+  const lastTwoWeekTaskDays = taskDays.slice(-14);
+  const tasksCompletedThisWeek = lastTwoWeekTaskDays.slice(-7).reduce((a, b) => a + b.count, 0);
 
   const nonEmptyShelves = shelves
     .map((shelf) => {
@@ -179,10 +265,32 @@ export function computeWorkspaceOverview(
   }));
 
   const recentNotes = [...notes].sort((a, b) => b.last_edited - a.last_edited).slice(0, 6);
-  const allOpenTasks = allTasks.filter((t) => !t.completed);
+
+  const allOpenTasks = allTasks
+    .filter((t) => !t.completed)
+    .sort((a, b) => {
+      const bucketDiff = DUE_ORDER[a.dueBucket] - DUE_ORDER[b.dueBucket];
+      if (bucketDiff !== 0) return bucketDiff;
+      if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
+        return a.dueDate.localeCompare(b.dueDate);
+      }
+      return b.note.last_edited - a.note.last_edited;
+    });
+
+  const overdueTaskCount = allOpenTasks.filter((t) => t.dueBucket === "overdue").length;
+  const todayTaskCount = allOpenTasks.filter((t) => t.dueBucket === "today").length;
+  const upcomingTaskCount = allOpenTasks.filter((t) => t.dueBucket === "upcoming").length;
+
   const allClosedTasks = allTasks.filter((t) => t.completed);
   const openTasks = allOpenTasks.slice(0, 7);
   const closedTasks = allClosedTasks.slice(0, 3);
+  const topTags = computeWorkspaceTags(notes, false).slice(0, 14);
+
+  const staleThreshold = now - 30 * DAY_MS;
+  const untitledEmptyNotes = desk.filter(isEmptyUntitledNote);
+  const staleDraftNotes = desk.filter(
+    (n) => !n.is_pinned && n.last_edited > 0 && n.last_edited < staleThreshold && !isEmptyUntitledNote(n),
+  );
 
   return {
     deskCount,
@@ -193,6 +301,9 @@ export function computeWorkspaceOverview(
     openTaskCount,
     doneTaskCount,
     totalTaskCount,
+    overdueTaskCount,
+    todayTaskCount,
+    upcomingTaskCount,
     completionRatio,
     days,
     maxDayCount,
@@ -202,16 +313,29 @@ export function computeWorkspaceOverview(
     peakDay,
     lastTwoWeeks,
     lastTwoWeekDays,
+    taskDays,
+    maxTaskDayCount,
+    lastTwoWeekTaskDays,
+    tasksCompletedThisWeek,
+    streakDays,
+    usingPersistentActivity,
     thisWeek,
     lastWeek,
     weekDelta,
     rankedShelves,
+    pinnedNotes,
     recentNotes,
+    topTags,
     openTasksByNoteId,
     allOpenTasks,
     allClosedTasks,
     openTasks,
     closedTasks,
+    hygiene: {
+      untitledEmptyNotes,
+      staleDraftNotes,
+      trashCount,
+    },
   };
 }
 

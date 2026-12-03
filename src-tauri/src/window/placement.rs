@@ -156,13 +156,19 @@ pub struct PillAnchor {
     pub screen: Screen,
 }
 
+/// Where a freshly built panel opens and which direction it grew from its pill.
+pub fn panel_opening_with_growth(anchor: Option<&PillAnchor>, home: Option<&Screen>) -> Option<(Rect, Growth)> {
+    match anchor {
+        Some(pill) => Some(reshape(pill.rect, dock_size(DockShape::Panel, &pill.screen), &pill.screen)),
+        None => home.map(|screen| (dock_home(DockShape::Panel, screen), Growth { grow_x: "left", grow_y: "up" })),
+    }
+}
+
 /// Where a freshly built panel opens: grown out of the pill on the pill's monitor, or else at the
 /// home spot of `home`.
+#[cfg(test)]
 pub fn panel_opening(anchor: Option<&PillAnchor>, home: Option<&Screen>) -> Option<Rect> {
-    match anchor {
-        Some(pill) => Some(reshape(pill.rect, dock_size(DockShape::Panel, &pill.screen), &pill.screen).0),
-        None => home.map(|screen| dock_home(DockShape::Panel, screen)),
-    }
+    panel_opening_with_growth(anchor, home).map(|(rect, _)| rect)
 }
 
 /// A dock window's monitor scale just changed, and the windowing library resized the window to keep
@@ -344,5 +350,15 @@ mod tests {
         assert_eq!(canvas_placement(Some(&here), Some(&laptop)), CanvasPlacement::Restore(Rect { x: 100, y: 80, w: 3200, h: 1600 }));
         let maximized = CanvasGeometry { maximized: true, ..saved };
         assert_eq!(canvas_placement(Some(&maximized), Some(&laptop)), CanvasPlacement::Maximized { at: Some((0, 0)) });
+    }
+
+    #[test]
+    fn panel_opening_with_growth_reports_growth_direction_from_pill() {
+        let area = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+        let screen = Screen { name: None, area, work: area, scale: 1.0 };
+        let top_left_pill = PillAnchor { rect: Rect { x: 24, y: 24, w: 200, h: 52 }, screen: screen.clone() };
+        let (panel, growth) = panel_opening_with_growth(Some(&top_left_pill), Some(&screen)).expect("opens");
+        assert_eq!((growth.grow_x, growth.grow_y), ("right", "down"));
+        assert_eq!((panel.x, panel.y), (24, 24));
     }
 }

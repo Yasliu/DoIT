@@ -1,8 +1,9 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
-import { BarChart3, FileText, FolderPlus, LayoutGrid, PanelBottomOpen, Settings, SquarePen } from "lucide-react";
+import { BarChart3, CalendarDays, FileText, FolderPlus, Hash, LayoutGrid, PanelBottomOpen, Settings, SquarePen, Trash2 } from "lucide-react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { CATEGORY_ICONS, getCategoryIconName } from "../../lib/categoryIcons";
 import { TABLE_META_RE } from "../../lib/format";
+import { computeWorkspaceTags, noteHasTag } from "../../lib/tags";
 import { cleanText, relativeShort } from "../../lib/text";
 import { ModernPalette, type PaletteItem } from "./ModernPalette";
 
@@ -12,6 +13,9 @@ interface ModernSpotlightProps {
   onClose: () => void;
   onOpenNote: (note: NoteItem) => void;
   onOpenShelf: (shelf: string | null) => void;
+  onSelectTag?: (tag: string) => void;
+  onToday?: () => void;
+  onOpenTrash?: () => void;
   onNewNote: () => void;
   onNewShelf: () => void;
   onOverview?: () => void;
@@ -83,8 +87,28 @@ export function ModernSpotlight(props: ModernSpotlightProps) {
     };
 
     const notes: PaletteItem[] = [];
+    const tagQuery = q.startsWith("#") ? q.slice(1) : q;
+    const allTags = computeWorkspaceTags(props.notes, true);
+    const matchingTags: PaletteItem[] = props.onSelectTag
+      ? (q
+          ? allTags.filter((t) => !tagQuery || t.tag.includes(tagQuery)).slice(0, 6)
+          : allTags.slice(0, 4)
+        ).map((t) => ({
+          key: `tag:${t.tag}`,
+          section: "Tags",
+          icon: <Hash size={15} />,
+          label: highlight(`#${t.tag}`, q),
+          meta: `${t.count} note${t.count === 1 ? "" : "s"}`,
+          run: close(() => props.onSelectTag?.(t.tag)),
+        }))
+      : [];
+
     if (q) {
-      const inTitle = props.notes.filter((n) => (cleanText(n.title) || "untitled").toLowerCase().includes(q));
+      const inTitle = props.notes.filter(
+        (n) =>
+          (cleanText(n.title) || "untitled").toLowerCase().includes(q) ||
+          (q.startsWith("#") && tagQuery.length > 0 && noteHasTag(n, tagQuery)),
+      );
       const inBody = props.notes.filter((n) => !inTitle.includes(n) && n.content.some((c) => c.text.toLowerCase().includes(q)));
       const byRecent = (a: NoteItem, b: NoteItem) => b.last_edited - a.last_edited;
       notes.push(...inTitle.sort(byRecent).slice(0, 12).map((n) => noteItem(n)));
@@ -106,9 +130,11 @@ export function ModernSpotlight(props: ModernSpotlightProps) {
 
     const actions: PaletteItem[] = (
       [
+        ...(props.onToday ? [{ key: "today", label: "Today's note", icon: <CalendarDays size={16} />, meta: "Ctrl D", run: props.onToday }] : []),
         { key: "new-note", label: "New note", icon: <SquarePen size={16} />, meta: "Ctrl N", run: props.onNewNote },
         { key: "new-shelf", label: "New shelf", icon: <FolderPlus size={16} />, run: props.onNewShelf },
         ...(props.onOverview ? [{ key: "overview", label: "Overview", icon: <BarChart3 size={16} />, run: props.onOverview }] : []),
+        ...(props.onOpenTrash ? [{ key: "trash", label: "Trash", icon: <Trash2 size={16} />, run: props.onOpenTrash }] : []),
         { key: "dock", label: "Switch to Docking Mode", icon: <PanelBottomOpen size={16} />, meta: "Ctrl J", run: props.onDock },
         { key: "settings", label: "Settings", icon: <Settings size={16} />, meta: "Ctrl ,", run: props.onSettings },
       ] as const
@@ -116,13 +142,13 @@ export function ModernSpotlight(props: ModernSpotlightProps) {
       .filter((a) => !q || a.label.toLowerCase().includes(q))
       .map((a) => ({ key: `action:${a.key}`, section: "Actions", icon: a.icon, label: highlight(a.label, q), meta: "meta" in a ? a.meta : undefined, run: close(a.run) }));
 
-    return [...notes, ...shelves, ...actions];
+    return [...matchingTags, ...notes, ...shelves, ...actions];
   }, [q, props]);
 
   return (
     <ModernPalette
       label="Search notes"
-      placeholder="Search notes, shelves and actions"
+      placeholder="Search notes, #tags, shelves, or actions…"
       anchorSelector=".ui-search-trigger"
       topSelector='[data-slot="shelf-head"]'
       query={query}

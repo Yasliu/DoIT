@@ -5,6 +5,7 @@ import type { NoteItem } from "../../api/tauriBridge";
 import { fontStack } from "../editor/fonts";
 import { ImageLightbox } from "../editor/ImageLightbox";
 import { openExternalUrl, previewMarkup, previewText } from "../../lib/format";
+import { extractNoteTags } from "../../lib/tags";
 import { cleanText, densityOf, relativeShort } from "../../lib/text";
 import { Frame, Glyph } from "../ui";
 import { useFitPreview } from "./previewFit";
@@ -21,6 +22,7 @@ interface NoteCardProps {
   onContextMenu?: (event: React.MouseEvent, note: NoteItem) => void;
   /** Settles the note, or brings a settled one back. */
   onToggleSettled?: (note: NoteItem) => void;
+  onSelectTag?: (tag: string) => void;
 }
 
 /**
@@ -36,7 +38,7 @@ function imagesOf(note: NoteItem): string[] {
 }
 
 /** A note on the canvas: its title on the frame's edge, the rendered note inside, tasks as a bar. */
-function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onOpen, onArm, onToggleItem, onContextMenu, onToggleSettled }: NoteCardProps) {
+function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onOpen, onArm, onToggleItem, onContextMenu, onToggleSettled, onSelectTag }: NoteCardProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewEl, setPreviewEl] = useState<HTMLElement | null>(null);
   useFigureMounts(previewEl);
@@ -51,6 +53,7 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
   }, [note, rawMode]);
   const empty = note.content.every((item) => item.text.trim().length === 0);
   const preview = useMemo(() => (rawMode ? null : previewMarkup(note.content)), [note.content, rawMode]);
+  const noteTags = useMemo(() => extractNoteTags(note), [note.title, note.content]);
   const total = note.content.filter((item) => item.is_todo).length;
   const done = note.content.filter((item) => item.is_todo && item.completed).length;
   const images = imagesOf(note);
@@ -115,10 +118,20 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
             className="md-preview min-h-0 grow basis-0"
             style={{ fontFamily: fontStack(note.font_family) }}
             onPointerDown={(event) => {
-              if ((event.target as HTMLElement).closest(".md-cb, img.md-img")) event.stopPropagation();
+              if ((event.target as HTMLElement).closest(".md-cb, img.md-img, span.md-tag")) event.stopPropagation();
             }}
             onClick={(event) => {
               const target = event.target as HTMLElement;
+              const tagEl = target.closest("span.md-tag") as HTMLElement | null;
+              if (tagEl && onSelectTag) {
+                const tag = tagEl.getAttribute("data-tag");
+                if (tag) {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  onSelectTag(tag);
+                  return;
+                }
+              }
               const img = target.closest("img.md-img") as HTMLImageElement | null;
               if (img) {
                 event.stopPropagation();
@@ -143,6 +156,31 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
             }}
             dangerouslySetInnerHTML={{ __html: preview?.html ?? "" }}
           />
+        )}
+
+        {noteTags.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+            {noteTags.slice(0, 3).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTag?.(tag);
+                }}
+                title={`Filter by #${tag}`}
+                className="tm-card-tag"
+              >
+                #{tag}
+              </button>
+            ))}
+            {noteTags.length > 3 && (
+              <span className="text-[11px] text-graph-muted" title={noteTags.slice(3).map((t) => `#${t}`).join(" ")}>
+                +{noteTags.length - 3}
+              </span>
+            )}
+          </div>
         )}
 
         <div className="mt-auto flex min-h-[26px] items-center gap-[1ch] pt-4 text-[12px] text-graph-muted">

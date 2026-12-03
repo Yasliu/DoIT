@@ -160,4 +160,63 @@ describe("computeWorkspaceOverview", () => {
     expect(activityLevel(4, 4)).toBe(4);
     expect(plainTaskLabel("- [ ]   ")).toBe("Untitled task");
   });
+
+  it("sorts tasks by due bucket, reads persistent activityLog & streaks, and computes hygiene", () => {
+    const todayNoon = new Date(2026, 10, 29, 12, 0, 0).getTime();
+    const notes: NoteItem[] = [
+      makeNote({
+        id: "n1",
+        title: "Work #launch",
+        is_pinned: true,
+        last_edited: todayNoon,
+        content: [
+          { id: "a", text: "Unscheduled later @2026-12-20", is_todo: true, completed: false },
+          { id: "b", text: "Due today @2026-11-29 #urgent", is_todo: true, completed: false },
+          { id: "c", text: "Overdue item @2026-11-26", is_todo: true, completed: false },
+          { id: "d", text: "No date", is_todo: true, completed: false },
+        ],
+      }),
+      makeNote({
+        id: "n-empty",
+        title: "",
+        last_edited: todayNoon - 2 * DAY_MS,
+        content: [{ id: "e1", text: "   ", is_todo: false, completed: false }],
+      }),
+      makeNote({
+        id: "n-stale",
+        title: "Old draft",
+        last_edited: todayNoon - 45 * DAY_MS,
+        content: [{ id: "s1", text: "old idea", is_todo: false, completed: false }],
+      }),
+    ];
+
+    const activityLog = {
+      version: 1,
+      seeded: true,
+      days: {
+        [isoDay(todayNoon)]: { edits: 3, created: 1, tasks_completed: 2 },
+        [isoDay(todayNoon - DAY_MS)]: { edits: 2, created: 0, tasks_completed: 1 },
+        [isoDay(todayNoon - 2 * DAY_MS)]: { edits: 1, created: 0, tasks_completed: 0 },
+      },
+    };
+
+    const res = computeWorkspaceOverview(notes, ["General"], {
+      now: todayNoon,
+      activityLog,
+      trashCount: 4,
+    });
+
+    expect(res.overdueTaskCount).toBe(1);
+    expect(res.todayTaskCount).toBe(1);
+    expect(res.allOpenTasks.map((t) => t.itemId)).toEqual(["c", "b", "a", "d"]);
+    expect(res.allOpenTasks[1].tags).toEqual(["urgent"]);
+    expect(res.usingPersistentActivity).toBe(true);
+    expect(res.streakDays).toBe(3);
+    expect(res.tasksCompletedThisWeek).toBe(3);
+    expect(res.pinnedNotes.map((n) => n.id)).toEqual(["n1"]);
+    expect(res.topTags.map((t) => t.tag)).toEqual(["launch", "urgent"]);
+    expect(res.hygiene.untitledEmptyNotes.map((n) => n.id)).toEqual(["n-empty"]);
+    expect(res.hygiene.staleDraftNotes.map((n) => n.id)).toEqual(["n-stale"]);
+    expect(res.hygiene.trashCount).toBe(4);
+  });
 });
