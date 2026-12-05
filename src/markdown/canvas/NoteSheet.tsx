@@ -330,7 +330,7 @@ export function NoteSheet({
     run: () => edit({ category: shelf }),
   }));
   const addShelf = () => {
-    const name = newShelf.trim().slice(0, 24);
+    const name = newShelf.trim().slice(0, SHELF_NAME_MAX);
     if (!name) return;
     edit({ category: name });
     setNewShelf("");

@@ -1,3 +1,4 @@
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import { useMemo, useState } from "react";
 import { ShelfIcon } from "../ui/ShelfIcon";
 import { cleanText } from "../../lib/text";
@@ -30,7 +31,8 @@ interface ShelfPickerProps {
 export function ShelfPicker(props: ShelfPickerProps) {
   const { shelves, exclude, onPick, secondary } = props;
   const [query, setQuery] = useState("");
-  const q = query.trim();
+  // A name typed here becomes a new shelf: never longer than one can be.
+  const q = query.trim().slice(0, SHELF_NAME_MAX);
 
   const items = useMemo<PaletteItem[]>(() => {
     const ordered = [...shelves.filter((s) => s.toLowerCase() !== "uncategorized"), "Uncategorized"].filter((s) => s.toLowerCase() !== exclude?.toLowerCase());

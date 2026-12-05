@@ -1,3 +1,4 @@
+import { SHELF_NAME_MAX } from "../api/tauriBridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -420,7 +421,7 @@ export function useWorkspace() {
   }, [reloadShelves]);
 
   const renameCategory = useCallback(async (category: string, rawName: string): Promise<string | null> => {
-    const newName = rawName.trim().slice(0, 24);
+    const newName = rawName.trim().slice(0, SHELF_NAME_MAX);
     // flush unsaved edits first so a late save cannot resurrect the old shelf name
     pending.current.forEach((n) => persist(n, true));
     try {
@@ -435,7 +436,7 @@ export function useWorkspace() {
 
   /** Adds a shelf, with `icon` saved before the list reloads so the reload carries it. */
   const createCategory = useCallback(async (category: string, icon?: string | null) => {
-    const trimmed = category.trim().slice(0, 24);
+    const trimmed = category.trim().slice(0, SHELF_NAME_MAX);
     if (!trimmed) return;
     setShelfList((prev) => {
       if (prev.some((s) => s.name.toLowerCase() === trimmed.toLowerCase())) return prev;

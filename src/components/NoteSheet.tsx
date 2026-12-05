@@ -1,3 +1,4 @@
+import { SHELF_NAME_MAX } from "../api/tauriBridge";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -519,7 +520,7 @@ export function NoteSheet({
   };
 
   const addShelf = () => {
-    const name = newShelf.trim().slice(0, 24);
+    const name = newShelf.trim().slice(0, SHELF_NAME_MAX);
     if (!name) return;
     edit({ category: name });
     setNewShelf("");

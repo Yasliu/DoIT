@@ -251,13 +251,13 @@ export function InsertMenu(props: InsertMenuProps) {
           <>
             <div
               className="fixed inset-0 z-[9998]"
+              // The menu took focus when it opened, so closing it any way hands the caret back.
               onPointerDown={(e) => {
                 e.stopPropagation();
-                closeMenu();
+                closeMenu(true);
               }}
               onClick={(e) => {
                 e.stopPropagation();
-                closeMenu();
               }}
             />
 

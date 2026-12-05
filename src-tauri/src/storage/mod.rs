@@ -183,10 +183,11 @@ impl StorageManager {
         let mut notes: Vec<NoteItem> = Vec::new();
         let mut file_map = HashMap::new();
 
-        // Shortest name first, so of a note and its sync conflict copy ("Plan (1).md") the original
-        // keeps the id on every machine; the copy gets one of its own instead of sharing it.
+        // Originals before sync conflict copies ("Plan (1).md"), then shortest name first, so the
+        // original keeps the id on every machine even after a retitle makes its name the longer one;
+        // the copy gets an id of its own instead of sharing it.
         let mut paths: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
-        paths.sort_by_key(|path| (path.as_os_str().len(), path.clone()));
+        paths.sort_by_key(|path| (looks_like_conflict_copy(path), path.as_os_str().len(), path.clone()));
         for path in paths {
             if let Some(raw_note) = Self::read_note_file(&path) {
                 let mut note = Self::normalize_loaded_note(raw_note);
@@ -972,6 +973,18 @@ fn stem_of(path: &Path) -> String {
     path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// A name sync clients give the second copy of a file both machines changed: "Plan (1)" (Google
+/// Drive, OneDrive), "Plan (conflicted copy …)" (Dropbox), "Plan.sync-conflict-…" (Syncthing).
+/// DoIT's own names end in " - <n>", never in ")".
+fn looks_like_conflict_copy(path: &Path) -> bool {
+    let stem = stem_of(path).to_lowercase();
+    let numbered = stem
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+        .is_some_and(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    numbered || stem.contains("conflicted copy") || stem.contains(".sync-conflict-")
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     a == b || (name_key(a) == name_key(b) && fs::canonicalize(a).ok().zip(fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b))
 }
@@ -1231,6 +1244,13 @@ mod tests {
         // Loading the folder again (a restart, or the other machine) gives the copy the same id.
         let _ = std::fs::remove_dir_all(dir.join("synced"));
         assert_eq!(ids(point_at_folder(&manager, &dir, &files)), first);
+        // Retitled on the laptop, the original's name is now the longer one; it still keeps the id.
+        // (A fresh manager: pointing at the folder already in use doesn't reload it.)
+        let (fresh, fresh_dir) = manager_in_temp_dir("conflict-copy-retitled");
+        let retitled = [("Work - Budget - 2026-10-01 - 0 (1).md", desktop.as_str()), ("Work - Budget for Q4 - 2026-10-01 - 0.md", laptop.as_str())];
+        let after = ids(point_at_folder(&fresh, &fresh_dir, &retitled));
+        assert!(after.contains(&("budget".to_string(), "from the laptop".to_string())), "{after:?}");
+        let _ = std::fs::remove_dir_all(&fresh_dir);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
