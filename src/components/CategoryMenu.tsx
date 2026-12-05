@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Pencil, Trash2, X } from "lucide-react";
+import { SHELF_NAME_MAX } from "../api/tauriBridge";
+import {
+  PencilSimpleIcon as Pencil,
+  TrashIcon as Trash2,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { cleanText } from "../lib/text";
 import { pick } from "../platform";
 import {
@@ -91,7 +96,13 @@ export function CategoryMenu({ x, y, shelf, onClose, onRename, onDelete, onOpenI
 
       {mode === "menu" ? (
         <div
-          style={{ left: posX, top: posY, animation: "bubblePop 160ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
+          style={{
+            left: posX,
+            top: posY,
+            // Grows from the pointer, even where the menu had to be nudged back on screen.
+            transformOrigin: `${Math.max(0, x - posX)}px ${Math.max(0, y - posY)}px`,
+            animation: "bubblePop 160ms cubic-bezier(0.16, 1, 0.3, 1) both",
+          }}
           className="fixed z-[95] w-[200px] rounded-[15px] border border-white/15 bg-[#131418]/95 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)] backdrop-blur-2xl select-none"
           onContextMenu={(e) => e.preventDefault()}
         >
@@ -111,7 +122,7 @@ export function CategoryMenu({ x, y, shelf, onClose, onRename, onDelete, onOpenI
             }}
             className="flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
           >
-            <Pencil size={12.5} strokeWidth={1.8} className="shrink-0 text-white/70" />
+            <Pencil size={12.5} className="shrink-0 text-white/70" />
             {pick("Rename & icon", "Edit shelf…")}
           </button>
           <button
@@ -119,7 +130,7 @@ export function CategoryMenu({ x, y, shelf, onClose, onRename, onDelete, onOpenI
             onClick={handleDelete}
             className="flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-red-500/10 hover:text-red-400 cursor-pointer"
           >
-            <Trash2 size={12.5} strokeWidth={1.8} className="shrink-0" />
+            <Trash2 size={12.5} className="shrink-0" />
             {pick("Delete category", "Delete shelf")}
           </button>
         </div>
@@ -160,7 +171,7 @@ export function CategoryMenu({ x, y, shelf, onClose, onRename, onDelete, onOpenI
                         : "bg-white/[0.04] text-ink-2 hover:bg-white/[0.1] hover:text-white"
                     }`}
                   >
-                    <IconComp size={16} strokeWidth={isSelected ? 2.4 : 1.8} />
+                    <IconComp size={16} weight={isSelected ? "bold" : "regular"} />
                   </button>
                 );
               })}
@@ -206,7 +217,7 @@ export function CategoryMenu({ x, y, shelf, onClose, onRename, onDelete, onOpenI
                 setError(null);
               }}
               onKeyDown={(e) => e.stopPropagation()}
-              maxLength={24}
+              maxLength={SHELF_NAME_MAX}
               className="h-9 w-full rounded-[10px] border border-white/15 bg-white/[0.05] px-3 text-[13px] text-white outline-none focus:border-white/35"
             />
             {error && <div className="mt-2 text-[11px] text-red-400">{error}</div>}

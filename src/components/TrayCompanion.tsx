@@ -7,25 +7,25 @@ import { InsertMenu } from "./InsertMenu";
 import { ModeToggle } from "./ModeToggle";
 import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
-  ArrowLeft,
-  ArrowUpRight,
-  CalendarDays,
-  FolderInput,
-  Bold,
-  Check,
-  ChevronDown,
-  Italic,
-  Minus,
-  SquarePen,
-  Plus,
-  Search,
-  Smile,
-  Trash,
-  Type,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+  ArrowLeftIcon as ArrowLeft,
+  ArrowUpRightIcon as ArrowUpRight,
+  CalendarDotsIcon as CalendarDays,
+  ArrowSquareInIcon as FolderInput,
+  TextBIcon as Bold,
+  CheckIcon as Check,
+  CaretDownIcon as ChevronDown,
+  TextItalicIcon as Italic,
+  MinusIcon as Minus,
+  NotePencilIcon as SquarePen,
+  PlusIcon as Plus,
+  MagnifyingGlassIcon as Search,
+  SmileyIcon as Smile,
+  TrashIcon as Trash,
+  TextTIcon as Type,
+  XIcon as X,
+  MagnifyingGlassPlusIcon as ZoomIn,
+  MagnifyingGlassMinusIcon as ZoomOut,
+} from "@phosphor-icons/react";
 import {
   NOTE_FONTS,
   NoteItem,
@@ -304,7 +304,7 @@ export function TrayCompanion() {
     shownRef.current = false;
     setPhase("out");
     // Fallback in case animationend never fires
-    hideTimerRef.current = window.setTimeout(hideNow, 380);
+    hideTimerRef.current = window.setTimeout(hideNow, 280);
   }, [cancelOpenRaf, hideNow]);
 
   /** Maximize: the panel shrinks away, then the canvas takes over. */
@@ -314,7 +314,7 @@ export function TrayCompanion() {
     collapsingRef.current = true;
     shownRef.current = false;
     setPhase("out");
-    window.setTimeout(() => void tauriApi.openCanvasMode(), 300);
+    window.setTimeout(() => void tauriApi.openCanvasMode(), 200);
     // Should the canvas not come (this page would be gone by then), the panel returns.
     window.setTimeout(() => {
       collapsingRef.current = false;
@@ -661,7 +661,7 @@ export function TrayCompanion() {
                 title="Open Canvas"
                 aria-label="Open Canvas"
               >
-                <ArrowUpRight size={12} strokeWidth={1.8} />
+                <ArrowUpRight size={12} />
               </button>
             )}
             <button
@@ -676,7 +676,7 @@ export function TrayCompanion() {
               title="Hide to System Tray (✕)"
               aria-label="Hide to System Tray"
             >
-              <X size={12} strokeWidth={1.8} />
+              <X size={12} />
             </button>
           </div>
         </div>
@@ -876,7 +876,7 @@ export function TrayCompanion() {
                 className={cx("icon-btn !size-6 cursor-pointer", editor.bold && "!bg-white/20 !text-white")}
                 title="Toggle Bold (Ctrl+B)"
               >
-                <Bold size={11.5} strokeWidth={2.4} />
+                <Bold size={11.5} weight="bold" />
               </button>
               <button
                 type="button"
@@ -885,7 +885,7 @@ export function TrayCompanion() {
                 className={cx("icon-btn !size-6 cursor-pointer", editor.italic && "!bg-white/20 !text-white")}
                 title="Toggle Italic (Ctrl+I)"
               >
-                <Italic size={11.5} strokeWidth={2.4} />
+                <Italic size={11.5} weight="bold" />
               </button>
 
               <span className="mx-0.5 h-3 w-px bg-white/10" />
@@ -933,7 +933,7 @@ export function TrayCompanion() {
                 className={cx("icon-btn !size-6 cursor-pointer shrink-0", Boolean(editor.emojiAnchor) && "!bg-white/20 !text-white")}
                 title="Insert Emoji (:name:)"
               >
-                <Smile size={12} strokeWidth={2.2} />
+                <Smile size={12} weight="bold" />
               </button>
 
               <span className="mx-0.5 h-3 w-px bg-white/10 shrink-0" />
@@ -952,7 +952,7 @@ export function TrayCompanion() {
                   title="Zoom out (Ctrl -)"
                   className="size-4.5 grid place-items-center rounded text-ink-4 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 >
-                  <ZoomOut size={9.5} strokeWidth={2} />
+                  <ZoomOut size={9.5} />
                 </button>
                 <button
                   type="button"
@@ -972,7 +972,7 @@ export function TrayCompanion() {
                   title="Zoom in (Ctrl +)"
                   className="size-4.5 grid place-items-center rounded text-ink-4 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 >
-                  <ZoomIn size={9.5} strokeWidth={2} />
+                  <ZoomIn size={9.5} />
                 </button>
               </div>
 
@@ -1014,7 +1014,7 @@ export function TrayCompanion() {
           >
             <div
               style={dockZoom !== 100 ? { zoom: `${dockZoom}%` } : undefined}
-              className="w-full space-y-2 transition-[zoom] duration-150 origin-top"
+              className="w-full space-y-2 origin-top"
             >
               <div className="flex shrink-0">
                 <ModeToggle
@@ -1091,10 +1091,10 @@ export function TrayCompanion() {
             <button
               type="button"
               onClick={handleCreate}
-              className="flex h-11 flex-1 items-center gap-2.5 rounded-[14px] bg-white/[0.07] px-3.5 text-[13px] font-medium text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-all hover:bg-white/[0.12] active:scale-[0.99] scale-100 cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate"
+              className="flex h-11 flex-1 items-center gap-2.5 rounded-[14px] bg-white/[0.07] px-3.5 text-[13px] font-medium text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-[background-color,color,box-shadow,transform] duration-150 ease-[var(--ease-out)] hover:bg-white/[0.12] active:scale-[0.99] scale-100 cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate"
             >
               <span className="inline-flex shrink-0">
-                <Plus size={15} strokeWidth={2} className="text-white/80 shrink-0" />
+                <Plus size={15} className="text-white/80 shrink-0" />
               </span>
               <span className="whitespace-nowrap overflow-hidden text-ellipsis truncate">New note</span>
             </button>
@@ -1102,16 +1102,16 @@ export function TrayCompanion() {
               type="button"
               onClick={() => void openOrCreateDailyNote().then((n) => openNoteById(n.id))}
               title="Open today's daily note"
-              className="flex h-11 shrink-0 items-center gap-1.5 rounded-[14px] bg-white/[0.06] px-3 text-[12px] font-medium text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-all hover:bg-white/[0.12] cursor-pointer"
+              className="flex h-11 shrink-0 items-center gap-1.5 rounded-[14px] bg-white/[0.06] px-3 text-[12px] font-medium text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-[background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] hover:bg-white/[0.12] cursor-pointer"
             >
-              <CalendarDays size={14} strokeWidth={1.8} />
+              <CalendarDays size={14} />
               <span>Today</span>
             </button>
           </div>
 
           {/* Pull up an old note input matching Screenshot 3 */}
           <div
-            className="relative flex items-center h-11 w-full rounded-[14px] bg-white/[0.035] px-3.5 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)] transition-all focus-within:bg-white/[0.06] focus-within:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)] scale-100 whitespace-nowrap overflow-hidden"
+            className="relative flex items-center h-11 w-full rounded-[14px] bg-white/[0.035] px-3.5 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)] transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out)] focus-within:bg-white/[0.06] focus-within:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)] scale-100 whitespace-nowrap overflow-hidden"
           >
             <Search size={14} className="text-white/35 mr-2.5 pointer-events-none shrink-0" />
             <input
@@ -1173,7 +1173,7 @@ export function TrayCompanion() {
                       if (!dragScrollState.current.moved) setSelectedShelf(null);
                     }}
                     className={cx(
-                      "shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-mono uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate",
+                      "shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-mono uppercase tracking-wider transition-[background-color,color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate",
                       selectedShelf === null
                         ? "bg-white/20 text-white font-medium border border-white/25 shadow-sm"
                         : "bg-white/[0.04] text-white/50 hover:bg-white/[0.08] hover:text-white/80 border border-white/[0.06]",
@@ -1194,7 +1194,7 @@ export function TrayCompanion() {
                           }
                         }}
                         className={cx(
-                          "shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-mono uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate",
+                          "shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-mono uppercase tracking-wider transition-[background-color,color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis truncate",
                           active
                             ? "bg-white/20 text-white font-medium border border-white/25 shadow-sm"
                             : "bg-white/[0.04] text-white/50 hover:bg-white/[0.08] hover:text-white/80 border border-white/[0.06]",
@@ -1261,7 +1261,7 @@ export function TrayCompanion() {
               className="flex items-center gap-1.5 text-[11.5px] font-mono text-white/50 hover:text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               title="Minimize tray"
             >
-              <Minus size={12} strokeWidth={2.4} className="shrink-0" />
+              <Minus size={12} weight="bold" className="shrink-0" />
               <span className="whitespace-nowrap overflow-hidden text-ellipsis truncate">Minimize</span>
             </button>
 
@@ -1272,7 +1272,7 @@ export function TrayCompanion() {
               title="Maximize back to full canvas"
             >
               <span className="whitespace-nowrap overflow-hidden text-ellipsis truncate">Canvas</span>
-              <ArrowUpRight size={12} strokeWidth={2} className="shrink-0" />
+              <ArrowUpRight size={12} className="shrink-0" />
             </button>
           </div>
         </div>
@@ -1316,7 +1316,7 @@ export function TrayCompanion() {
       {deletingNote && (
         <ModernConfirm
           title={`Delete “${cleanText(deletingNote.title) || "Untitled"}”?`}
-          body="The note's file is removed from your notes folder."
+          body="It moves to Trash for 30 days."
           confirmLabel="Delete"
           onCancel={() => setDeletingNote(null)}
           onConfirm={() => {
@@ -1337,14 +1337,13 @@ export function TrayCompanion() {
             className="w-[90%] max-w-[320px] rounded-2xl border border-white/15 bg-[#14151a] p-4 sm:p-5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] text-center whitespace-normal select-text animate-in zoom-in-95 duration-150"
           >
             <div className="mx-auto mb-2.5 grid size-9 place-items-center rounded-xl bg-red-500/10 text-red-400">
-              <Trash size={16} strokeWidth={2} />
+              <Trash size={16} />
             </div>
             <h3 className="text-[13.5px] font-semibold text-white tracking-tight whitespace-normal">
               Delete this note?
             </h3>
             <p className="mt-2 text-[12px] text-ink-3 leading-relaxed whitespace-normal break-words text-center px-1">
-              Are you sure you want to delete this note?
-              <span className="block mt-0.5 text-ink-4">This action cannot be undone.</span>
+              It moves to Trash for 30 days.
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button

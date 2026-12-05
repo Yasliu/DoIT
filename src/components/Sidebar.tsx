@@ -1,5 +1,20 @@
 import { useEffect, useState } from "react";
-import { BarChart3, CalendarDays, Check, ChevronsLeft, ChevronsRight, FileDown, FolderInput, FolderPlus, Hash, Palette, Plus, Settings, Trash2, X } from "lucide-react";
+import {
+  ChartBarIcon as BarChart3,
+  CalendarDotsIcon as CalendarDays,
+  CheckIcon as Check,
+  CaretDoubleLeftIcon as ChevronsLeft,
+  CaretDoubleRightIcon as ChevronsRight,
+  FileArrowDownIcon as FileDown,
+  ArrowSquareInIcon as FolderInput,
+  FolderPlusIcon as FolderPlus,
+  HashIcon as Hash,
+  PaletteIcon as Palette,
+  PlusIcon as Plus,
+  GearIcon as Settings,
+  TrashIcon as Trash2,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { Mark } from "./Mark";
 import type { WorkspaceTagSummary } from "../lib/tags";
 import { accentFor, cleanText, cx, initials } from "../lib/text";
@@ -131,7 +146,7 @@ export function Sidebar({
               )}
             >
               <div className="size-9 grid place-items-center shrink-0">
-                <Plus size={15} strokeWidth={2} />
+                <Plus size={15} />
               </div>
               <span
                 className={cx(
@@ -152,7 +167,7 @@ export function Sidebar({
                 open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none w-0 -mr-1.5 overflow-hidden",
               )}
             >
-              <FolderPlus size={14} strokeWidth={2} />
+              <FolderPlus size={14} />
             </button>
           </div>
 
@@ -168,7 +183,7 @@ export function Sidebar({
             className="h-8 rounded-[9px] bg-white/[0.035] text-ink-3 hover:bg-white/[0.07] hover:text-ink-1 cursor-pointer select-none flex items-center overflow-hidden shrink-0"
           >
             <div className="size-9 grid place-items-center shrink-0">
-              <FileDown size={14} strokeWidth={1.8} />
+              <FileDown size={14} />
             </div>
             <span
               className={cx(
@@ -192,7 +207,7 @@ export function Sidebar({
             className="h-8 rounded-[9px] bg-white/[0.035] text-ink-3 hover:bg-white/[0.07] hover:text-ink-1 cursor-pointer select-none flex items-center overflow-hidden shrink-0"
           >
             <div className="size-9 grid place-items-center shrink-0">
-              <FolderInput size={14} strokeWidth={1.8} />
+              <FolderInput size={14} />
             </div>
             <span
               className={cx(
@@ -216,7 +231,7 @@ export function Sidebar({
               className="h-8 rounded-[9px] bg-white/[0.035] text-ink-3 hover:bg-white/[0.07] hover:text-ink-1 cursor-pointer select-none flex items-center overflow-hidden shrink-0"
             >
               <div className="size-9 grid place-items-center shrink-0">
-                <CalendarDays size={14} strokeWidth={1.8} />
+                <CalendarDays size={14} />
               </div>
               <span
                 className={cx(
@@ -256,7 +271,7 @@ export function Sidebar({
               className="text-ink-4 hover:text-ink-1 transition-colors cursor-pointer"
               title="Add shelf"
             >
-              <Plus size={12} strokeWidth={2} />
+              <Plus size={12} />
             </button>
           </div>
 
@@ -294,7 +309,7 @@ export function Sidebar({
                 className="grid size-6 place-items-center rounded bg-white/10 text-ink-1 hover:bg-white/20"
                 title="Create category"
               >
-                <Check size={11} strokeWidth={2.4} />
+                <Check size={11} weight="bold" />
               </button>
               <button
                 type="button"
@@ -305,7 +320,7 @@ export function Sidebar({
                 className="grid size-6 place-items-center rounded text-ink-4 hover:text-ink-2"
                 title="Cancel"
               >
-                <X size={11} strokeWidth={2} />
+                <X size={11} />
               </button>
             </div>
           )}
@@ -364,7 +379,7 @@ export function Sidebar({
                   >
                     <CustomIcon
                       size={14}
-                      strokeWidth={isActive ? 2.2 : 1.8}
+                      weight={isActive ? "bold" : "regular"}
                       style={{ color: item.accent }}
                       className="shrink-0 transition-transform duration-150 pointer-events-none"
                     />
@@ -429,7 +444,7 @@ export function Sidebar({
                           className="size-5 grid place-items-center rounded text-ink-4 hover:bg-white/10 hover:text-ink-1 cursor-pointer transition-colors"
                           title={`Edit ${item.label} category & icon`}
                         >
-                          <Palette size={11.5} strokeWidth={1.8} />
+                          <Palette size={11.5} />
                         </span>
                       )}
                       {onDeleteCategory && (
@@ -441,7 +456,7 @@ export function Sidebar({
                           className="size-5 grid place-items-center rounded text-ink-4 hover:bg-red-500/10 hover:text-red-400 cursor-pointer transition-colors"
                           title={`Delete ${item.label} category`}
                         >
-                          <Trash2 size={11} strokeWidth={1.8} />
+                          <Trash2 size={11} />
                         </span>
                       )}
                     </div>
@@ -471,7 +486,7 @@ export function Sidebar({
                         : "text-ink-3 hover:bg-white/[0.04] hover:text-ink-1",
                     )}
                   >
-                    <Hash size={12.5} strokeWidth={1.8} className="mr-2 shrink-0 opacity-75" />
+                    <Hash size={12.5} className="mr-2 shrink-0 opacity-75" />
                     <span className="min-w-0 flex-1 truncate text-[12px]">{item.tag}</span>
                     <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-4">
                       {item.count}
@@ -510,7 +525,7 @@ export function Sidebar({
                 title="Overview"
               >
                 <div className="size-9 grid place-items-center shrink-0">
-                  <BarChart3 size={14.5} strokeWidth={1.8} />
+                  <BarChart3 size={14.5} />
                 </div>
                 <span
                   className={cx(
@@ -540,7 +555,7 @@ export function Sidebar({
                 title="Trash"
               >
                 <div className="size-9 grid place-items-center shrink-0">
-                  <Trash2 size={14.5} strokeWidth={1.8} />
+                  <Trash2 size={14.5} />
                 </div>
                 <span
                   className={cx(
@@ -572,7 +587,7 @@ export function Sidebar({
               title="Settings"
             >
               <div className="size-9 grid place-items-center shrink-0">
-                <Settings size={14.5} strokeWidth={1.8} />
+                <Settings size={14.5} />
               </div>
               <span
                 className={cx(
@@ -596,9 +611,9 @@ export function Sidebar({
             >
               <div className="size-9 grid place-items-center shrink-0">
                 {open ? (
-                  <ChevronsLeft size={14.5} strokeWidth={1.6} />
+                  <ChevronsLeft size={14.5} />
                 ) : (
-                  <ChevronsRight size={14.5} strokeWidth={1.6} />
+                  <ChevronsRight size={14.5} />
                 )}
               </div>
               <span

@@ -1,5 +1,11 @@
-import { ListFilter, Search, X } from "lucide-react";
+import {
+  FunnelSimpleIcon as ListFilter,
+  MagnifyingGlassIcon as Search,
+  XIcon as X,
+} from "@phosphor-icons/react";
+import { useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
+import { useGrowingList } from "../../hooks/useGrowingList";
 import { cleanText, cx, relativeShort } from "../../lib/text";
 
 interface ModernDockHomeProps {
@@ -18,6 +24,8 @@ interface ModernDockHomeProps {
 /** The dock panel's note list in the modern design: search, an optional shelf filter, and the notes. */
 export function ModernDockHome(props: ModernDockHomeProps) {
   const { notes, shelves, filter, shelf } = props;
+  const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
+  const shown = useGrowingList(notes.length, sentinel);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-1">
       <label className="ui-dock-search">
@@ -75,7 +83,7 @@ export function ModernDockHome(props: ModernDockHomeProps) {
         {notes.length === 0 ? (
           <p className="px-2 py-8 text-center text-[13px] text-ink-3">{filter ? "No matches" : "No notes yet"}</p>
         ) : (
-          notes.map((note) => (
+          notes.slice(0, shown).map((note) => (
             <button key={note.id} type="button" onClick={() => props.onOpen(note.id)} onContextMenu={(e) => props.onNoteMenu(e, note)} className="ui-dock-row">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] font-medium text-ink-1">{cleanText(note.title) || "Untitled"}</span>
@@ -88,6 +96,7 @@ export function ModernDockHome(props: ModernDockHomeProps) {
             </button>
           ))
         )}
+        <div ref={setSentinel} aria-hidden="true" />
       </div>
     </div>
   );

@@ -1,3 +1,5 @@
+import { ArrowCounterClockwiseIcon, ArrowsOutIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import React, { useMemo, useState } from "react";
 import { foldFigures, useFigureMounts } from "../figures";
@@ -9,6 +11,7 @@ import { extractNoteTags } from "../../lib/tags";
 import { cleanText, densityOf, relativeShort } from "../../lib/text";
 import { Frame, Glyph } from "../ui";
 import { useFitPreview } from "./previewFit";
+import { useHideBrokenImages } from "../../hooks/useHideBrokenImages";
 
 interface NoteCardProps {
   note: NoteItem;
@@ -42,6 +45,7 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewEl, setPreviewEl] = useState<HTMLElement | null>(null);
   useFigureMounts(previewEl);
+  useHideBrokenImages(previewEl);
   const rawMode = note.format === "txt";
   const { density, shownFigures } = useMemo(() => {
     // A plain-text note shows figure blocks as the lines they are.
@@ -200,7 +204,7 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
                   onToggleSettled(note);
                 }}
               >
-                {note.is_settled ? "↺" : "✓"}
+                {note.is_settled ? <TextIcon icon={ArrowCounterClockwiseIcon} /> : <TextIcon icon={CheckCircleIcon} />}
               </Glyph>
             )}
             <Glyph
@@ -211,7 +215,7 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
                 onOpen(note, e.currentTarget.getBoundingClientRect(), true);
               }}
             >
-              ⤢
+              <TextIcon icon={ArrowsOutIcon} />
             </Glyph>
           </span>
         </div>

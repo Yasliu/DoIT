@@ -1,26 +1,42 @@
 import { useState } from "react";
-import { SHELF_MARKS, removeShelfMark, renameShelfMark, setShelfMark, shelfMark, suggestShelfMark } from "../../lib/shelfMarks";
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
+import { CATEGORY_ICONS, getDefaultCategoryIcon } from "../../lib/categoryIcons";
+import { removeShelfMark, renameShelfMark, savedShelfIconName, setShelfMark } from "../../lib/shelfMarks";
 import { cleanText } from "../../lib/text";
 import { cn } from "@/lib/utils";
 import { Btn, Dialog, Field, Kbd } from "../ui";
 
-/** Every mark as a grid of one-character cells. */
-function MarkGrid({ value, onChange }: { value: string; onChange: (mark: string) => void }) {
+const ICON_NAMES = Object.keys(CATEGORY_ICONS);
+
+/** The shelf's icon in a filled square, as large as the field beside it. */
+function IconPreview({ name }: { name: string }) {
+  const Icon = CATEGORY_ICONS[name] ?? CATEGORY_ICONS.Folder;
   return (
-    <div role="radiogroup" aria-label="Mark" className="grid grid-cols-12 gap-px">
-      {SHELF_MARKS.map((mark) => {
-        const on = mark === value;
+    <span className="grid size-8 shrink-0 place-items-center bg-invert text-background">
+      <Icon size={16} aria-hidden />
+    </span>
+  );
+}
+
+/** Every shelf icon, the same set and saved value as the default design, so a shelf looks alike in both. */
+function IconGrid({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Icon" className="grid max-h-[176px] grid-cols-12 gap-px overflow-y-auto">
+      {ICON_NAMES.map((name) => {
+        const Icon = CATEGORY_ICONS[name];
+        const on = name === value;
         return (
           <button
-            key={mark}
+            key={name}
             type="button"
             role="radio"
             aria-checked={on}
-            aria-label={mark}
-            onClick={() => onChange(mark)}
+            aria-label={name}
+            title={name}
+            onClick={() => onChange(name)}
             className={cn("grid h-7 place-items-center transition-colors", on ? "bg-invert text-background" : "text-graph-muted hover:bg-hover hover:text-foreground")}
           >
-            {mark}
+            <Icon size={15} aria-hidden />
           </button>
         );
       })}
@@ -42,7 +58,7 @@ export function NewShelfDialog({ shelves, onClose, onCreate, onImportFolder }: N
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const trimmed = name.trim();
-  const mark = picked ?? suggestShelfMark(trimmed);
+  const mark = picked ?? getDefaultCategoryIcon(trimmed);
   const taken = shelves.some((s) => s.toLowerCase() === trimmed.toLowerCase());
 
   const create = () => {
@@ -52,11 +68,11 @@ export function NewShelfDialog({ shelves, onClose, onCreate, onImportFolder }: N
   return (
     <Dialog title="new shelf" onClose={onClose} width={460} placement="top">
       <div className="flex items-center gap-[1.5ch]">
-        <span className="grid size-8 shrink-0 place-items-center bg-invert text-[15px] text-background">{mark}</span>
+        <IconPreview name={mark} />
         <Field
           data-autofocus
           value={name}
-          maxLength={24}
+          maxLength={SHELF_NAME_MAX}
           placeholder="name"
           aria-label="Shelf name"
           invalid={taken}
@@ -72,8 +88,8 @@ export function NewShelfDialog({ shelves, onClose, onCreate, onImportFolder }: N
         />
       </div>
       <div className="mt-5">
-        <div className="tm-label mb-2">mark</div>
-        <MarkGrid value={mark} onChange={setPicked} />
+        <div className="tm-label mb-2">icon</div>
+        <IconGrid value={mark} onChange={setPicked} />
       </div>
       <p className="mt-4 text-[13px] leading-relaxed text-graph-muted">
         {taken ? <span className="text-destructive">A shelf with this name already exists.</span> : "Importing a folder turns its .md and .txt files into this shelf's notes."}
@@ -97,10 +113,10 @@ interface EditShelfDialogProps {
   onDelete: (shelf: string) => void;
 }
 
-/** Rename a shelf and choose its mark. */
+/** Rename a shelf and choose its icon. */
 export function EditShelfDialog({ shelf, onClose, onRename, onDelete }: EditShelfDialogProps) {
   const [name, setName] = useState(cleanText(shelf));
-  const [initialMark] = useState(() => shelfMark(shelf));
+  const [initialMark] = useState(() => savedShelfIconName(shelf) ?? getDefaultCategoryIcon(shelf));
   const [mark, setMark] = useState(initialMark);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -129,11 +145,11 @@ export function EditShelfDialog({ shelf, onClose, onRename, onDelete }: EditShel
   return (
     <Dialog title="edit shelf" onClose={onClose} width={460} placement="top">
       <div className="flex items-center gap-[1.5ch]">
-        <span className="grid size-8 shrink-0 place-items-center bg-invert text-[15px] text-background">{mark}</span>
+        <IconPreview name={mark} />
         <Field
           data-autofocus
           value={name}
-          maxLength={28}
+          maxLength={SHELF_NAME_MAX}
           aria-label="Shelf name"
           invalid={!!error}
           wrapClassName="flex-1"
@@ -146,8 +162,8 @@ export function EditShelfDialog({ shelf, onClose, onRename, onDelete }: EditShel
       </div>
       {error && <p className="mt-2 text-[13px] text-destructive">{error}</p>}
       <div className="mt-5">
-        <div className="tm-label mb-2">mark</div>
-        <MarkGrid value={mark} onChange={setMark} />
+        <div className="tm-label mb-2">icon</div>
+        <IconGrid value={mark} onChange={setMark} />
       </div>
       <div className="mt-6 flex items-center justify-between">
         <Btn

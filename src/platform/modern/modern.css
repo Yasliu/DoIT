@@ -522,8 +522,10 @@ html[data-design="modern"] .card {
     border-color 150ms var(--ease-out),
     transform 180ms var(--ease-out);
 }
-html[data-design="modern"] .card:not([data-dragging="true"]):hover {
-  transform: translate3d(0, -1.5px, 0);
+@media (hover: hover) and (pointer: fine) {
+  html[data-design="modern"] .card:not([data-dragging="true"]):hover {
+    transform: translate3d(0, -1.5px, 0);
+  }
 }
 html[data-design="modern"] .card[data-pressed="true"]:not([data-dragging="true"]) {
   transform: scale(0.995);
@@ -824,7 +826,7 @@ html[data-design="modern"] {
   border-right: 1px solid var(--l-sidebar-border);
   color: var(--l-sidebar-foreground);
   user-select: none;
-  transition: width 220ms var(--ease-drawer);
+  /* The width snaps: animating it re-laid out the whole canvas beside it on every frame. */
 }
 .ui-sidebar[data-open="false"] {
   width: 52px;
@@ -941,6 +943,10 @@ html[data-design="modern"] .ui-search-hint {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
+}
+/* The scrollbar is hidden, so the last row fades out while there is more below it. */
+.ui-sidebar-list[data-more] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
 }
 .ui-row-wrap {
   position: relative;
@@ -1324,7 +1330,6 @@ html[data-design="modern"] .ui-search-hint {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-sidebar,
   .ui-menu,
   .ui-dialog,
   .ui-scrim {
@@ -1774,14 +1779,10 @@ html[data-design="modern"] .ui-search-trigger kbd {
   border-radius: var(--r-2xl);
   background-color: var(--l-surface-overlay);
   box-shadow: var(--shadow-pop);
-  transform-origin: top center;
-  transition:
-    opacity 150ms var(--ease-out),
-    transform 150ms var(--ease-out);
-  @starting-style {
-    opacity: 0;
-    transform: scale(0.98) translateY(-4px);
-  }
+}
+/* A palette opens from a shortcut many times a day: it appears at once, scrim included. */
+.ui-scrim[data-instant] {
+  transition: none;
 }
 .ui-palette-list {
   max-height: min(400px, 56vh);
@@ -1850,11 +1851,6 @@ html[data-design="modern"] .ui-search-trigger kbd {
   border-radius: calc(var(--r-xs) - 1px);
   background-color: var(--l-search-match-background);
   color: var(--l-search-match-foreground);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ui-palette {
-    transition: none;
-  }
 }
 
 html[data-design="modern"] :is(.btn, .ui-create):disabled {
@@ -1962,6 +1958,7 @@ html[data-design="modern"] .ui-overview-header {
 }
 html[data-design="modern"] .ui-overview-stat {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 2px;
   padding: 14px 16px;
@@ -2004,6 +2001,10 @@ html[data-design="modern"] .ui-overview-stat-hint {
   margin-top: 2px;
   font-size: 11.5px;
   color: var(--l-text-muted);
+  /* One line, always: a hint that wraps in a narrow card changes the row's height as it updates. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 html[data-design="modern"] .ui-overview-card {
   padding: 16px 18px;
@@ -2084,11 +2085,12 @@ html[data-design="modern"] .ui-overview-meter {
   border-radius: var(--r-full);
   background-color: color-mix(in oklab, var(--l-text) 10%, var(--l-canvas));
 }
+/* The fill is full width and slides in from the left (transform only); the track clips it. */
 html[data-design="modern"] .ui-overview-meter-fill {
   height: 100%;
   border-radius: var(--r-full);
   background-color: var(--l-accent);
-  transition: width 260ms var(--ease-out);
+  transition: transform 200ms var(--ease-out);
 }
 html[data-design="modern"] .ui-overview-rank-row {
   display: flex;
@@ -2155,8 +2157,9 @@ html[data-design="modern"] .ui-overview-task-label.is-done {
   text-decoration: line-through;
 }
 html[data-design="modern"] .ui-overview-task-note {
-  max-width: 180px;
-  flex-shrink: 0;
+  max-width: 140px;
+  min-width: 0;
+  flex-shrink: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2190,6 +2193,21 @@ html[data-design="modern"] .ui-overview-tab {
   transition:
     background-color 140ms var(--ease-out),
     color 140ms var(--ease-out);
+}
+/* One row: a narrow card scrolls the tabs sideways instead of wrapping the last one under the rest. */
+html[data-design="modern"] .ui-overview-tabs-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+html[data-design="modern"] .ui-overview-tabs-scroll .ui-overview-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 8px;
+}
+html[data-design="modern"] .ui-overview-tab-count {
+  margin-left: 2px;
+  color: var(--l-text-muted);
 }
 html[data-design="modern"] .ui-overview-tab:hover {
   color: var(--l-text);
@@ -2247,6 +2265,7 @@ html[data-design="modern"] .ui-overview-bar {
   width: 100%;
   border-radius: calc(var(--r-xs) - 1px) calc(var(--r-xs) - 1px) 2px 2px;
   background-color: color-mix(in oklab, var(--l-text) 28%, var(--l-surface));
+  transform-origin: bottom;
   transition:
     opacity 120ms var(--ease-out),
     transform 120ms var(--ease-out);
@@ -2257,10 +2276,11 @@ html[data-design="modern"] .ui-overview-bar[data-current="true"] {
 html[data-design="modern"] .ui-overview-bar[data-zero="true"] {
   background-color: color-mix(in oklab, var(--l-text) 14%, var(--l-canvas));
 }
-html[data-design="modern"] .ui-overview-bar-col:hover .ui-overview-bar {
-  opacity: 1;
-  transform: scaleY(1.06);
-  transform-origin: bottom;
+@media (hover: hover) and (pointer: fine) {
+  html[data-design="modern"] .ui-overview-bar-col:hover .ui-overview-bar {
+    opacity: 1;
+    transform: scaleY(1.06);
+  }
 }
 
 /* ---------- QOL controls: due dates, tags, quick capture, templates, sync banners ---------- */
@@ -2335,6 +2355,15 @@ html[data-design="modern"] .ui-quick-task-btn {
     background-color 120ms var(--ease-out),
     border-color 120ms var(--ease-out),
     color 120ms var(--ease-out);
+}
+html[data-design="modern"] .ui-quick-task-label {
+  display: inline-grid;
+}
+html[data-design="modern"] .ui-quick-task-label > * {
+  grid-area: 1 / 1;
+}
+html[data-design="modern"] .ui-quick-task-label > [data-sizer] {
+  visibility: hidden;
 }
 html[data-design="modern"] .ui-quick-task-btn:hover {
   background-color: var(--hover);

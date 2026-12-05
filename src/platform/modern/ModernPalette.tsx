@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Search } from "lucide-react";
+import {
+  MagnifyingGlassIcon as Search,
+} from "@phosphor-icons/react";
 import { cx } from "../../lib/text";
 
 export interface PaletteItem {
@@ -129,7 +131,7 @@ export function ModernPalette(props: ModernPaletteProps) {
   let lastSection: string | undefined;
   return createPortal(
     <>
-      <div className="ui-scrim" onMouseDown={props.onClose} />
+      <div className="ui-scrim" data-instant onMouseDown={props.onClose} />
       <div
         className={anchored ? "pointer-events-none fixed z-[125]" : "pointer-events-none fixed inset-x-0 top-[12vh] z-[125] flex justify-center px-4"}
         style={anchored ?? undefined}

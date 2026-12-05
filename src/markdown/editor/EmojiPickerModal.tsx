@@ -1,3 +1,5 @@
+import { XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { EMOJI_CATEGORIES, EMOJI_LIST } from "../../lib/emoji";
@@ -86,6 +88,9 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
     style = { ...style, right: 30, top: 90 };
   }
 
+  // Built only while open: its ~270 buttons cost every note that opened a frame of its animation.
+  if (!isOpen) return null;
+
   return createPortal(
     <div
       ref={modalRef}
@@ -106,7 +111,7 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
           end={
             search ? (
               <Glyph label="Clear" size="sm" onClick={() => setSearch("")}>
-                ×
+                <TextIcon icon={XIcon} />
               </Glyph>
             ) : undefined
           }

@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Calendar, X } from "lucide-react";
+import {
+  CalendarBlankIcon as Calendar,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { offsetDateKey, parseDateKey } from "../lib/taskDates";
 
 interface DueDatePickerProps {

@@ -1,18 +1,17 @@
 import { useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  Calendar,
-  CalendarDays,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  FileText,
-  Flame,
-  Hash,
-  Pin,
-  Plus,
-  Trash2,
-} from "lucide-react";
+  ArrowLeftIcon as ArrowLeft,
+  CalendarBlankIcon as Calendar,
+  CalendarDotsIcon as CalendarDays,
+  CheckIcon as Check,
+  CaretDownIcon as ChevronDown,
+  CaretRightIcon as ChevronRight,
+  FileTextIcon as FileText,
+  HashIcon as Hash,
+  PushPinIcon as Pin,
+  PlusIcon as Plus,
+  TrashIcon as Trash2,
+} from "@phosphor-icons/react";
 import type { ActivityLog, NoteItem } from "../api/tauriBridge";
 import { CATEGORY_ICONS, getCategoryIconName } from "../lib/categoryIcons";
 import { formatDueDateLabel } from "../lib/taskDates";
@@ -26,6 +25,7 @@ import {
   formatWeekDelta,
   type ActivityDay,
 } from "../lib/workspaceOverview";
+import { useKeptIds } from "../hooks/useKeptIds";
 import { DueDatePicker } from "./DueDatePicker";
 import { TargetNotePicker, type TargetNoteOption } from "./TargetNotePicker";
 
@@ -51,11 +51,26 @@ interface OverviewPanelProps {
 type TaskTab = "overdue" | "today" | "upcoming" | "open" | "done";
 type CadenceMode = "edits" | "tasks";
 
+/** The widest label `formatDueDateLabel` gives a date this year. */
+const WIDEST_DUE_LABEL = "Mon, May 24";
+
 const WEEKDAY_LABELS = [
   { row: 0, label: "Mon" },
   { row: 2, label: "Wed" },
   { row: 4, label: "Fri" },
 ];
+
+/**
+ * The small line under a summary number. Its line is always there, empty or not, so the summary row
+ * keeps its height when the last overdue task is done or the last pin is removed.
+ */
+function StatHint({ text }: { text: string | null }) {
+  return (
+    <span className="ui-overview-stat-hint" title={text ?? undefined} aria-hidden={!text || undefined}>
+      {text ?? " "}
+    </span>
+  );
+}
 
 function ShelfGlyph({ shelf }: { shelf: string }) {
   const name = getCategoryIconName(shelf);
@@ -164,10 +179,14 @@ export function OverviewPanel({
     setQuickTaskDue(null);
   };
 
-  const headerMeta =
-    data.deskCount > 0 || data.settledCount > 0
-      ? `${data.deskCount} ${data.deskCount === 1 ? "note" : "notes"} · ${data.openTaskCount} open ${data.openTaskCount === 1 ? "task" : "tasks"}`
-      : null;
+  const openTasksHint =
+    data.overdueTaskCount > 0
+      ? `${data.overdueTaskCount} overdue${data.todayTaskCount > 0 ? ` · ${data.todayTaskCount} today` : ""}`
+      : data.todayTaskCount > 0
+        ? `${data.todayTaskCount} due today`
+        : data.totalTaskCount === 0
+          ? "Type [] in a note"
+          : null;
 
   const taskTabs: Array<{ id: TaskTab; label: string; count: number; urgent?: boolean; show: boolean }> = [
     { id: "overdue", label: "Overdue", count: data.overdueTaskCount, urgent: true, show: data.overdueTaskCount > 0 },
@@ -176,6 +195,7 @@ export function OverviewPanel({
     { id: "open", label: "Open", count: data.openTaskCount, show: true },
     { id: "done", label: "Done", count: data.doneTaskCount, show: true },
   ];
+  const keptTabs = useKeptIds(taskTabs.filter((t) => t.show).map((t) => t.id));
 
   const hasHygieneItems =
     data.hygiene.trashCount > 0 ||
@@ -190,7 +210,6 @@ export function OverviewPanel({
           Notes
         </button>
         <h1 className="text-[15px] font-semibold text-ink-1">Overview</h1>
-        {headerMeta && <span className="hidden text-[12px] text-ink-3 sm:inline">· {headerMeta}</span>}
         <div className="ml-auto flex items-center gap-2">
           {onToday && (
             <button
@@ -210,7 +229,7 @@ export function OverviewPanel({
             data-variant="primary"
             title="New note (Ctrl+N)"
           >
-            <Plus size={14} strokeWidth={2} />
+            <Plus size={14} />
             New note
           </button>
         </div>
@@ -227,10 +246,8 @@ export function OverviewPanel({
             data-interactive="true"
           >
             <span className="ui-overview-stat-value tabular-nums">{data.deskCount}</span>
-            <span className="ui-overview-stat-label">Notes</span>
-            <span className="ui-overview-stat-hint">
-              {data.pinnedCount > 0 ? `${data.pinnedCount} pinned` : `${data.thisWeek} activity this week`}
-            </span>
+            <span className="ui-overview-stat-label">{data.deskCount === 1 ? "Note" : "Notes"}</span>
+            <StatHint text={data.pinnedCount > 0 ? `${data.pinnedCount} pinned` : null} />
           </button>
 
           <button
@@ -240,16 +257,8 @@ export function OverviewPanel({
             data-interactive="true"
           >
             <span className="ui-overview-stat-value tabular-nums">{data.openTaskCount}</span>
-            <span className="ui-overview-stat-label">Open tasks</span>
-            <span className="ui-overview-stat-hint">
-              {data.overdueTaskCount > 0
-                ? `${data.overdueTaskCount} overdue${data.todayTaskCount > 0 ? ` · ${data.todayTaskCount} today` : ""}`
-                : data.todayTaskCount > 0
-                  ? `${data.todayTaskCount} due today`
-                  : data.totalTaskCount > 0
-                    ? `${pct}% completed`
-                    : "Type [] in a note"}
-            </span>
+            <span className="ui-overview-stat-label">{data.openTaskCount === 1 ? "Open task" : "Open tasks"}</span>
+            <StatHint text={openTasksHint} />
           </button>
 
           <button
@@ -259,8 +268,7 @@ export function OverviewPanel({
             data-interactive="true"
           >
             <span className="ui-overview-stat-value tabular-nums">{data.shelfCount}</span>
-            <span className="ui-overview-stat-label">Shelves</span>
-            <span className="ui-overview-stat-hint">{data.activeShelfCount} with notes</span>
+            <span className="ui-overview-stat-label">{data.shelfCount === 1 ? "Shelf" : "Shelves"}</span>
           </button>
 
           {onOpenSettled ? (
@@ -272,17 +280,11 @@ export function OverviewPanel({
             >
               <span className="ui-overview-stat-value tabular-nums">{data.settledCount}</span>
               <span className="ui-overview-stat-label">Settled</span>
-              <span className="ui-overview-stat-hint">
-                {data.settledCount > 0 ? "Archived · searchable" : "Nothing archived"}
-              </span>
             </button>
           ) : (
             <div className="ui-overview-stat">
               <span className="ui-overview-stat-value tabular-nums">{data.settledCount}</span>
               <span className="ui-overview-stat-label">Settled</span>
-              <span className="ui-overview-stat-hint">
-                {data.settledCount > 0 ? "Archived · searchable" : "Nothing archived"}
-              </span>
             </div>
           )}
         </section>
@@ -310,12 +312,11 @@ export function OverviewPanel({
                     #{taskTagFilter} ×
                   </button>
                 )}
-                {data.totalTaskCount > 0 && <span className="ui-overview-pill tabular-nums">{pct}%</span>}
               </div>
             </div>
 
             <div className="ui-overview-meter" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-              <div className="ui-overview-meter-fill" style={{ width: `${pct}%` }} />
+              <div className="ui-overview-meter-fill" style={{ transform: `translateX(${pct - 100}%)` }} />
             </div>
 
             {onQuickAddTask && (
@@ -329,16 +330,23 @@ export function OverviewPanel({
                   className="w-full min-w-0 bg-transparent px-1 py-1 text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
                 />
                 <div className="ui-quick-task-row">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  {/* One line: a longer note name truncates instead of wrapping and pushing the list down. */}
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <button
                       type="button"
                       onClick={(e) => setDuePickerAnchor(e.currentTarget.getBoundingClientRect())}
-                      className="ui-quick-task-btn"
+                      className="ui-quick-task-btn shrink-0"
                       data-has-value={Boolean(quickTaskDue) || undefined}
                       title={quickTaskDue ? `Due ${quickTaskDue}` : "Set due date"}
                     >
                       <Calendar size={12.5} className="shrink-0" />
-                      <span>{quickTaskDue ? formatDueDateLabel(quickTaskDue) : "Due"}</span>
+                      {/* As wide as the widest date label from the start, so picking a date doesn't push the note picker. */}
+                      <span className="ui-quick-task-label">
+                        <span>{quickTaskDue ? formatDueDateLabel(quickTaskDue) : "Due"}</span>
+                        <span aria-hidden="true" data-sizer>
+                          {WIDEST_DUE_LABEL}
+                        </span>
+                      </span>
                     </button>
                     {deskNotes.length > 0 && (
                       <button
@@ -350,7 +358,7 @@ export function OverviewPanel({
                         aria-haspopup="listbox"
                         aria-expanded={Boolean(targetPickerAnchor)}
                         title={`Add task to: ${selectedTargetLabel}`}
-                        className="ui-quick-task-btn max-w-[200px]"
+                        className="ui-quick-task-btn min-w-0 max-w-[200px]"
                       >
                         <FileText size={12} className="shrink-0 opacity-75" />
                         <span className="truncate">{selectedTargetLabel}</span>
@@ -373,23 +381,23 @@ export function OverviewPanel({
             )}
 
             {data.totalTaskCount > 0 && (
-              <div role="tablist" aria-label="Task filter" className="ui-overview-tabs mt-3 flex-wrap">
+              <div role="tablist" aria-label="Task filter" className="ui-overview-tabs ui-overview-tabs-scroll mt-3">
                 {taskTabs
-                  .filter((t) => t.show)
+                  .filter((t) => keptTabs.has(t.id))
                   .map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       role="tab"
                       aria-selected={activeTab === t.id}
-                      data-urgent={t.urgent || undefined}
+                      data-urgent={(t.urgent && t.count > 0) || undefined}
                       onClick={() => {
                         setUserTab(t.id);
                         setShowAllTasks(false);
                       }}
                       className="ui-overview-tab tabular-nums"
                     >
-                      {t.label} ({t.count})
+                      {t.label} <span className="ui-overview-tab-count">{t.count}</span>
                     </button>
                   ))}
               </div>
@@ -416,11 +424,14 @@ export function OverviewPanel({
                         className="ui-overview-task-toggle"
                       >
                         <span className="check" data-done={t.completed ? "true" : "false"}>
-                          {t.completed && <Check size={10} strokeWidth={2.8} aria-hidden="true" />}
+                          {t.completed && <Check size={10} weight="bold" aria-hidden="true" />}
                         </span>
-                        <span className={cx("ui-overview-task-label", t.completed && "is-done")}>{t.label}</span>
+                        <span className={cx("ui-overview-task-label", t.completed && "is-done")} title={t.label}>
+                          {t.label}
+                        </span>
                       </button>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      {/* Never wider than the task beside it: a long tag or note title truncates instead. */}
+                      <div className="flex min-w-0 max-w-[55%] items-center justify-end gap-1.5">
                         {!t.completed && t.dueDate && (
                           <span className="ui-due-chip" data-due-state={t.dueBucket}>
                             {formatDueDateLabel(t.dueDate)}
@@ -431,16 +442,17 @@ export function OverviewPanel({
                             key={tag}
                             type="button"
                             onClick={() => setTaskTagFilter((cur) => (cur === tag ? null : tag))}
-                            className="ui-tag-chip"
+                            className="ui-tag-chip max-w-[96px] shrink-0"
+                            title={`#${tag}`}
                           >
-                            #{tag}
+                            <span className="truncate">#{tag}</span>
                           </button>
                         ))}
                         <button
                           type="button"
                           onClick={() => onOpenNote(t.note)}
                           className="ui-overview-task-note"
-                          title="Open note"
+                          title={cleanText(t.note.title) || "Untitled"}
                         >
                           {cleanText(t.note.title) || "Untitled"}
                         </button>
@@ -489,9 +501,6 @@ export function OverviewPanel({
 
             <div className="ui-overview-card-head">
               <h2 className="ui-overview-card-title">Recent</h2>
-              {data.recentNotes.length > 0 && (
-                <span className="text-[12px] text-ink-3 tabular-nums">Latest {data.recentNotes.length}</span>
-              )}
             </div>
             {data.recentNotes.length === 0 ? (
               <div className="flex flex-1 flex-col items-start justify-center gap-3 py-6">
@@ -590,7 +599,7 @@ export function OverviewPanel({
                         )}
                       </span>
                       <span className="shrink-0 text-[12px] text-ink-3 tabular-nums">
-                        {item.count} ({item.pctOfDesk}%)
+                        {item.count}
                       </span>
                     </div>
                     <div className="ui-overview-rank-track">
@@ -613,8 +622,7 @@ export function OverviewPanel({
                 </h2>
                 <div className="flex items-center gap-1.5">
                   {data.streakDays > 0 && (
-                    <span className="ui-overview-pill flex items-center gap-1 tabular-nums" data-positive="true">
-                      <Flame size={11} />
+                    <span className="ui-overview-pill tabular-nums" data-positive="true">
                       {data.streakDays}d streak
                     </span>
                   )}
@@ -638,7 +646,6 @@ export function OverviewPanel({
                         : "notes edited this week"}
                   </span>
                 </div>
-                <span className="text-[12px] text-ink-3 tabular-nums">{data.activeDaysThisWeek} of 7 active days</span>
               </div>
 
               <div className="ui-overview-bars mt-5" role="group" aria-label="14-day pace">
@@ -687,12 +694,11 @@ export function OverviewPanel({
           <div className="ui-overview-card-head">
             <div>
               <h2 className="ui-overview-card-title">Activity history</h2>
-              <p className="mt-0.5 text-[12px] text-ink-3">
-                {data.usingPersistentActivity ? "Daily edit history" : "Latest edit per note"} ·{" "}
-                {data.notesInWindow} across {data.activeDaysInWindow} active{" "}
-                {data.activeDaysInWindow === 1 ? "day" : "days"}
-                {data.peakDay ? ` · Peak ${data.peakDay.count} on ${formatShortDate(data.peakDay.date)}` : ""}
-              </p>
+              {data.peakDay && (
+                <p className="mt-0.5 text-[12px] text-ink-3 tabular-nums">
+                  Peak {data.peakDay.count} on {formatShortDate(data.peakDay.date)}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <div role="tablist" aria-label="Activity metric" className="ui-overview-tabs">
@@ -776,7 +782,7 @@ export function OverviewPanel({
             <span>
               {hoveredCell
                 ? `${hoveredCell.date} · ${hoveredCell.count} ${cadenceMode === "tasks" ? "tasks completed" : "edits"}`
-                : "Hover a day for details"}
+                : ""}
             </span>
             <span>22 weeks</span>
           </div>
@@ -786,7 +792,7 @@ export function OverviewPanel({
         {hasHygieneItems && (
           <section className="ui-overview-card py-3" aria-label="Workspace hygiene">
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <span className="font-medium text-ink-3">Workspace hygiene:</span>
+              <span className="font-medium text-ink-3">Clean up</span>
               {onOpenTrash && (
                 <button type="button" onClick={onOpenTrash} className="ui-tag-chip">
                   <Trash2 size={11.5} />

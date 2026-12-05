@@ -11,28 +11,84 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+/// A file's length and modification time: how the watcher tells that a file changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    pub len: u64,
+    pub modified_ns: i128,
+}
+
+impl FileStamp {
+    pub fn from_metadata(meta: &fs::Metadata) -> Self {
+        let modified_ns = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as i128)
+            .unwrap_or(0);
+        Self { len: meta.len(), modified_ns }
+    }
+
+    pub fn of(path: &Path) -> Option<Self> {
+        fs::metadata(path).ok().map(|meta| Self::from_metadata(&meta))
+    }
+}
+
+/// When a path was marked, and the stamp it had right after DoIT's write landed.
+type Mark = (Instant, Option<FileStamp>);
+
+/// The files DoIT itself is writing or just wrote, so the watcher doesn't read them back as edits
+/// from another machine.
 #[derive(Clone, Default)]
 pub struct SelfWriteTracker {
-    recent: Arc<Mutex<HashMap<PathBuf, Instant>>>,
+    recent: Arc<Mutex<HashMap<PathBuf, Mark>>>,
 }
 
 impl SelfWriteTracker {
+    /// DoIT is about to write or remove `path`.
     pub fn mark(&self, path: &Path) {
+        self.record(path, None);
+    }
+
+    /// DoIT's write of `path` has landed: from now on only that exact version counts as its own.
+    pub fn mark_written(&self, path: &Path) {
+        self.record(path, FileStamp::of(path));
+    }
+
+    fn record(&self, path: &Path, stamp: Option<FileStamp>) {
         let key = normalize_watch_key(path);
         let now = Instant::now();
         let mut guard = self.recent.lock().unwrap_or_else(|e| e.into_inner());
-        guard.insert(key, now);
+        guard.insert(key, (now, stamp));
         if guard.len() > 128 {
-            guard.retain(|_, ts| now.duration_since(*ts) < Duration::from_secs(15));
+            guard.retain(|_, (ts, _)| now.duration_since(*ts) < Duration::from_secs(15));
         }
     }
 
+    /// Whether DoIT wrote or removed `path` within `window`.
     pub fn was_self_written(&self, path: &Path, window: Duration) -> bool {
+        self.entry_within(path, window).is_some()
+    }
+
+    /// Whether `path`, as it is now (`current`), is DoIT's own write. Within `window` of a write
+    /// that has landed, only the version DoIT wrote is: a sync client that delivers another
+    /// machine's edit a moment after a local save changes the stamp, and that edit must not be
+    /// taken for DoIT's own and lost.
+    pub fn is_own_version(&self, path: &Path, current: Option<&FileStamp>, window: Duration) -> bool {
+        match self.entry_within(path, window) {
+            Some(Some(written)) => current == Some(&written),
+            Some(None) => true,
+            None => false,
+        }
+    }
+
+    fn entry_within(&self, path: &Path, window: Duration) -> Option<Option<FileStamp>> {
         let key = normalize_watch_key(path);
         let guard = self.recent.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .get(&key)
-            .is_some_and(|ts| Instant::now().duration_since(*ts) <= window)
+            .filter(|(ts, _)| Instant::now().duration_since(*ts) <= window)
+            .map(|(_, stamp)| stamp.clone())
     }
 }
 
@@ -173,7 +229,7 @@ fn apply(mut job: Job, tracker: &SelfWriteTracker) {
             tracker.mark(path);
             let ok = write_atomically(path, content);
             if ok {
-                tracker.mark(path);
+                tracker.mark_written(path);
             }
             ok.then_some(path.as_path())
         }

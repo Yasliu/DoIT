@@ -1,6 +1,9 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Search, X } from "lucide-react";
+import {
+  MagnifyingGlassIcon as Search,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { EMOJI_CATEGORIES, EMOJI_LIST } from "../lib/emoji";
 import { cx } from "../lib/text";
 
@@ -82,6 +85,9 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
   } else {
     style = { ...style, right: 30, top: 90 };
   }
+
+  // Built only while open: its ~270 buttons cost every note that opened a frame of its animation.
+  if (!isOpen) return null;
 
   return createPortal(
     <div

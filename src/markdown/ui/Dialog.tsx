@@ -1,3 +1,5 @@
+import { XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "./ShelfIcon";
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
@@ -50,7 +52,7 @@ export function Dialog({ title, onClose, children, width = 440, placement = "cen
 
   return createPortal(
     <>
-      <div className="tm-scrim" style={{ animation: "tm-fade 160ms var(--ease) both" }} onMouseDown={onClose} />
+      <div className="tm-scrim" onMouseDown={onClose} />
       <div
         className={cn(
           "pointer-events-none fixed inset-0 z-[125] flex justify-center px-4",
@@ -63,14 +65,14 @@ export function Dialog({ title, onClose, children, width = 440, placement = "cen
           aria-modal="true"
           onKeyDown={trapTab}
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full"
-          style={{ maxWidth: width, animation: "tm-in 200ms var(--ease) both" }}
+          className="tm-pop pointer-events-auto w-full"
+          style={{ maxWidth: width, transitionDuration: "200ms" }}
         >
           <Frame title={title} foot={foot} className={cn("tm-layer px-[3ch] pb-6 pt-7", className)} surface="var(--background)">
             {!bare && (
               <span className="absolute right-[1.5ch] top-0 z-20 -translate-y-1/2 bg-background px-[0.5ch]">
                 <Glyph label="Close" size="sm" onClick={onClose}>
-                  ×
+                  <TextIcon icon={XIcon} />
                 </Glyph>
               </span>
             )}

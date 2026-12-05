@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Folder, Trash2 } from "lucide-react";
+import {
+  CheckIcon as Check,
+  CaretRightIcon as ChevronRight,
+  FolderIcon as Folder,
+  TrashIcon as Trash2,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { accentFor, cleanText, cx } from "../lib/text";
 
@@ -91,12 +96,11 @@ export function ContextMenu({
             className="flex h-8 w-full items-center justify-between rounded-[8px] px-2 text-[12px] text-ink-2 transition-colors duration-150 hover:bg-white/[0.08] hover:text-white"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Folder size={12.5} strokeWidth={1.8} className="shrink-0 text-white/70" />
+              <Folder size={12.5} className="shrink-0 text-white/70" />
               <span className="truncate">Move to shelf</span>
             </div>
             <ChevronRight
               size={12}
-              strokeWidth={2}
               className={cx(
                 "shrink-0 text-white/40 transition-transform duration-150",
                 shelfSubmenuOpen && "rotate-90",
@@ -129,7 +133,7 @@ export function ContextMenu({
                       <span className="size-[5px] shrink-0 rounded-full" style={{ backgroundColor: accent }} />
                       <span className="truncate">{cleanText(shelf)}</span>
                     </div>
-                    {isCurrent && <Check size={11} strokeWidth={2.4} className="shrink-0 text-white" />}
+                    {isCurrent && <Check size={11} weight="bold" className="shrink-0 text-white" />}
                   </button>
                 );
               })}
@@ -148,7 +152,7 @@ export function ContextMenu({
           }}
           className="flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-[12px] text-ink-3 transition-colors duration-150 hover:bg-red-500/15 hover:text-red-400 group/del"
         >
-          <Trash2 size={12.5} strokeWidth={1.8} className="shrink-0 text-ink-4 group-hover/del:text-red-400" />
+          <Trash2 size={12.5} className="shrink-0 text-ink-4 group-hover/del:text-red-400" />
           <span className="truncate">Delete note</span>
         </button>
       </div>

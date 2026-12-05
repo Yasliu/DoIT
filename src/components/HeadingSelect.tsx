@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown } from "lucide-react";
+import {
+  CheckIcon as Check,
+  CaretDownIcon as ChevronDown,
+} from "@phosphor-icons/react";
 import { getHeadingLevel } from "../lib/format";
 import { cx } from "../lib/text";
 
@@ -118,7 +121,7 @@ export function HeadingSelect({ editorRef, onSelect, compact = false, large = fa
         <span className="whitespace-nowrap transition-all duration-200 ease-out">
           {compact ? current.shortLabel : current.label}
         </span>
-        <ChevronDown size={large ? 11 : (compact ? 9 : 10)} strokeWidth={2} className={cx("transition-transform duration-200 shrink-0", open && "rotate-180")} />
+        <ChevronDown size={large ? 11 : (compact ? 9 : 10)} className={cx("transition-transform duration-200 shrink-0", open && "rotate-180")} />
       </button>
 
       {open && createPortal(

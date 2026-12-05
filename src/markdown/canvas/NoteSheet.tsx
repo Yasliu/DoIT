@@ -1,10 +1,13 @@
+import { ArrowCounterClockwiseIcon, ArrowsInIcon, ArrowsOutIcon, CheckCircleIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import type { NoteItem } from "../../api/tauriBridge";
 import { tauriApi } from "../../api/tauriBridge";
 import { fontStack } from "../editor/fonts";
 import { EditorOverlays, NoteBody, NoteGallery, Toolbar, useNoteEditor, useZoom } from "../editor";
 import { contentToMarkdown, placeCaretAtEditorStart } from "../../lib/format";
-import { shelfMark } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { extractNoteTags } from "../../lib/tags";
 import { dailyNoteTitle, extractCarryOverTasks, findLatestPriorDailyNote, isDailyNote } from "../../lib/templates";
 import { cleanText, fullStamp, uid } from "../../lib/text";
@@ -256,13 +259,10 @@ export function NoteSheet({
     if (!clean.source_path) commitRef.current(clean);
 
     if (frame.current) frame.current.style.pointerEvents = "none";
-    setPhase("in");
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        onClosing?.();
-        setPhase("out");
-      }),
-    );
+    // Straight to "out": a transition takes its timing from the new style, so leaving "settled"
+    // (no transition) needs no intermediate frame.
+    onClosing?.();
+    setPhase("out");
     phaseTimer.current = window.setTimeout(() => onClose(), 275);
   };
   closeRef.current = close;
@@ -324,13 +324,13 @@ export function NoteSheet({
 
   const shelfItems: MenuItem[] = shelves.map((shelf) => ({
     key: shelf,
-    glyph: shelfMark(shelf),
+    glyph: <ShelfIcon shelf={shelf} />,
     label: cleanText(shelf),
     hint: shelf === draft.category ? "•" : undefined,
     run: () => edit({ category: shelf }),
   }));
   const addShelf = () => {
-    const name = newShelf.trim().slice(0, 24);
+    const name = newShelf.trim().slice(0, SHELF_NAME_MAX);
     if (!name) return;
     edit({ category: name });
     setNewShelf("");
@@ -376,21 +376,21 @@ export function NoteSheet({
           <span className="absolute right-[1.5ch] top-0 z-20 flex -translate-y-1/2 items-center gap-[0.25ch] bg-background px-[0.6ch]">
             {!external && onSettledChange && (
               <Glyph label={draft.is_settled ? "Bring back to its shelf" : "Settle: put away, search still finds it"} size={isMaximized ? "lg" : "md"} onClick={toggleSettled}>
-                {draft.is_settled ? "↺" : "✓"}
+                {draft.is_settled ? <TextIcon icon={ArrowCounterClockwiseIcon} /> : <TextIcon icon={CheckCircleIcon} />}
               </Glyph>
             )}
             {!external && (
               <Glyph label="Delete note" variant="danger" size={isMaximized ? "lg" : "md"} onClick={() => setShowDeleteConfirm(true)}>
-                ⌫
+                <TextIcon icon={TrashIcon} />
               </Glyph>
             )}
             {onToggleMaximize && (
               <Glyph label={isMaximized ? "Restore the drawer" : "Full size"} size={isMaximized ? "lg" : "md"} onClick={onToggleMaximize}>
-                {isMaximized ? "⤡" : "⤢"}
+                {isMaximized ? <TextIcon icon={ArrowsInIcon} /> : <TextIcon icon={ArrowsOutIcon} />}
               </Glyph>
             )}
             <Glyph label="Close note (Esc)" size={isMaximized ? "lg" : "md"} onClick={close}>
-              ×
+              <TextIcon icon={XIcon} />
             </Glyph>
           </span>
 
@@ -429,7 +429,7 @@ export function NoteSheet({
                   isMaximized ? "h-10 text-[16px]" : "h-9 text-[15px]",
                 )}
               >
-                <span className="text-graph-accent">{shelfMark(draft.category)}</span>
+                <span className="text-graph-accent"><ShelfIcon shelf={draft.category} /></span>
                 <span className="max-w-[24ch] truncate">{cleanText(draft.category)}</span>
                 <span className="text-graph-frame">▾</span>
               </button>
@@ -618,7 +618,7 @@ export function NoteSheet({
           activeKey={draft.category}
           footer={
             <div className="tm-rule-t mt-1 px-[1.5ch] pt-2">
-              <Field data-own-keys value={newShelf} onChange={(e) => setNewShelf(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addShelf()} placeholder="new shelf" prompt="+" maxLength={24} />
+              <Field data-own-keys value={newShelf} onChange={(e) => setNewShelf(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addShelf()} placeholder="new shelf" prompt="+" maxLength={SHELF_NAME_MAX} />
             </div>
           }
         />
@@ -627,7 +627,7 @@ export function NoteSheet({
       {showDeleteConfirm && (
         <Confirm
           title="delete note"
-          body={`“${cleanText(draft.title) || "Untitled"}” goes from your notes folder. You can undo right after.`}
+          body={`“${cleanText(draft.title) || "Untitled"}” moves to trash for 30 days.`}
           confirmLabel="delete"
           onCancel={() => setShowDeleteConfirm(false)}
           onConfirm={() => {

@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import { createPortal } from "react-dom";
 import { useDialogPlacement } from "./ModernPalette";
-import { FolderInput, X } from "lucide-react";
+import {
+  ArrowSquareInIcon as FolderInput,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { CATEGORY_ICONS } from "../../lib/categoryIcons";
 import { ShelfIconGrid, suggestShelfIcon } from "./ShelfIcons";
 
@@ -69,7 +73,7 @@ export function ModernNewShelfDialog({ shelves, onClose, onCreate, onImportFolde
           <input
             autoFocus
             value={name}
-            maxLength={24}
+            maxLength={SHELF_NAME_MAX}
             placeholder="Name"
             aria-label="Shelf name"
             aria-invalid={taken}

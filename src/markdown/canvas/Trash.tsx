@@ -21,12 +21,7 @@ export function Trash({ items, onRestore, onDeleteForever, onEmptyTrash }: Trash
     <div className="h-full overflow-y-auto" style={{ scrollbarGutter: "stable" }}>
       <div className="mx-auto w-full max-w-[960px] px-12 pb-32 pt-12">
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-[24px] font-semibold leading-tight">Trash</h1>
-            <p className="mt-1 text-[13px] text-graph-muted">
-              Deleted notes stay recoverable for 30 days before permanent removal.
-            </p>
-          </div>
+          <h1 className="text-[24px] font-semibold leading-tight">Trash</h1>
 
           {items.length > 0 && (
             <div className="flex items-center gap-2">
@@ -56,7 +51,7 @@ export function Trash({ items, onRestore, onDeleteForever, onEmptyTrash }: Trash
           <Frame title="recoverable notes" meta={items.length > 0 ? `${items.length}` : undefined} className="p-6 pt-8">
             {items.length === 0 ? (
               <p className="py-6 text-[13px] text-graph-muted">
-                Trash is empty. Notes you delete wait here for 30 days before removal.
+                Trash is empty. Deleted notes stay here for 30 days.
               </p>
             ) : (
               <div className="divide-y divide-[var(--graph-faint)]">

@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { ArrowLeft, RotateCcw, Trash2 } from "lucide-react";
+import {
+  ArrowLeftIcon as ArrowLeft,
+  ArrowCounterClockwiseIcon as RotateCcw,
+  TrashIcon as Trash2,
+} from "@phosphor-icons/react";
 import type { TrashItem } from "../api/tauriBridge";
 import { cleanText, relativeShort } from "../lib/text";
 
@@ -32,9 +36,6 @@ export function TrashPanel({
           Notes
         </button>
         <h1 className="text-[15px] font-semibold text-ink-1">Trash</h1>
-        <span className="hidden text-[12px] text-ink-3 sm:inline">
-          · Kept for 30 days before automatic removal
-        </span>
 
         {items.length > 0 && (
           <div className="ml-auto flex items-center gap-2">
@@ -77,7 +78,7 @@ export function TrashPanel({
           <div className="ui-overview-card flex flex-col items-start gap-2 py-12 text-left">
             <p className="text-[15px] font-medium text-ink-2">Trash is empty.</p>
             <p className="text-[12.5px] text-ink-3">
-              Deleted notes wait safely here for 30 days in case you want them back.
+              Deleted notes stay here for 30 days.
             </p>
           </div>
         ) : (

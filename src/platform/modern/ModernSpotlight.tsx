@@ -1,5 +1,16 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
-import { BarChart3, CalendarDays, FileText, FolderPlus, Hash, LayoutGrid, PanelBottomOpen, Settings, SquarePen, Trash2 } from "lucide-react";
+import {
+  ChartBarIcon as BarChart3,
+  CalendarDotsIcon as CalendarDays,
+  FileTextIcon as FileText,
+  FolderPlusIcon as FolderPlus,
+  HashIcon as Hash,
+  SquaresFourIcon as LayoutGrid,
+  SquareHalfBottomIcon as PanelBottomOpen,
+  GearIcon as Settings,
+  NotePencilIcon as SquarePen,
+  TrashIcon as Trash2,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { CATEGORY_ICONS, getCategoryIconName } from "../../lib/categoryIcons";
 import { TABLE_META_RE } from "../../lib/format";

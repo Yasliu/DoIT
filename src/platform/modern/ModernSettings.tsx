@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, Check, ChevronRight, ExternalLink, FolderOpen, Monitor, Moon, RefreshCw, Sparkles, Sun } from "lucide-react";
+import {
+  ArrowLeftIcon as ArrowLeft,
+  CheckIcon as Check,
+  CaretRightIcon as ChevronRight,
+  ArrowSquareOutIcon as ExternalLink,
+  FolderOpenIcon as FolderOpen,
+  MonitorIcon as Monitor,
+  MoonIcon as Moon,
+  ArrowsClockwiseIcon as RefreshCw,
+  SparkleIcon as Sparkles,
+  SunIcon as Sun,
+} from "@phosphor-icons/react";
 import { CURRENT_VERSION } from "../../App";
 import { AppSettings, DEFAULT_SETTINGS, settingsChanges, tauriApi } from "../../api/tauriBridge";
 import { BLOCKS_STRUCTURE_SHORTCUT_ROWS, TEXT_MARKS_SHORTCUT_ROWS } from "../../lib/shortcuts";
@@ -340,7 +351,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
               Use the default folder
             </button>
           </p>
-          <Row label="Rescan the folder" hint={scan.message ?? "Live folder watching is active; rescan anytime to force a full refresh."}>
+          <Row label="Rescan the folder" hint={scan.message}>
             <button type="button" className="btn" onClick={() => void rescan()} disabled={scan.busy}>
               <RefreshCw size={14} className={scan.busy ? "animate-spin" : undefined} />
               Rescan
@@ -450,7 +461,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
             {typingOpen ? "Hide the syntax list" : `Show ${TYPING_SHORTCUTS.length} typing shortcuts`}
           </button>
           <div
-            className="grid transition-[grid-template-rows] duration-300 ease-[var(--ease-out)]"
+            className="grid transition-[grid-template-rows] duration-200 ease-[var(--ease-out)]"
             style={{ gridTemplateRows: typingOpen ? "1fr" : "0fr" }}
           >
             <div className="min-h-0 overflow-hidden">

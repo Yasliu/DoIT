@@ -1,7 +1,11 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
-import { X, Image as ImageIcon, Check } from "lucide-react";
+import {
+  XIcon as X,
+  ImageIcon as ImageIcon,
+  CheckIcon as Check,
+} from "@phosphor-icons/react";
 
 interface EditImageModalProps {
   isOpen: boolean;
@@ -139,7 +143,7 @@ export function EditImageModal({
                 type="submit"
                 className="flex items-center gap-1.5 h-7 rounded-lg bg-white px-3 text-[11.5px] font-medium text-black hover:bg-white/90 transition-all cursor-pointer shadow-sm"
               >
-                <Check size={12} strokeWidth={2.5} />
+                <Check size={12} weight="bold" />
                 <span>Save</span>
               </button>
             </div>

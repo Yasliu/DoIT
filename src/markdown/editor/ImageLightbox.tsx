@@ -1,3 +1,5 @@
+import { MinusIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyImageToClipboard, openExternalUrl } from "../../lib/format";
@@ -35,6 +37,8 @@ export function ImageLightbox({ src, onClose }: ImageLightboxProps) {
     natH: 0,
     fitScale: 1,
   });
+  /** The size and offset last painted, where an animated zoom starts from. */
+  const shown = useRef({ w: 0, x: 0, y: 0 });
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -72,12 +76,21 @@ export function ImageLightbox({ src, onClose }: ImageLightboxProps) {
     const targetW = Math.round(baseW * st.zoom);
     const targetH = Math.round(baseH * st.zoom);
 
-    img.style.transition = animate ? "transform 140ms ease-out, width 140ms ease-out, height 140ms ease-out" : "none";
+    const prev = shown.current;
     img.style.width = `${targetW}px`;
     img.style.height = `${targetH}px`;
     img.style.maxWidth = "none";
     img.style.maxHeight = "none";
+    if (animate && prev.w > 0 && prev.w !== targetW) {
+      // The size snaps and a transform carries the image from where it was, so only transform
+      // animates: animating width and height re-laid out the image on every frame.
+      img.style.transition = "none";
+      img.style.transform = `translate3d(${prev.x}px, ${prev.y}px, 0) scale(${prev.w / targetW})`;
+      void img.offsetWidth;
+    }
+    img.style.transition = animate ? "transform 140ms cubic-bezier(0.23, 1, 0.32, 1)" : "none";
     img.style.transform = `translate3d(${st.x}px, ${st.y}px, 0)`;
+    shown.current = { w: targetW, x: st.x, y: st.y };
 
     if (labelRef.current) {
       const isNative = Math.abs(st.zoom * st.fitScale - 1) < 0.05;
@@ -261,13 +274,13 @@ export function ImageLightbox({ src, onClose }: ImageLightboxProps) {
     >
       <div className="tm-layer graph-frame z-20 mb-3 flex items-center gap-[1ch] px-[1ch] py-1" onPointerDown={(e) => e.stopPropagation()}>
         <Glyph label="Zoom out" size="sm" onClick={() => zoomAt(1 / 1.25, null, null, true)}>
-          −
+          <TextIcon icon={MinusIcon} />
         </Glyph>
         <span ref={labelRef} className="w-[6ch] text-center text-[11px] tabular-nums">
           100%
         </span>
         <Glyph label="Zoom in" size="sm" onClick={() => zoomAt(1.25, null, null, true)}>
-          +
+          <TextIcon icon={PlusIcon} />
         </Glyph>
         <Btn onClick={toggleNative} title="Original pixels, or fit" className="h-6 text-[11px]">
           1:1
@@ -280,7 +293,7 @@ export function ImageLightbox({ src, onClose }: ImageLightboxProps) {
         </Btn>
         <span className="text-graph-frame">│</span>
         <Glyph label="Close preview (Esc)" size="sm" onClick={onClose}>
-          ×
+          <TextIcon icon={XIcon} />
         </Glyph>
       </div>
 

@@ -1,6 +1,15 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { CircleCheck, ClipboardCopy, Copy, FolderInput, Maximize2, PanelRightOpen, Trash2, Undo2 } from "lucide-react";
+import {
+  CheckCircleIcon as CircleCheck,
+  ClipboardTextIcon as ClipboardCopy,
+  CopyIcon as Copy,
+  ArrowSquareInIcon as FolderInput,
+  ArrowsOutIcon as Maximize2,
+  SidebarSimpleIcon as PanelRightOpen,
+  TrashIcon as Trash2,
+  ArrowUUpLeftIcon as Undo2,
+} from "@phosphor-icons/react";
 
 interface ModernNoteMenuProps {
   x: number;

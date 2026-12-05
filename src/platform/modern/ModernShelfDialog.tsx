@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import { useDialogPlacement } from "./ModernPalette";
-import { X } from "lucide-react";
+import {
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { getCategoryIconName, renameCategoryIcon, removeCategoryIcon, setCategoryIcon } from "../../lib/categoryIcons";
 import { cleanText } from "../../lib/text";
 import { ShelfIconGrid } from "./ShelfIcons";
@@ -67,7 +70,7 @@ export function ModernShelfDialog({ shelf, onClose, onRename, onDelete }: Modern
           <input
             autoFocus
             value={name}
-            maxLength={28}
+            maxLength={SHELF_NAME_MAX}
             aria-label="Shelf name"
             onChange={(e) => {
               setName(e.target.value);

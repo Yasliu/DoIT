@@ -1,26 +1,26 @@
 import { useEffect, useState } from "react";
 import {
-  AlertCircle,
-  ArrowLeft,
-  Bug,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  Command,
-  ExternalLink,
-  Folder,
-  FolderSearch,
-  HardDrive,
-  Layers,
-  PanelRightClose,
-  RefreshCw,
-  RotateCcw,
-  ScanLine,
-  Sparkles,
-  Square,
-  Table,
-  Type,
-} from "lucide-react";
+  WarningCircleIcon as AlertCircle,
+  ArrowLeftIcon as ArrowLeft,
+  BugIcon as Bug,
+  CheckIcon as Check,
+  CheckCircleIcon as CheckCircle2,
+  CaretDownIcon as ChevronDown,
+  CommandIcon as Command,
+  ArrowSquareOutIcon as ExternalLink,
+  FolderIcon as Folder,
+  MagnifyingGlassIcon as FolderSearch,
+  HardDriveIcon as HardDrive,
+  StackIcon as Layers,
+  ArrowLineRightIcon as PanelRightClose,
+  ArrowsClockwiseIcon as RefreshCw,
+  ArrowCounterClockwiseIcon as RotateCcw,
+  ScanIcon as ScanLine,
+  SparkleIcon as Sparkles,
+  SquareIcon as Square,
+  TableIcon as Table,
+  TextTIcon as Type,
+} from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
 import { CURRENT_VERSION } from "../App";
 import { AppSettings, DEFAULT_SETTINGS, tauriApi } from "../api/tauriBridge";
@@ -89,7 +89,7 @@ function CollapsibleShortcutCategory({
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
           className="text-white/40 shrink-0 ml-3"
         >
-          <ChevronDown size={17} strokeWidth={2} />
+          <ChevronDown size={17} />
         </motion.div>
       </button>
 
@@ -131,7 +131,7 @@ function BugReportSection() {
       >
         <div className="flex items-center gap-3.5">
           <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-white group-hover:bg-white/[0.12] transition-colors">
-            <Bug size={17} strokeWidth={1.8} />
+            <Bug size={17} />
           </div>
           <div>
             <h2 className="text-[14px] font-semibold text-ink-1 group-hover:text-white transition-colors">
@@ -340,7 +340,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
         >
           {saved ? (
             <>
-              <Check size={13} strokeWidth={2.5} />
+              <Check size={13} weight="bold" />
               <span>Saved</span>
             </>
           ) : (
@@ -354,7 +354,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
         <section className="glass rounded-[20px] p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] border border-white/10">
           <div className="flex items-start gap-3">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-white">
-              <Layers size={17} strokeWidth={1.8} />
+              <Layers size={17} />
             </div>
             <div className="flex-1 min-w-0">
               <h2 className="text-[14px] font-semibold text-ink-1">
@@ -429,7 +429,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
         <section className="glass rounded-[20px] p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] border border-white/10">
           <div className="flex items-start gap-3">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-white">
-              <Folder size={17} strokeWidth={1.8} />
+              <Folder size={17} />
             </div>
             <div className="flex-1 min-w-0">
               <h2 className="text-[14px] font-semibold text-ink-1">
@@ -483,7 +483,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
         <section className="glass rounded-[20px] p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] border border-white/10">
           <div className="flex items-start gap-3">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-white">
-              <PanelRightClose size={17} strokeWidth={1.8} />
+              <PanelRightClose size={17} />
             </div>
             <div className="flex-1 min-w-0">
               <h2 className="text-[14px] font-semibold text-ink-1">
@@ -540,7 +540,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
         <section className="glass rounded-[20px] p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] border border-white/10">
           <div className="flex items-start gap-3">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-white">
-              <ScanLine size={17} strokeWidth={1.8} />
+              <ScanLine size={17} />
             </div>
             <div className="flex-1 min-w-0">
               <h2 className="text-[14px] font-semibold text-ink-1">

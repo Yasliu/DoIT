@@ -1,5 +1,6 @@
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import { useMemo, useState } from "react";
-import { shelfMark } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { cleanText } from "../../lib/text";
 import { Btn, Kbd, Palette, type PaletteItem } from "../ui";
 
@@ -20,6 +21,8 @@ interface ShelfPickerProps {
   onClose: () => void;
   onPick: (choice: ShelfChoice) => void;
   subbar?: React.ReactNode;
+  /** Keys the dialog handles itself while the field has focus (the subbar's); true when used. */
+  onKey?: (event: React.KeyboardEvent<HTMLInputElement>) => boolean;
   /** A second action on the highlighted shelf, run by Ctrl+`key` or its footer button. */
   secondary?: { label: string; key: string; run: (choice: ShelfChoice) => void };
 }
@@ -28,13 +31,14 @@ interface ShelfPickerProps {
 export function ShelfPicker(props: ShelfPickerProps) {
   const { shelves, exclude, onPick, secondary } = props;
   const [query, setQuery] = useState("");
-  const q = query.trim();
+  // A name typed here becomes a new shelf: never longer than one can be.
+  const q = query.trim().slice(0, SHELF_NAME_MAX);
 
   const items = useMemo<PaletteItem[]>(() => {
     const ordered = [...shelves.filter((s) => s.toLowerCase() !== "uncategorized"), "Uncategorized"].filter((s) => s.toLowerCase() !== exclude?.toLowerCase());
     const list: PaletteItem[] = ordered
       .filter((shelf) => cleanText(shelf).toLowerCase().includes(q.toLowerCase()))
-      .map((shelf) => ({ key: shelf, lead: shelfMark(shelf), label: cleanText(shelf), run: () => onPick({ shelf, created: false }) }));
+      .map((shelf) => ({ key: shelf, lead: <ShelfIcon shelf={shelf} />, label: cleanText(shelf), run: () => onPick({ shelf, created: false }) }));
     if (q && !shelves.some((shelf) => cleanText(shelf).toLowerCase() === q.toLowerCase())) {
       list.push({ key: `new:${q}`, lead: "+", label: `new shelf “${q}”`, run: () => onPick({ shelf: q, created: true }) });
     }
@@ -56,6 +60,7 @@ export function ShelfPicker(props: ShelfPickerProps) {
       subbar={props.subbar}
       empty="no shelves to choose"
       onKey={(e, active) => {
+        if (props.onKey?.(e)) return true;
         if (!secondary || !e.ctrlKey || e.key.toLowerCase() !== secondary.key) return false;
         e.preventDefault();
         const choice = choiceOf(active);

@@ -45,6 +45,7 @@ export function Menu({ at, items, onClose, title, width = 230, header, footer, c
   const [index, setIndex] = useState(() => Math.max(0, activeKey ? items.findIndex((item) => item.key === activeKey) : 0));
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number }>({ left: -9999, top: -9999, maxHeight: 480 });
   const layer = useLayer(onClose);
+  const entered = useRef(false);
 
   useLayoutEffect(() => {
     const height = box.current?.offsetHeight ?? 240;
@@ -56,6 +57,18 @@ export function Menu({ at, items, onClose, title, width = 230, header, footer, c
     const fits = below + height <= window.innerHeight - 8;
     const top = fits ? below : Math.max(8, above);
     setPos({ left: Math.max(8, Math.min(x, window.innerWidth - w - 8)), top, maxHeight: window.innerHeight - 16 });
+    const el = box.current;
+    if (el && !entered.current) {
+      // Enters once placed, from the side its anchor is on: down from a trigger above, up from one below.
+      entered.current = true;
+      el.style.transition = "none";
+      el.style.opacity = "0";
+      el.style.transform = `translateY(${fits ? -6 : 6}px)`;
+      void el.offsetWidth;
+      el.style.transition = "opacity 140ms var(--ease), transform 140ms var(--ease)";
+      el.style.opacity = "";
+      el.style.transform = "";
+    }
   }, [at, width, items.length]);
 
   const enabled = items.map((item, i) => (item.disabled ? -1 : i)).filter((i) => i >= 0);
@@ -111,7 +124,7 @@ export function Menu({ at, items, onClose, title, width = 230, header, footer, c
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         className="fixed z-[131]"
-        style={{ left: pos.left, top: pos.top, width: Math.min(width, window.innerWidth - 16), animation: "tm-in 140ms var(--ease) both" }}
+        style={{ left: pos.left, top: pos.top, width: Math.min(width, window.innerWidth - 16) }}
       >
         <Frame title={title} variant="box" className={cn("tm-layer flex flex-col py-2", title && "pt-3.5", className)} surface="var(--background)">
           {header}

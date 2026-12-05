@@ -15,9 +15,8 @@ export function ReleaseLog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="what's new" onClose={onClose} width={620}>
       <Changelog version={`v${APP_VERSION}`} frame="none">
-        <Change type="add">Export any open note directly to a white A4 PDF (including embedded images, highlights, checklists, and adaptive wide tables) while leaving the original Markdown untouched.</Change>
-        <Change type="change">Smoother scrolling across the notes canvas and inside open note editors.</Change>
-        <Change type="fix">Synchronized Modern editor drawer open and close transitions.</Change>
+        <Change type="add">Save any open note as an A4 PDF, with its images, checklists and wide tables. The Markdown file stays as it is.</Change>
+        <Change type="change">Smoother scrolling on the canvas and inside open notes.</Change>
       </Changelog>
       <div className="tm-rule-t mt-6 flex items-center justify-between pt-5">
         <Btn variant="ghost" onClick={openChangelog}>

@@ -1,5 +1,8 @@
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import { useMemo, useState, type ReactNode } from "react";
-import { FolderPlus } from "lucide-react";
+import {
+  FolderPlusIcon as FolderPlus,
+} from "@phosphor-icons/react";
 import { cleanText } from "../../lib/text";
 import { FIRST_SHELF_LINE, ModernPalette, SEARCH_FIELD, type PaletteItem } from "./ModernPalette";
 import { shelfIcon } from "./ModernSpotlight";
@@ -24,6 +27,8 @@ interface ModernShelfPickerProps {
   onClose: () => void;
   onPick: (choice: ShelfChoice) => void;
   subbar?: ReactNode;
+  /** Keys the dialog handles itself while the field has focus (the subbar's); true when used. */
+  onKey?: (event: React.KeyboardEvent<HTMLInputElement>) => boolean;
   /** A second action on the highlighted shelf, run by Ctrl+`key` or its footer button. */
   secondary?: { label: string; icon: ReactNode; key: string; run: (choice: ShelfChoice) => void };
 }
@@ -32,7 +37,8 @@ interface ModernShelfPickerProps {
 export function ModernShelfPicker(props: ModernShelfPickerProps) {
   const { shelves, exclude, onPick, secondary } = props;
   const [query, setQuery] = useState("");
-  const q = query.trim();
+  // A name typed here becomes a new shelf: never longer than one can be.
+  const q = query.trim().slice(0, SHELF_NAME_MAX);
 
   const items = useMemo<PaletteItem[]>(() => {
     const ordered = [...shelves.filter((s) => s.toLowerCase() !== "uncategorized"), "Uncategorized"].filter(
@@ -79,6 +85,7 @@ export function ModernShelfPicker(props: ModernShelfPickerProps) {
       topSelector={FIRST_SHELF_LINE}
       empty="No shelves to choose"
       onKey={(e, active) => {
+        if (props.onKey?.(e)) return true;
         if (!secondary || !e.ctrlKey || e.key.toLowerCase() !== secondary.key) return false;
         e.preventDefault();
         const choice = choiceOf(active);

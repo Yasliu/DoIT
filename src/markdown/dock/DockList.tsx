@@ -1,5 +1,9 @@
+import { FunnelSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
+import { useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
-import { shelfMark } from "../../lib/shelfMarks";
+import { useGrowingList } from "../../hooks/useGrowingList";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { cleanText, relativeShort } from "../../lib/text";
 import { Field, Glyph } from "../ui";
 
@@ -19,6 +23,8 @@ interface DockListProps {
 /** The dock's home: a search line, an optional shelf filter, and the notes, newest first. */
 export function DockList(props: DockListProps) {
   const { notes, shelves, filter, shelf } = props;
+  const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
+  const shown = useGrowingList(notes.length, sentinel);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-[1ch] px-[2ch]">
@@ -40,13 +46,13 @@ export function DockList(props: DockListProps) {
           end={
             filter ? (
               <Glyph label="Clear search" size="sm" onClick={() => props.onFilter("")}>
-                ×
+                <TextIcon icon={XIcon} />
               </Glyph>
             ) : undefined
           }
         />
         <Glyph label="Filter by shelf" on={props.shelvesOpen || !!shelf} onClick={props.onToggleShelves} aria-expanded={props.shelvesOpen}>
-          ▾
+          <TextIcon icon={FunnelSimpleIcon} />
         </Glyph>
       </div>
 
@@ -57,7 +63,7 @@ export function DockList(props: DockListProps) {
             return (
               <button key={name ?? "__all__"} type="button" role="radio" aria-checked={on} onClick={() => props.onShelf(name)} className="tm-choice text-[13px]">
                 <span className="tm-mark">{on ? "(•)" : "( )"}</span>
-                {name === null ? "all" : `${shelfMark(name)} ${cleanText(name)}`}
+                {name === null ? "all" : <><ShelfIcon shelf={name} /> {cleanText(name)}</>}
               </button>
             );
           })}
@@ -68,7 +74,7 @@ export function DockList(props: DockListProps) {
         {notes.length === 0 ? (
           <p className="px-[2ch] py-6 text-graph-muted">{filter ? "No matches." : "No notes yet."}</p>
         ) : (
-          notes.map((note) => (
+          notes.slice(0, shown).map((note) => (
             <button
               key={note.id}
               type="button"
@@ -76,7 +82,7 @@ export function DockList(props: DockListProps) {
               onContextMenu={(e) => props.onNoteMenu(e, note)}
               className="group flex h-10 w-full items-center gap-[1.5ch] px-[2ch] text-left hover:bg-invert hover:text-background"
             >
-              <span className="w-[2ch] shrink-0 text-center text-graph-accent group-hover:text-background">{shelfMark(note.category)}</span>
+              <span className="w-[2ch] shrink-0 text-center text-graph-accent group-hover:text-background"><ShelfIcon shelf={note.category} /></span>
               <span className="min-w-0 flex-1 truncate">{cleanText(note.title) || "Untitled"}</span>
               <span className="shrink-0 text-[12px] tabular-nums text-graph-muted group-hover:text-background">
                 {note.is_settled ? "✓ " : ""}
@@ -85,6 +91,7 @@ export function DockList(props: DockListProps) {
             </button>
           ))
         )}
+        <div ref={setSentinel} aria-hidden="true" />
       </div>
     </div>
   );

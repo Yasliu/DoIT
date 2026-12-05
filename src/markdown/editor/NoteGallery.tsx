@@ -37,7 +37,7 @@ export function NoteGallery({ editor, variant }: { editor: NoteEditor; variant: 
             <img
               src={src}
               alt=""
-              className={cx("w-full h-full transition-transform duration-200 group-hover:scale-105", sheet ? "object-cover" : "object-contain")}
+              className={cx("w-full h-full transition-transform duration-200 ease-[var(--ease)] group-hover:scale-105", sheet ? "object-cover" : "object-contain")}
               onError={(event) => {
                 const parent = event.currentTarget.parentElement;
                 if (parent) parent.style.display = "none";

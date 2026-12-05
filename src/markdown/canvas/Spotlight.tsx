@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { TABLE_META_RE } from "../../lib/format";
-import { shelfMark } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { computeWorkspaceTags, noteHasTag } from "../../lib/tags";
 import { cleanText, relativeShort } from "../../lib/text";
 import { Kbd, Palette, type PaletteItem } from "../ui";
@@ -62,7 +62,7 @@ export function Spotlight(props: SpotlightProps) {
     const noteItem = (note: NoteItem, detail?: ReactNode): PaletteItem => ({
       key: `note:${note.id}`,
       section: q ? "notes" : "recent",
-      lead: shelfMark(note.category),
+      lead: <ShelfIcon shelf={note.category} />,
       label: highlight(cleanText(note.title) || "Untitled", q),
       detail,
       meta: relativeShort(note.last_edited),
@@ -105,7 +105,7 @@ export function Spotlight(props: SpotlightProps) {
       .map((shelf) => ({
         key: `shelf:${shelf ?? "__all__"}`,
         section: "shelves",
-        lead: shelf === null ? "*" : shelfMark(shelf),
+        lead: <ShelfIcon shelf={shelf} />,
         label: highlight(shelf === null ? "all notes" : cleanText(shelf), q),
         meta: `${props.notes.filter((n) => !n.is_settled && (shelf === null || n.category === shelf)).length}`,
         run: close(() => props.onOpenShelf(shelf)),

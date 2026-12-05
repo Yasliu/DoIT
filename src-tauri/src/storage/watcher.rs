@@ -1,22 +1,16 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::writer::{normalize_watch_key, SelfWriteTracker};
+use super::writer::{normalize_watch_key, FileStamp, SelfWriteTracker};
 use super::StorageManager;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(2000);
 const SETTLE_DELAY: Duration = Duration::from_millis(250);
 const SELF_WRITE_WINDOW: Duration = Duration::from_millis(3000);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileStamp {
-    pub len: u64,
-    pub modified_ns: i128,
-}
 
 pub fn is_ignored_sync_filename(name: &str) -> bool {
     let trimmed = name.trim();
@@ -61,19 +55,7 @@ pub fn scan_dir_snapshot(dir: &Path) -> HashMap<PathBuf, FileStamp> {
         let Ok(meta) = fs::metadata(&path) else {
             continue;
         };
-        let modified_ns = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos() as i128)
-            .unwrap_or(0);
-        map.insert(
-            normalize_watch_key(&path),
-            FileStamp {
-                len: meta.len(),
-                modified_ns,
-            },
-        );
+        map.insert(normalize_watch_key(&path), FileStamp::from_metadata(&meta));
     }
     map
 }
@@ -89,7 +71,7 @@ pub fn diff_snapshots(
 
     for (path, stamp) in curr {
         let modified = prev.get(path) != Some(stamp);
-        if modified && !tracker.was_self_written(path, window) {
+        if modified && !tracker.is_own_version(path, Some(stamp), window) {
             changed.push(path.clone());
         }
     }
@@ -154,7 +136,7 @@ fn run_loop(app: AppHandle) {
 
         let final_changed: Vec<PathBuf> = changed
             .into_iter()
-            .filter(|p| p.is_file() && !tracker.was_self_written(p, SELF_WRITE_WINDOW))
+            .filter(|p| p.is_file() && !tracker.is_own_version(p, FileStamp::of(p).as_ref(), SELF_WRITE_WINDOW))
             .collect();
         let final_removed: Vec<PathBuf> = removed
             .into_iter()
@@ -177,6 +159,29 @@ fn run_loop(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_from_another_machine_just_after_a_save_is_not_taken_for_ours() {
+        let tracker = SelfWriteTracker::default();
+        let dir = std::env::temp_dir().join(format!("doit-watch-race-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = normalize_watch_key(&dir.join("Work - Plan - 2026-12-05 - 0.md"));
+
+        let before = scan_dir_snapshot(&dir);
+        fs::write(&path, "our save").unwrap();
+        tracker.mark_written(&path);
+        let ours = scan_dir_snapshot(&dir);
+        let window = Duration::from_secs(3);
+        assert!(diff_snapshots(&before, &ours, &tracker, window).0.is_empty());
+
+        // A second later the sync client delivers the other machine's edit of the same file.
+        fs::write(&path, "their edit, a little longer").unwrap();
+        let theirs = scan_dir_snapshot(&dir);
+        assert_eq!(diff_snapshots(&ours, &theirs, &tracker, window).0, vec![path]);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn filters_temp_hidden_and_non_note_files() {

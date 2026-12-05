@@ -1,6 +1,10 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
-import React, { useMemo, useRef, useState } from "react";
-import { CircleCheck, Maximize2, Undo2 } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  CheckCircleIcon as CircleCheck,
+  ArrowsOutIcon as Maximize2,
+  ArrowUUpLeftIcon as Undo2,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { fontStack } from "../api/tauriBridge";
 import { accentFor, cleanText, cx, densityOf, edgeOpacity, relativeShort, stripDate } from "../lib/text";
@@ -8,6 +12,7 @@ import { previewMarkup, previewText, openExternalUrl } from "../lib/format";
 import { extractNoteTags } from "../lib/tags";
 import { pick, text } from "../platform";
 import { ImageLightbox } from "./ImageLightbox";
+import { useHideBrokenImages } from "../hooks/useHideBrokenImages";
 
 interface NoteTileProps {
   note: NoteItem;
@@ -47,7 +52,8 @@ function NoteTileComponent({
   const empty = note.content.every((item) => item.text.trim().length === 0);
   const preview = useMemo(() => (rawMode ? null : previewMarkup(note.content)), [note.content, rawMode]);
   const noteTags = useMemo(() => extractNoteTags(note), [note.title, note.content]);
-  const previewRef = useRef<HTMLElement | null>(null);
+  const [previewEl, setPreviewEl] = useState<HTMLElement | null>(null);
+  useHideBrokenImages(previewEl);
   const previewMax = Math.max(40, density.lines * 34);
   const total = note.content.filter((item) => item.is_todo).length;
   const done = note.content.filter((item) => item.is_todo && item.completed).length;
@@ -105,7 +111,7 @@ function NoteTileComponent({
                 src={images[0]}
                 alt=""
                 loading="lazy"
-                className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-300"
+                className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                 onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
               />
             </div>
@@ -121,7 +127,7 @@ function NoteTileComponent({
                     src={img}
                     alt=""
                     loading="lazy"
-                    className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-300"
+                    className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                   />
                 </div>
@@ -138,7 +144,7 @@ function NoteTileComponent({
                   src={images[0]}
                   alt=""
                   loading="lazy"
-                  className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-300"
+                  className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                   onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                 />
               </div>
@@ -148,7 +154,7 @@ function NoteTileComponent({
                     src={images[1]}
                     alt=""
                     loading="lazy"
-                    className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-300"
+                    className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                   />
                 </div>
@@ -157,7 +163,7 @@ function NoteTileComponent({
                     src={images[2]}
                     alt=""
                     loading="lazy"
-                    className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-300"
+                    className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                   />
                 </div>
@@ -175,7 +181,7 @@ function NoteTileComponent({
                   src={img}
                   alt=""
                   loading="lazy"
-                  className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-300"
+                  className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                   onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                 />
                 {i === 3 && images.length > 4 && (
@@ -228,7 +234,7 @@ function NoteTileComponent({
             title={note.is_settled ? "Bring back to its shelf" : "Settle: put away, search still finds it"}
             aria-label={note.is_settled ? "Bring note back" : "Settle note"}
           >
-            {note.is_settled ? <Undo2 size={13} strokeWidth={1.8} /> : <CircleCheck size={13} strokeWidth={1.8} />}
+            {note.is_settled ? <Undo2 size={13} /> : <CircleCheck size={13} />}
           </button>
         )}
         <button
@@ -241,7 +247,7 @@ function NoteTileComponent({
           title="Open note maximized"
           aria-label="Open note maximized"
         >
-          <Maximize2 size={13} strokeWidth={1.8} />
+          <Maximize2 size={13} />
         </button>
       </div>
 
@@ -251,7 +257,7 @@ function NoteTileComponent({
         ) : rawMode ? (
           /* Text Mode note: the file exactly as the user sees it when the tile is opened */
           <pre
-            ref={previewRef as React.RefObject<HTMLPreElement>}
+            ref={setPreviewEl}
             className="md-preview-raw mt-2.5 overflow-hidden"
             style={{ maxHeight: previewMax }}
           >
@@ -260,7 +266,7 @@ function NoteTileComponent({
         ) : (
           /* MD Mode note: the rendered document (headings, tables, tasks, images) */
           <div
-            ref={previewRef as React.RefObject<HTMLDivElement>}
+            ref={setPreviewEl}
             className="md-preview mt-2.5 overflow-hidden"
             style={{ maxHeight: previewMax, fontFamily: fontStack(note.font_family) }}
             onPointerDown={(event) => {

@@ -1,3 +1,5 @@
+// Dev in a plain browser only (see the module); first, because `platform` reads the design on load.
+import "./dev/preview";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { MotionConfig } from "motion/react";
