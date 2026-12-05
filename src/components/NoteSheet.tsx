@@ -1,23 +1,24 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {  Bold,
-  Check,
-  ChevronDown,
-  CircleCheck,
-  CornerDownLeft,
-  Italic,
-  Maximize2,
-  Minimize2,
-  Plus,
-  Save,
-  Smile,
-  Trash,
-  Type,
-  Undo2,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import {
+  TextBIcon as Bold,
+  CheckIcon as Check,
+  CaretDownIcon as ChevronDown,
+  CheckCircleIcon as CircleCheck,
+  ArrowElbowDownLeftIcon as CornerDownLeft,
+  TextItalicIcon as Italic,
+  ArrowsOutIcon as Maximize2,
+  ArrowsInIcon as Minimize2,
+  PlusIcon as Plus,
+  FloppyDiskIcon as Save,
+  SmileyIcon as Smile,
+  TrashIcon as Trash,
+  TextTIcon as Type,
+  ArrowUUpLeftIcon as Undo2,
+  XIcon as X,
+  MagnifyingGlassPlusIcon as ZoomIn,
+  MagnifyingGlassMinusIcon as ZoomOut,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { NOTE_FONTS, fontStack, tauriApi } from "../api/tauriBridge";
 import { EditorOverlays, NoteBody, NoteGallery, hasGallery, useNoteEditor } from "../editor";
@@ -500,14 +501,10 @@ export function NoteSheet({
     if (!cleanFinal.source_path) commitRef.current(cleanFinal);
 
     if (frame.current) frame.current.style.pointerEvents = "none";
-    // settled -> in (re-enable transition) -> out + drawer collapse on the exact same frame
-    setPhase("in");
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        setPhase("out");
-        onClosing?.();
-      }),
-    );
+    // Straight to "out": a transition takes its timing from the new style, so leaving "settled"
+    // (no transition) needs no intermediate frame. The drawer floats free on the same render.
+    setPhase("out");
+    onClosing?.();
     phaseTimer.current = window.setTimeout(() => onClose(), 275);
   };
   closeRef.current = close;
@@ -579,7 +576,8 @@ export function NoteSheet({
           if (e.target === e.currentTarget && e.propertyName === "transform" && phase === "in") setPhase("settled");
         }}
         style={{
-          width: "100%",
+          // A fixed width, so the text never rewraps while the drawer opens or closes.
+          width: width && !isMaximized && !isBottomMode ? `${width}px` : "100%",
           height: "100%",
           transform:
             phase === "out"
@@ -609,16 +607,13 @@ export function NoteSheet({
           <div
             onMouseDown={handleResizeMouseDown}
             data-slot="sheet-resize"
-            className="w-1 hover:w-1.5 cursor-col-resize bg-white/10 hover:bg-white/30 transition-all absolute top-0 left-0 h-full z-40 select-none group/resize"
+            className="w-1 cursor-col-resize bg-white/10 hover:bg-white/30 transition-colors duration-150 absolute top-0 left-0 h-full z-40 select-none group/resize"
             title="Drag to resize editor panel"
           >
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 rounded-full bg-white/20 group-hover/resize:bg-white/50 transition-colors" />
           </div>
         )}
-        <div
-          className="h-[2px] shrink-0 origin-left"
-          style={{ backgroundColor: accent, animation: "strip-in 620ms cubic-bezier(0.22,1,0.36,1) both" }}
-        />
+        <div className="h-[2px] shrink-0" style={{ backgroundColor: accent }} />
 
         {/* Row 1: Context & Window Controls */}
         <div className={cx(
@@ -650,7 +645,7 @@ export function NoteSheet({
               >
                 <span className={cx("shrink-0 rounded-full", isMaximized ? "size-[6px]" : "size-[5px]")} style={{ backgroundColor: accent }} />
                 <span className={cx("fade-end overflow-hidden whitespace-nowrap", isMaximized ? "max-w-[200px]" : "max-w-[120px]")}>{cleanText(draft.category)}</span>
-                <ChevronDown size={isMaximized ? 12 : 10} strokeWidth={2} />
+                <ChevronDown size={isMaximized ? 12 : 10} />
               </button>
 
               {shelfOpen && (
@@ -720,7 +715,7 @@ export function NoteSheet({
                 className={cx("icon-btn cursor-pointer", isMaximized ? "!size-8.5" : "!size-7")}
                 title={draft.is_settled ? "Bring back to its shelf" : "Settle: put away, search still finds it"}
               >
-                {draft.is_settled ? <Undo2 size={isMaximized ? 15 : 12.5} strokeWidth={1.7} /> : <CircleCheck size={isMaximized ? 15 : 12.5} strokeWidth={1.7} />}
+                {draft.is_settled ? <Undo2 size={isMaximized ? 15 : 12.5} /> : <CircleCheck size={isMaximized ? 15 : 12.5} />}
               </button>
             )}
             {!external && (
@@ -734,7 +729,7 @@ export function NoteSheet({
                 )}
                 title="Delete note"
               >
-                <Trash size={isMaximized ? 15 : 12.5} strokeWidth={1.7} />
+                <Trash size={isMaximized ? 15 : 12.5} />
               </button>
             )}
             {onToggleMaximize && (
@@ -745,7 +740,7 @@ export function NoteSheet({
                 className={cx("icon-btn cursor-pointer", isMaximized ? "!size-8.5" : "!size-7")}
                 title={isMaximized ? "Restore panel size" : "Maximize note"}
               >
-                {isMaximized ? <Minimize2 size={15} strokeWidth={1.7} /> : <Maximize2 size={12.5} strokeWidth={1.7} />}
+                {isMaximized ? <Minimize2 size={15} /> : <Maximize2 size={12.5} />}
               </button>
             )}
             <button
@@ -754,7 +749,7 @@ export function NoteSheet({
               aria-label="Close note"
               className={cx("icon-btn cursor-pointer", isMaximized ? "!size-8.5" : "!size-7")}
             >
-              <X size={isMaximized ? 15.5 : 13} strokeWidth={1.8} />
+              <X size={isMaximized ? 15.5 : 13} />
             </button>
           </div>
         </div>
@@ -764,7 +759,7 @@ export function NoteSheet({
           ref={toolbarRef}
           data-slot="sheet-toolbar"
           className={cx(
-            "flex w-full shrink-0 items-center justify-between pb-2 pt-1 overflow-x-auto scrollbar-none pointer-events-auto border-b border-white/[0.06] transition-all duration-150",
+            "flex w-full shrink-0 items-center justify-between pb-2 pt-1 overflow-x-auto scrollbar-none pointer-events-auto border-b border-white/[0.06]",
             isMaximized ? "px-6 gap-2" : (isVeryTight ? "px-2.5 gap-1" : "px-3 sm:px-4 gap-1.5"),
           )}
         >
@@ -791,7 +786,7 @@ export function NoteSheet({
                       : "border-white/[0.14] text-ink-3 hover:border-white/30 hover:text-ink-1",
                   )}
                 >
-                  <Save size={isMaximized ? 13 : 11.5} strokeWidth={2} />
+                  <Save size={isMaximized ? 13 : 11.5} />
                   {savedFlash ? "Saved" : "Save"}
                 </button>
               </div>
@@ -801,7 +796,7 @@ export function NoteSheet({
           {!rawMode && (
           <div
             className={cx(
-              "flex shrink-0 items-center overflow-visible pointer-events-auto transition-all duration-150",
+              "flex shrink-0 items-center overflow-visible pointer-events-auto",
               isVeryTight ? "gap-0.5" : "gap-1",
             )}
           >
@@ -814,15 +809,15 @@ export function NoteSheet({
                   setFontOpen((v) => !v);
                 }}
                 className={cx(
-                  "flex items-center gap-1 rounded-md text-ink-3 transition-all duration-150 ease-out hover:bg-white/[0.06] hover:text-ink-1 cursor-pointer pointer-events-auto shrink-0",
+                  "flex items-center gap-1 rounded-md text-ink-3 transition-colors duration-150 ease-[var(--ease-out)] hover:bg-white/[0.06] hover:text-ink-1 cursor-pointer pointer-events-auto shrink-0",
                   isMaximized ? "h-8.5 px-2.5 text-[12px]" : (isVeryTight ? "h-6.5 px-1 text-[10.5px]" : "h-7 px-1.5 text-[11px]"),
                 )}
                 title={`Note typeface: ${cleanText(draft.font_family) || "Instrument Sans"}`}
               >
-                <Type size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} strokeWidth={1.8} className="shrink-0" />
+                <Type size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} className="shrink-0" />
                 <span
                   className={cx(
-                    "truncate transition-all duration-150 ease-out overflow-hidden inline-block",
+                    "truncate overflow-hidden inline-block",
                     isMaximized
                       ? "max-w-[140px] opacity-100 ml-1.5"
                       : (!isTight ? "max-w-[85px] opacity-100 hidden sm:inline-block ml-1" : "hidden"),
@@ -965,12 +960,12 @@ export function NoteSheet({
               title="Bold text (Ctrl+B)"
               data-active={editor.bold || undefined}
               className={cx(
-                "icon-btn cursor-pointer shrink-0 transition-all duration-150 ease-out",
+                "icon-btn cursor-pointer shrink-0",
                 isMaximized ? "!size-8.5" : (isVeryTight ? "!size-6.5" : "!size-7"),
                 editor.bold && "!bg-white/20 !text-white",
               )}
             >
-              <Bold size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} strokeWidth={2.4} />
+              <Bold size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} weight="bold" />
             </button>
             <button
               type="button"
@@ -980,12 +975,12 @@ export function NoteSheet({
               title="Italic text (Ctrl+I)"
               data-active={editor.italic || undefined}
               className={cx(
-                "icon-btn cursor-pointer shrink-0 transition-all duration-150 ease-out",
+                "icon-btn cursor-pointer shrink-0",
                 isMaximized ? "!size-8.5" : (isVeryTight ? "!size-6.5" : "!size-7"),
                 editor.italic && "!bg-white/20 !text-white",
               )}
             >
-              <Italic size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} strokeWidth={2.4} />
+              <Italic size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} weight="bold" />
             </button>
 
             <span className={cx("h-3.5 w-px bg-white/[0.08] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
@@ -1043,12 +1038,12 @@ export function NoteSheet({
               title="Insert Emoji (:name:)"
               data-active={Boolean(editor.emojiAnchor) || undefined}
               className={cx(
-                "icon-btn cursor-pointer shrink-0 transition-all duration-150 ease-out",
+                "icon-btn cursor-pointer shrink-0",
                 isMaximized ? "!size-8.5" : (isVeryTight ? "!size-6.5" : "!size-7"),
                 Boolean(editor.emojiAnchor) && "!bg-white/20 !text-white",
               )}
             >
-              <Smile size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} strokeWidth={2.2} />
+              <Smile size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} weight="bold" />
             </button>
 
             <input
@@ -1069,7 +1064,7 @@ export function NoteSheet({
             <span className={cx("h-3.5 w-px bg-white/[0.08] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
             <div
               className={cx(
-                "flex items-center rounded-lg bg-white/[0.04] border border-white/10 shrink-0 transition-all duration-150 select-none",
+                "flex items-center rounded-lg bg-white/[0.04] border border-white/10 shrink-0 select-none",
                 isMaximized ? "h-8.5 gap-1 px-1.5" : (isVeryTight ? "h-6.5 gap-0.5 px-0.5" : "h-7 gap-0.5 px-1"),
               )}
               title="Note zoom: Ctrl+ to zoom in, Ctrl- to zoom out, Ctrl 0 to reset"
@@ -1086,7 +1081,7 @@ export function NoteSheet({
                   isMaximized ? "size-6.5" : (isVeryTight ? "size-4.5" : "size-5"),
                 )}
               >
-                <ZoomOut size={isMaximized ? 13 : (isVeryTight ? 9.5 : 11)} strokeWidth={2} />
+                <ZoomOut size={isMaximized ? 13 : (isVeryTight ? 9.5 : 11)} />
               </button>
               <button
                 type="button"
@@ -1112,7 +1107,7 @@ export function NoteSheet({
                   isMaximized ? "size-6.5" : (isVeryTight ? "size-4.5" : "size-5"),
                 )}
               >
-                <ZoomIn size={isMaximized ? 13 : (isVeryTight ? 9.5 : 11)} strokeWidth={2} />
+                <ZoomIn size={isMaximized ? 13 : (isVeryTight ? 9.5 : 11)} />
               </button>
             </div>
 
@@ -1125,7 +1120,7 @@ export function NoteSheet({
           style={{ contain: "layout paint", overscrollBehaviorY: "contain" }}
         >
           <div
-            className={cx("mx-auto w-full pb-8 pt-2 transition-[zoom] duration-150 origin-top", isMaximized ? "max-w-[960px] pt-4" : "max-w-[760px]")}
+            className={cx("mx-auto w-full pb-8 pt-2 origin-top", isMaximized ? "max-w-[960px] pt-4" : "max-w-[760px]")}
             style={zoom !== 100 ? { zoom: `${zoom}%` } : undefined}
           >
             <input
@@ -1314,7 +1309,7 @@ export function NoteSheet({
                   {tasks.done}/{tasks.total} closed
                 </span>
                 <span className="mx-1 h-3 w-px bg-white/10" />
-                <CornerDownLeft size={10} strokeWidth={1.8} />
+                <CornerDownLeft size={10} />
                 new line | esc
               </>
             )}
@@ -1337,7 +1332,7 @@ export function NoteSheet({
       {showDeleteConfirm && isModern && (
         <ModernConfirm
           title={`Delete “${cleanText(draft.title) || "Untitled"}”?`}
-          body="This removes its file from your notes folder. You can undo right after."
+          body="It moves to Trash for 30 days."
           confirmLabel="Delete"
           onCancel={() => setShowDeleteConfirm(false)}
           onConfirm={() => {
@@ -1360,7 +1355,7 @@ export function NoteSheet({
             className="w-[calc(100%-32px)] max-w-[340px] min-w-[220px] rounded-2xl border border-white/15 bg-[#14151a] p-5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] text-center whitespace-normal break-words select-text animate-in zoom-in-95 duration-150"
           >
             <div className="mx-auto mb-3 grid size-10 place-items-center rounded-xl bg-red-500/10 text-red-400">
-              <Trash size={18} strokeWidth={2} />
+              <Trash size={18} />
             </div>
             <h3 className="text-[14px] font-semibold text-white tracking-tight whitespace-normal">
               Delete this note?

@@ -1,4 +1,6 @@
-import { X } from "lucide-react";
+import {
+  XIcon as X,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { cx } from "../lib/text";
 import type { NoteEditor } from "./useNoteEditor";
@@ -30,7 +32,7 @@ export function NoteGallery({ editor, variant }: { editor: NoteEditor; variant: 
             key={`img-${index}`}
             onClick={() => editor.setPreviewImage(src)}
             className={cx(
-              "relative group aspect-video overflow-hidden bg-black/50 border border-white/10 cursor-pointer hover:border-white/30 transition-all flex items-center justify-center",
+              "relative group aspect-video overflow-hidden bg-black/50 border border-white/10 cursor-pointer hover:border-white/30 transition-colors duration-150 ease-[var(--ease-out)] flex items-center justify-center",
               sheet ? "min-h-[100px] rounded-[10px] shadow-sm" : "min-h-[80px] rounded-lg",
             )}
             title="Click to preview full image"
@@ -38,7 +40,7 @@ export function NoteGallery({ editor, variant }: { editor: NoteEditor; variant: 
             <img
               src={src}
               alt=""
-              className={cx("w-full h-full transition-transform duration-200 group-hover:scale-105", sheet ? "object-cover" : "object-contain rounded opacity-95")}
+              className={cx("w-full h-full transition-transform duration-200 ease-[var(--ease-out)] group-hover:scale-105", sheet ? "object-cover" : "object-contain rounded opacity-95")}
               onError={(event) => {
                 const parent = event.currentTarget.parentElement;
                 if (parent) parent.style.display = "none";
@@ -59,7 +61,7 @@ export function NoteGallery({ editor, variant }: { editor: NoteEditor; variant: 
               title="Remove image"
               aria-label="Remove image"
             >
-              <X size={sheet ? 11 : 10} strokeWidth={2.2} />
+              <X size={sheet ? 11 : 10} weight="bold" />
             </button>
           </div>
         ))}

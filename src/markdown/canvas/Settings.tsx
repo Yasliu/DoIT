@@ -196,7 +196,7 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
                 use the default folder
               </button>
             </p>
-            <Row label="rescan the folder" hint={<span className={scan.failed ? "text-destructive" : undefined}>{scan.message ?? "Live folder watching is active; rescan anytime to force a full refresh."}</span>} className="mt-3">
+            <Row label="rescan the folder" hint={scan.message && <span className={scan.failed ? "text-destructive" : undefined}>{scan.message}</span>} className="mt-3">
               <Btn onClick={() => void rescan()} disabled={scan.busy} lead={scan.busy ? <Spin /> : "↻"}>
                 rescan
               </Btn>

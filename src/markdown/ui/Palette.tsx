@@ -72,15 +72,10 @@ export function Palette(props: PaletteProps) {
   let lastSection: string | undefined;
   return createPortal(
     <>
-      <div className="tm-scrim" style={{ animation: "tm-fade 140ms var(--ease) both" }} onMouseDown={props.onClose} />
+      {/* A palette opens from a shortcut many times a day, so it appears at once. */}
+      <div className="tm-scrim" data-instant onMouseDown={props.onClose} />
       <div className="pointer-events-none fixed inset-x-0 top-[11vh] z-[125] flex justify-center px-4">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={props.title}
-          className="pointer-events-auto w-full max-w-[640px]"
-          style={{ animation: "tm-in 180ms var(--ease) both" }}
-        >
+        <div role="dialog" aria-modal="true" aria-label={props.title} className="pointer-events-auto w-full max-w-[640px]">
           <Frame title={props.title} className="tm-layer pt-4" surface="var(--background)">
             <div className="tm-rule-b flex h-12 items-center gap-[1ch] px-[2ch]">
               <span className="text-graph-accent">{props.prompt ?? "›"}</span>

@@ -285,8 +285,10 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  .card:not([data-dragging="true"]):hover {
-    transform: translate3d(0, -1.5px, 0);
+  @media (hover: hover) and (pointer: fine) {
+    .card:not([data-dragging="true"]):hover {
+      transform: translate3d(0, -1.5px, 0);
+    }
   }
 
   .card[data-pressed="true"]:not([data-dragging="true"]) {
@@ -324,7 +326,7 @@
   }
 
   .landed {
-    animation: land 520ms var(--ease-out) both;
+    animation: land 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
 
   .done-line {
@@ -565,15 +567,6 @@
     border-color: #ffffff;
     color: #09090b;
   }
-
-  .check-indicator-layer {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-width: 1px;
-    border-style: solid;
-    transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
 }
 
 /* The dock panel expands out of the pill without moving the pill: first horizontally into the
@@ -600,14 +593,16 @@
   opacity: 0;
 }
 [data-slot="dock-panel"][data-state="in"] {
-  animation: dock-in 340ms linear backwards;
+  animation: dock-in 240ms linear backwards;
 }
 [data-slot="dock-panel"][data-state="in"] > * {
-  animation: dock-content-in 210ms cubic-bezier(0.22, 1, 0.36, 1) 110ms backwards;
+  animation: dock-content-in 180ms cubic-bezier(0.22, 1, 0.36, 1) 60ms backwards;
 }
 [data-slot="dock-panel"][data-state="out"] {
-  animation: dock-out 300ms linear forwards;
+  animation: dock-out 200ms linear forwards;
 }
+/* Each first segment starts fast (the panel answers at once) and hands over to the next at the
+   speed it always had, so the joins don't stall. */
 @keyframes dock-in {
   0% {
     opacity: 1;
@@ -618,7 +613,7 @@
       var(--dock-end-il, 0px)
       round var(--r-lg, 10px)
     );
-    animation-timing-function: cubic-bezier(0.36, 0, 0.58, 0.88);
+    animation-timing-function: cubic-bezier(0.25, 0.75, 0.58, 0.88);
   }
   36% {
     clip-path: inset(
@@ -657,7 +652,7 @@
   0% {
     opacity: 1;
     clip-path: inset(0px 0px 0px 0px round var(--r-2xl, 16px));
-    animation-timing-function: cubic-bezier(0.42, 0, 0.68, 0.88);
+    animation-timing-function: cubic-bezier(0.25, 0.75, 0.68, 0.88);
   }
   42% {
     clip-path: inset(
@@ -692,7 +687,7 @@
 }
 /* What is inside settles away before the frame finishes folding back into the pill. */
 [data-slot="dock-panel"][data-state="out"] > * {
-  animation: dock-content-out 135ms ease-out forwards;
+  animation: dock-content-out 100ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
 }
 @keyframes dock-content-out {
   from {
@@ -724,7 +719,7 @@
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -742,14 +737,8 @@
 }
 
 @keyframes land {
-  0% {
-    transform: scale(0.982);
-  }
-  62% {
-    transform: scale(1.006);
-  }
-  100% {
-    transform: scale(1);
+  from {
+    transform: scale(0.98);
   }
 }
 
@@ -769,15 +758,6 @@
   }
   to {
     transform: scaleX(0);
-  }
-}
-
-@keyframes strip-in {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
   }
 }
 
@@ -860,11 +840,14 @@
   will-change: transform, opacity;
 }
 
+/* Reduced motion: nothing moves. Loops run once (a 1ms loop strobes), and the dock panel keeps the
+   short fade it is given above. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :not([data-slot="dock-panel"]),
+  ::before,
+  ::after {
     animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
 }
@@ -1366,7 +1349,7 @@ html[data-theme="monochrome"] .lightscape {
     height: 100%;
     border-radius: 999px;
     background-color: #ffffff;
-    transition: width 260ms var(--ease-out);
+    transition: transform 200ms var(--ease-out);
   }
   html:not([data-design="modern"]) .ui-overview-rank-row {
     display: flex;

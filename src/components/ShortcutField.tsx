@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from "lucide-react";
+import {
+  ArrowDownIcon as ArrowDown,
+  ArrowLeftIcon as ArrowLeft,
+  ArrowRightIcon as ArrowRight,
+  ArrowUpIcon as ArrowUp,
+} from "@phosphor-icons/react";
 import { comboFromEvent } from "../lib/shortcuts";
 
 const ARROWS: Record<string, typeof ArrowRight> = { ArrowLeft, ArrowRight, ArrowUp, ArrowDown };
@@ -44,7 +49,7 @@ export function ShortcutField({ value, def, onChange }: ShortcutFieldProps) {
           return (
             <span key={`${k}-${i}`} className="inline-flex items-center">
               {i > 0 && <span>+</span>}
-              {Icon ? <Icon size={12} strokeWidth={2.2} className="mx-px" /> : k === " " ? "Space" : k}
+              {Icon ? <Icon size={12} weight="bold" className="mx-px" /> : k === " " ? "Space" : k}
             </span>
           );
         })

@@ -175,7 +175,7 @@ export function Dock() {
     shownRef.current = false;
     setPhase("out");
     // In case the animation's completion never fires.
-    hideTimerRef.current = window.setTimeout(hideNow, 360);
+    hideTimerRef.current = window.setTimeout(hideNow, 280);
   }, [cancelOpenRaf, hideNow]);
 
   /** Maximize: the panel shrinks away, then the canvas takes over. */
@@ -185,7 +185,7 @@ export function Dock() {
     collapsingRef.current = true;
     shownRef.current = false;
     setPhase("out");
-    window.setTimeout(() => void tauriApi.openCanvasMode(), 280);
+    window.setTimeout(() => void tauriApi.openCanvasMode(), 200);
     // Should the canvas not come (this page would be gone by then), the panel returns.
     window.setTimeout(() => {
       collapsingRef.current = false;
@@ -496,7 +496,7 @@ export function Dock() {
         {deletingNote && (
           <Confirm
             title="delete note"
-            body={`“${cleanText(deletingNote.title) || "Untitled"}” goes from your notes folder.`}
+            body={`“${cleanText(deletingNote.title) || "Untitled"}” moves to trash for 30 days.`}
             confirmLabel="delete"
             onCancel={() => setDeletingNote(null)}
             onConfirm={() => {

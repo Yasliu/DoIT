@@ -86,6 +86,9 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
     style = { ...style, right: 30, top: 90 };
   }
 
+  // Built only while open: its ~270 buttons cost every note that opened a frame of its animation.
+  if (!isOpen) return null;
+
   return createPortal(
     <div
       ref={modalRef}

@@ -1,7 +1,15 @@
-import { ChevronDown, Palette, Plus, Trash2 } from "lucide-react";
+import {
+  CaretDownIcon as ChevronDown,
+  PaletteIcon as Palette,
+  PlusIcon as Plus,
+  TrashIcon as Trash2,
+} from "@phosphor-icons/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import React, { useEffect, useState } from "react";
 import type { NoteItem } from "../api/tauriBridge";
+import { EAGER_SHELVES, SHELF_PAGE, pageOf, placeholderHeight } from "../lib/shelfPage";
+import { useSeenOnce } from "../hooks/useSeenOnce";
+import { useStillAbove } from "../hooks/useStillAbove";
 import { accentFor, cleanText, cx } from "../lib/text";
 import { CATEGORY_ICONS, getCategoryIconName } from "../lib/categoryIcons";
 import { pick, text } from "../platform";
@@ -18,7 +26,7 @@ interface CategoryShelfProps {
   landedId: string | null;
   reorderTargetId?: string | null;
   index: number;
-  onToggleCollapse: () => void;
+  onToggleCollapse: (shelf: string) => void;
   onNewNote: (shelf: string) => void;
   onDeleteCategory?: (shelf: string) => void;
   onCategoryContextMenu?: (event: React.MouseEvent, shelf: string) => void;
@@ -30,6 +38,9 @@ interface CategoryShelfProps {
   onToggleSettled?: (note: NoteItem) => void;
   onSelectTag?: (tag: string) => void;
 }
+
+/** The shelves rise in only the first time the canvas shows them, not on every return to it. */
+let shelvesHaveRisen = false;
 
 function CategoryShelfComponent({
   shelf,
@@ -55,6 +66,18 @@ function CategoryShelfComponent({
   onSelectTag,
 }: CategoryShelfProps) {
   const [, setIconsVersion] = useState(0);
+  const [rises] = useState(() => !shelvesHaveRisen);
+  useEffect(() => {
+    shelvesHaveRisen = true;
+  }, []);
+  const [shown, setShown] = useState(SHELF_PAGE);
+  const page = pageOf(notes, shown, landedId);
+  const hidden = notes.length - page.length;
+  // Shelves past the first screen build their cards only as the user scrolls near them.
+  const [sectionEl, setSectionEl] = useState<HTMLElement | null>(null);
+  const near = useSeenOnce(sectionEl);
+  useStillAbove(sectionEl);
+  const render = index < EAGER_SHELVES || near;
 
   useEffect(() => {
     const handleUpdate = () => setIconsVersion((v) => v + 1);
@@ -68,20 +91,22 @@ function CategoryShelfComponent({
 
   return (
     <section
+      ref={setSectionEl}
       data-shelf={shelf}
       className={cx(
         "group/section relative -mx-3 rounded-[22px] px-3 pb-3 pt-1 transition-colors duration-300",
         dropActive && "bg-white/[0.035]",
       )}
-      style={{
-        animation: "rise 420ms cubic-bezier(0.22,1,0.36,1) backwards",
-        animationDelay: `${Math.min(index, 8) * 55}ms`,
-      }}
+      style={
+        rises
+          ? { animation: "rise 200ms cubic-bezier(0.23,1,0.32,1) backwards", animationDelay: `${Math.min(index, 8) * 40}ms` }
+          : undefined
+      }
     >
       <div data-slot="shelf-head" className="flex items-center gap-3">
         <button
           type="button"
-          onClick={onToggleCollapse}
+          onClick={() => onToggleCollapse(shelf)}
           onContextMenu={(e) => {
             if (!onCategoryContextMenu || shelf.toLowerCase() === "uncategorized") return;
             e.preventDefault();
@@ -98,10 +123,10 @@ function CategoryShelfComponent({
                   onOpenIconPicker(shelf);
                 }
               }}
-              className="size-5 rounded-[6px] bg-white/[0.06] flex items-center justify-center shrink-0 hover:scale-115 transition-transform"
+              className="size-5 rounded-[6px] bg-white/[0.06] flex items-center justify-center shrink-0 hover:scale-105 transition-transform duration-150 ease-[var(--ease-out)]"
               title={shelf.toLowerCase() !== "uncategorized" ? "Click to change icon" : undefined}
             >
-              <CustomIcon size={13} strokeWidth={2} style={{ color: accent }} />
+              <CustomIcon size={13} style={{ color: accent }} />
             </span>
           ) : (
             <span
@@ -111,7 +136,7 @@ function CategoryShelfComponent({
                   onOpenIconPicker(shelf);
                 }
               }}
-              className="size-2 rounded-full shrink-0 hover:scale-150 transition-transform"
+              className="size-2 rounded-full shrink-0"
               style={{ backgroundColor: accent }}
               title={shelf.toLowerCase() !== "uncategorized" ? "Click to choose icon" : undefined}
             />
@@ -134,7 +159,7 @@ function CategoryShelfComponent({
           style={{ opacity: dropActive ? 1 : undefined }}
           aria-label={`New note in ${shelf}`}
         >
-          <Plus size={13} strokeWidth={1.8} />
+          <Plus size={13} />
           <span className="text-[11px]">Note</span>
         </button>
 
@@ -149,7 +174,7 @@ function CategoryShelfComponent({
             title={`Change icon for ${shelf}`}
             aria-label={`Change icon for ${shelf}`}
           >
-            <Palette size={12.5} strokeWidth={1.8} />
+            <Palette size={12.5} />
           </button>
         )}
 
@@ -164,22 +189,21 @@ function CategoryShelfComponent({
             title={`Delete ${shelf} category`}
             aria-label={`Delete ${shelf} category`}
           >
-            <Trash2 size={12} strokeWidth={1.7} />
+            <Trash2 size={12} />
           </button>
         )}
 
         <button
           type="button"
-          onClick={onToggleCollapse}
+          onClick={() => onToggleCollapse(shelf)}
           aria-label={collapsed ? "Expand shelf" : "Collapse shelf"}
           className="grid size-6 shrink-0 place-items-center rounded-md text-ink-4 transition-colors hover:bg-white/[0.06] hover:text-ink-1"
         >
           <ChevronDown
             size={13}
-            strokeWidth={1.7}
             style={{
               transform: collapsed ? "rotate(-90deg)" : "rotate(0deg)",
-              transition: "transform 320ms cubic-bezier(0.22,1,0.36,1)",
+              transition: "transform 160ms cubic-bezier(0.23,1,0.32,1)",
             }}
           />
         </button>
@@ -189,7 +213,7 @@ function CategoryShelfComponent({
         className="grid"
         style={{
           gridTemplateRows: collapsed ? "0fr" : "1fr",
-          transition: "grid-template-rows 460ms cubic-bezier(0.22,1,0.36,1)",
+          transition: "grid-template-rows 200ms cubic-bezier(0.23,1,0.32,1)",
         }}
       >
         <div className="min-h-0 overflow-hidden @container">
@@ -212,8 +236,10 @@ function CategoryShelfComponent({
                   {text.emptyShelfAction}
                 </p>
               </button>
+            ) : !render ? (
+              <div className="col-span-12" style={{ height: placeholderHeight(page.length) }} aria-hidden="true" />
             ) : (
-              notes.map((note) => (
+              page.map((note) => (
                 <NoteTile
                   key={note.id}
                   note={note}
@@ -232,6 +258,11 @@ function CategoryShelfComponent({
               ))
             )}
           </div>
+          {hidden > 0 && (
+            <button type="button" onClick={() => setShown((n) => n + SHELF_PAGE)} className="ghost mt-2 !h-8 text-[12px]">
+              Show {Math.min(hidden, SHELF_PAGE)} more of {hidden.toLocaleString()}
+            </button>
+          )}
         </div>
       </div>
     </section>

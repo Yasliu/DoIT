@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { SHELF_NAME_MAX } from "../api/tauriBridge";
+import {
+  CheckIcon as Check,
+  ArrowCounterClockwiseIcon as RotateCcw,
+  MagnifyingGlassIcon as Search,
+  TrashIcon as Trash2,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import {
   CATEGORY_ICON_NAMES,
   CATEGORY_ICONS,
@@ -120,7 +127,7 @@ export function IconPickerModal({
               className="grid size-7.5 place-items-center rounded-lg text-ink-4 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
               title="Close"
             >
-              <X size={15} strokeWidth={2} />
+              <X size={15} />
             </button>
           </div>
 
@@ -133,7 +140,7 @@ export function IconPickerModal({
               <input
                 ref={nameInputRef}
                 value={name}
-                maxLength={28}
+                maxLength={SHELF_NAME_MAX}
                 onChange={(e) => {
                   setName(e.target.value);
                   if (error) setError(null);
@@ -155,7 +162,7 @@ export function IconPickerModal({
             <span className="text-[10.5px] text-ink-4 font-mono uppercase tracking-[0.08em]">Live Preview</span>
             <div className="flex items-center gap-2 px-2.5 py-1 rounded-[7px] bg-white/[0.06] border border-white/10">
               {CurrentIconComp ? (
-                <CurrentIconComp size={14} strokeWidth={2} style={{ color: accent }} className="shrink-0" />
+                <CurrentIconComp size={14} style={{ color: accent }} className="shrink-0" />
               ) : (
                 <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: accent }} />
               )}
@@ -192,7 +199,7 @@ export function IconPickerModal({
                   className="flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[10.5px] font-medium text-ink-4 hover:bg-white/[0.06] hover:text-ink-2 transition-colors cursor-pointer"
                   title="Reset to default theme icon"
                 >
-                  <RotateCcw size={10} strokeWidth={2} />
+                  <RotateCcw size={10} />
                   <span>Reset</span>
                 </button>
               </div>
@@ -244,13 +251,13 @@ export function IconPickerModal({
                     >
                       <IconComponent
                         size={16}
-                        strokeWidth={isSelected ? 2.2 : 1.8}
+                        weight={isSelected ? "bold" : "regular"}
                         style={{ color: isSelected ? accent : undefined }}
                         className="transition-colors group-hover:!text-white pointer-events-none"
                       />
                       {isSelected && (
                         <span className="absolute -top-1 -right-1 size-3 rounded-full bg-white text-black grid place-items-center shadow-sm">
-                          <Check size={8} strokeWidth={3} />
+                          <Check size={8} weight="bold" />
                         </span>
                       )}
                     </button>
@@ -274,7 +281,7 @@ export function IconPickerModal({
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] text-[11px] font-medium text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors cursor-pointer"
                 title="Delete shelf"
               >
-                <Trash2 size={12} strokeWidth={1.8} />
+                <Trash2 size={12} />
                 <span>Delete</span>
               </button>
             ) : (

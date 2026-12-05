@@ -50,7 +50,7 @@ export function Dialog({ title, onClose, children, width = 440, placement = "cen
 
   return createPortal(
     <>
-      <div className="tm-scrim" style={{ animation: "tm-fade 160ms var(--ease) both" }} onMouseDown={onClose} />
+      <div className="tm-scrim" onMouseDown={onClose} />
       <div
         className={cn(
           "pointer-events-none fixed inset-0 z-[125] flex justify-center px-4",
@@ -63,8 +63,8 @@ export function Dialog({ title, onClose, children, width = 440, placement = "cen
           aria-modal="true"
           onKeyDown={trapTab}
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full"
-          style={{ maxWidth: width, animation: "tm-in 200ms var(--ease) both" }}
+          className="tm-pop pointer-events-auto w-full"
+          style={{ maxWidth: width, transitionDuration: "200ms" }}
         >
           <Frame title={title} foot={foot} className={cn("tm-layer px-[3ch] pb-6 pt-7", className)} surface="var(--background)">
             {!bare && (

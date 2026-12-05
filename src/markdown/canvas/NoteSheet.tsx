@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import type { NoteItem } from "../../api/tauriBridge";
 import { tauriApi } from "../../api/tauriBridge";
 import { fontStack } from "../editor/fonts";
@@ -256,13 +257,10 @@ export function NoteSheet({
     if (!clean.source_path) commitRef.current(clean);
 
     if (frame.current) frame.current.style.pointerEvents = "none";
-    setPhase("in");
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        onClosing?.();
-        setPhase("out");
-      }),
-    );
+    // Straight to "out": a transition takes its timing from the new style, so leaving "settled"
+    // (no transition) needs no intermediate frame.
+    onClosing?.();
+    setPhase("out");
     phaseTimer.current = window.setTimeout(() => onClose(), 275);
   };
   closeRef.current = close;
@@ -618,7 +616,7 @@ export function NoteSheet({
           activeKey={draft.category}
           footer={
             <div className="tm-rule-t mt-1 px-[1.5ch] pt-2">
-              <Field data-own-keys value={newShelf} onChange={(e) => setNewShelf(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addShelf()} placeholder="new shelf" prompt="+" maxLength={24} />
+              <Field data-own-keys value={newShelf} onChange={(e) => setNewShelf(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addShelf()} placeholder="new shelf" prompt="+" maxLength={SHELF_NAME_MAX} />
             </div>
           }
         />
@@ -627,7 +625,7 @@ export function NoteSheet({
       {showDeleteConfirm && (
         <Confirm
           title="delete note"
-          body={`“${cleanText(draft.title) || "Untitled"}” goes from your notes folder. You can undo right after.`}
+          body={`“${cleanText(draft.title) || "Untitled"}” moves to trash for 30 days.`}
           confirmLabel="delete"
           onCancel={() => setShowDeleteConfirm(false)}
           onConfirm={() => {

@@ -295,6 +295,25 @@
     inset: 0;
     z-index: 120;
     background: color-mix(in oklab, var(--background) 72%, transparent);
+    transition: opacity 160ms var(--ease);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  /* A palette opens from a shortcut many times a day: it appears at once. */
+  .tm-scrim[data-instant] {
+    transition: none;
+  }
+  /* Floating layers enter by transition, not keyframes, so one shown again mid-entrance picks up
+     where it is. Set the length with transition-duration. */
+  .tm-pop {
+    transition:
+      opacity 140ms var(--ease),
+      transform 140ms var(--ease);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(6px);
+    }
   }
   .tm-layer {
     background: var(--background);
@@ -381,14 +400,16 @@
   opacity: 0;
 }
 [data-slot="dock-panel"][data-state="in"] {
-  animation: tm-dock-in 310ms linear backwards;
+  animation: tm-dock-in 240ms linear backwards;
 }
 [data-slot="dock-panel"][data-state="in"] > * {
-  animation: tm-dock-content-in 195ms cubic-bezier(0.22, 1, 0.36, 1) 95ms backwards;
+  animation: tm-dock-content-in 180ms cubic-bezier(0.22, 1, 0.36, 1) 60ms backwards;
 }
 [data-slot="dock-panel"][data-state="out"] {
-  animation: tm-dock-out 280ms linear forwards;
+  animation: tm-dock-out 200ms linear forwards;
 }
+/* Each first segment starts fast (the panel answers at once) and hands over to the next at the
+   speed it always had, so the joins don't stall. */
 @keyframes tm-dock-in {
   0% {
     opacity: 1;
@@ -398,7 +419,7 @@
       var(--dock-ib, 0px)
       var(--dock-il, 0px)
     );
-    animation-timing-function: cubic-bezier(0.36, 0, 0.58, 0.88);
+    animation-timing-function: cubic-bezier(0.25, 0.75, 0.58, 0.88);
   }
   36% {
     clip-path: inset(
@@ -435,7 +456,7 @@
   0% {
     opacity: 1;
     clip-path: inset(0px 0px 0px 0px);
-    animation-timing-function: cubic-bezier(0.42, 0, 0.68, 0.88);
+    animation-timing-function: cubic-bezier(0.25, 0.75, 0.68, 0.88);
   }
   42% {
     clip-path: inset(
@@ -467,7 +488,7 @@
 }
 /* Inner content settles out slightly before the frame closes onto the pill. */
 [data-slot="dock-panel"][data-state="out"] > * {
-  animation: tm-dock-content-out 125ms ease-out forwards;
+  animation: tm-dock-content-out 100ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
 }
 @keyframes tm-dock-content-out {
   from {

@@ -9,6 +9,22 @@ use crate::models::clean_yaml_scalar;
 
 pub const UNCATEGORIZED: &str = "Uncategorized";
 
+/// The longest name a shelf can be given, in characters (`SHELF_NAME_MAX` in the frontend). Notes
+/// that arrive from disk keep whatever shelf their front matter names.
+pub const NAME_MAX: usize = 28;
+
+fn check_length(name: &str) -> Result<(), String> {
+    if name.chars().count() > NAME_MAX {
+        return Err(format!("Shelf names can be at most {NAME_MAX} characters"));
+    }
+    Ok(())
+}
+
+/// `name` cut to `NAME_MAX` characters, for a name taken from a folder rather than typed.
+pub fn fit_name(name: &str) -> String {
+    name.chars().take(NAME_MAX).collect::<String>().trim_end().to_string()
+}
+
 impl Shelf {
     fn named(name: &str) -> Self {
         Self { name: name.to_string(), icon: None, collapsed: false }
@@ -118,6 +134,7 @@ impl Shelves {
         if clean(name).is_empty() {
             return Err("Shelf name cannot be empty".to_string());
         }
+        check_length(&clean(name))?;
         Ok(self.ensure(name))
     }
 
@@ -130,6 +147,7 @@ impl Shelves {
         if new.is_empty() {
             return Err("Shelf name cannot be empty".to_string());
         }
+        check_length(&new)?;
         if is_uncategorized(&new) {
             return Err("That name is reserved".to_string());
         }
@@ -191,6 +209,16 @@ mod tests {
 
     fn names(shelves: &Shelves) -> Vec<&str> {
         shelves.list().iter().map(|s| s.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_name_over_the_limit_is_refused_when_typed_and_cut_when_taken_from_a_folder() {
+        let mut shelves = Shelves::load(None, &[], &HashMap::new(), ["Work"]);
+        let long = "Customer feedback from enterprise onboarding";
+        assert!(shelves.create(long).is_err());
+        assert!(shelves.rename("Work", long).is_err());
+        assert!(shelves.create("Quarterly planning & reviews").is_ok()); // exactly 28
+        assert_eq!(fit_name(long), "Customer feedback from enter");
     }
 
     #[test]

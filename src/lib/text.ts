@@ -22,14 +22,20 @@ const MONTHS = [
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+/** "5 Dec", with the year once it isn't this year's: a note from 2023 must not read as this week's. */
+function dayMonth(ts: number, now: number): string {
+  const d = new Date(ts);
+  const date = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return d.getFullYear() === new Date(now).getFullYear() ? date : `${date} ${d.getFullYear()}`;
+}
+
 export function relativeTime(ts: number, now = Date.now()): string {
   const s = Math.max(0, (now - ts) / 1000);
   if (s < 45) return "just now";
   if (s < 3600) return `${Math.round(s / 60)}m ago`;
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   if (s < 86400 * 6) return `${Math.round(s / 86400)}d ago`;
-  const d = new Date(ts);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return dayMonth(ts, now);
 }
 
 export function relativeShort(ts: number, now = Date.now()): string {
@@ -38,8 +44,7 @@ export function relativeShort(ts: number, now = Date.now()): string {
   if (s < 3600) return `${Math.round(s / 60)}m`;
   if (s < 86400) return `${Math.round(s / 3600)}h`;
   if (s < 86400 * 6) return `${Math.round(s / 86400)}d`;
-  const d = new Date(ts);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return dayMonth(ts, now);
 }
 
 export function clockTime(ts: number): string {

@@ -9,6 +9,7 @@ import { extractNoteTags } from "../../lib/tags";
 import { cleanText, densityOf, relativeShort } from "../../lib/text";
 import { Frame, Glyph } from "../ui";
 import { useFitPreview } from "./previewFit";
+import { useHideBrokenImages } from "../../hooks/useHideBrokenImages";
 
 interface NoteCardProps {
   note: NoteItem;
@@ -42,6 +43,7 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewEl, setPreviewEl] = useState<HTMLElement | null>(null);
   useFigureMounts(previewEl);
+  useHideBrokenImages(previewEl);
   const rawMode = note.format === "txt";
   const { density, shownFigures } = useMemo(() => {
     // A plain-text note shows figure blocks as the lines they are.

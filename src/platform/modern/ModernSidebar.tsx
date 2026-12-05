@@ -1,10 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { motion, Reorder } from "motion/react";
-import { BarChart3, CalendarDays, CircleCheck, FolderPlus, Hash, MoreHorizontal, Settings, SquarePen, Trash2 } from "lucide-react";
+import {
+  ChartBarIcon as BarChart3,
+  CalendarDotsIcon as CalendarDays,
+  CheckCircleIcon as CircleCheck,
+  FolderPlusIcon as FolderPlus,
+  HashIcon as Hash,
+  DotsThreeIcon as MoreHorizontal,
+  GearIcon as Settings,
+  NotePencilIcon as SquarePen,
+  TrashIcon as Trash2,
+} from "@phosphor-icons/react";
 import { Mark } from "../../components/Mark";
 import type { WorkspaceTagSummary } from "../../lib/tags";
 import type { AppUpdate } from "../../hooks/useAppUpdate";
 import { UpdateButton } from "./UpdateButton";
+import { useMoreBelow } from "../../hooks/useMoreBelow";
 import { cleanText, cx } from "../../lib/text";
 import { shelfIcon } from "./ModernSpotlight";
 
@@ -44,7 +55,8 @@ interface ModernSidebarProps {
 const isUncategorized = (shelf: string) => shelf.toLowerCase() === "uncategorized";
 
 /** The modern sidebar, laid out like T3 Code's: create on top, the shelves, then Settings. */
-export function ModernSidebar(props: ModernSidebarProps) {
+/** Memoized: the app renders on every key typed in a note, and the sidebar rarely changes. */
+export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarProps) {
   const { shelves, counts, total, active, tags = [], activeTag = null, isSettings, open, settledCount, settledOpen, overviewOpen, trashOpen = false, trashCount = 0 } = props;
   const [, setIconsVersion] = useState(0);
 
@@ -60,9 +72,16 @@ export function ModernSidebar(props: ModernSidebarProps) {
   const dragging = useRef(false);
   const [lifted, setLifted] = useState<string | null>(null);
   const justDragged = useRef(false);
-  useEffect(() => {
-    if (!dragging.current) setOrder(movable);
-  }, [movable.join("\u0000")]);
+  const [listEl, setListEl] = useState<HTMLElement | null>(null);
+  const moreBelow = useMoreBelow(listEl);
+  // Synced during render, not in an effect: an effect paints one frame without the shelves first,
+  // and the Tags below them jump down when they land (most visibly as the workspace loads).
+  const movableKey = movable.join("\u0000");
+  const [syncedKey, setSyncedKey] = useState(movableKey);
+  if (syncedKey !== movableKey && !dragging.current) {
+    setSyncedKey(movableKey);
+    setOrder(movable);
+  }
 
   const commit = (next: string[]) => {
     if (next.join("\u0000") !== movable.join("\u0000")) props.onReorderShelves(next);
@@ -148,7 +167,7 @@ export function ModernSidebar(props: ModernSidebarProps) {
         </button>
       </div>
 
-      <nav className="ui-sidebar-list" aria-label="Shelves">
+      <nav ref={setListEl} className="ui-sidebar-list" data-more={moreBelow || undefined} aria-label="Shelves">
         {props.onToday && (
           <div className="ui-row-wrap mb-0.5">
             <button
@@ -293,4 +312,4 @@ export function ModernSidebar(props: ModernSidebarProps) {
       </div>
     </aside>
   );
-}
+});

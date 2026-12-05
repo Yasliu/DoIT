@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Edit3, Maximize2, Trash2, Check } from "lucide-react";
+import {
+  CopyIcon as Copy,
+  PencilSimpleLineIcon as Edit3,
+  ArrowsOutIcon as Maximize2,
+  TrashIcon as Trash2,
+  CheckIcon as Check,
+} from "@phosphor-icons/react";
 import { copyImageToClipboard } from "../lib/format";
 
 interface ImageContextMenuProps {

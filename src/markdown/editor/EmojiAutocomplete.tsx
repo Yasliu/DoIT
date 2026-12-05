@@ -163,8 +163,8 @@ export function EmojiAutocomplete({ editorRef, onEmojiInserted }: EmojiAutocompl
 
   return createPortal(
     <div
-      className="tm-layer graph-frame fixed z-[99999] flex w-[220px] select-none flex-col py-1"
-      style={{ left: coords.x, top: coords.y, animation: "tm-in 120ms var(--ease) both" }}
+      className="tm-layer tm-pop graph-frame fixed z-[99999] flex w-[220px] select-none flex-col py-1"
+      style={{ left: coords.x, top: coords.y, transitionDuration: "120ms" }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       {matches.map((item, idx) => (

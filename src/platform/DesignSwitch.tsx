@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { FlaskConical } from "lucide-react";
+import {
+  FlaskIcon as FlaskConical,
+} from "@phosphor-icons/react";
 import { tauriApi } from "../api/tauriBridge";
 import { DESIGN_CACHE_KEY, type Design, design, isMarkdown } from ".";
 
@@ -58,7 +60,7 @@ export function NewDesignOptIn() {
     <section className="glass rounded-[20px] p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] border border-white/10">
       <div className="flex items-start gap-3">
         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-white">
-          <FlaskConical size={17} strokeWidth={1.8} />
+          <FlaskConical size={17} />
         </div>
         <div className="flex-1 min-w-0">
           <h2 className="text-[14px] font-semibold text-ink-1">Experimental: new design</h2>

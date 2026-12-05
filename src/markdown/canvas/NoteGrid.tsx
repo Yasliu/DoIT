@@ -108,6 +108,22 @@ export function NoteGrid(props: NoteGridProps) {
   const latest = useRef({ arm: (_event: ReactPointerEvent, _note: NoteItem) => {}, onContextMenu: props.onContextMenu });
   const stableArm = useCallback((event: ReactPointerEvent, note: NoteItem) => latest.current.arm(event, note), []);
   const stableContextMenu = useCallback((event: React.MouseEvent, note: NoteItem) => latest.current.onContextMenu?.(event, note), []);
+  // The same for the shelves: handed new functions on every render, every shelf and every card
+  // rendered again for each key typed in an open note, each press of a card, and each note opened.
+  const calls = useRef(props);
+  calls.current = props;
+  const shelfCalls = useMemo(
+    () => ({
+      toggleCollapse: (shelf: string) => calls.current.onToggleCollapse(shelf),
+      newNote: (shelf: string) => calls.current.onNewNote(shelf),
+      shelfMenu: (event: React.MouseEvent, shelf: string) => calls.current.onShelfMenu?.(event, shelf),
+      open: (note: NoteItem, rect: DOMRect, maximize?: boolean) => calls.current.onOpen(note, rect, maximize),
+      toggleItem: (note: NoteItem, itemId: string) => calls.current.onToggleItem(note, itemId),
+      toggleSettled: (note: NoteItem) => calls.current.onToggleSettled?.(note),
+      selectTag: (tag: string) => calls.current.onSelectTag?.(tag),
+    }),
+    [],
+  );
 
   const arm = (event: ReactPointerEvent, note: NoteItem) => {
     if (event.button !== 0) return;
@@ -297,30 +313,34 @@ export function NoteGrid(props: NoteGridProps) {
               {settledView ? "Settle a note from its menu and it waits here. Search still finds it." : "Press Ctrl+N to write the first note."}
             </Callout>
           ) : (
-            groups.map((group, index) => (
-              <ShelfSection
-                key={group.shelf}
-                shelf={group.shelf}
-                notes={group.notes}
-                index={index}
-                readOnly={settledView}
-                collapsed={!!collapsed[group.shelf]}
-                dropActive={over === group.shelf && dragNote?.category !== group.shelf}
-                draggingId={dragNote?.id ?? null}
-                pressedId={pressed}
-                landedId={landed}
-                reorderTargetId={reorderOver}
-                onToggleCollapse={() => props.onToggleCollapse(group.shelf)}
-                onNewNote={props.onNewNote}
-                onShelfMenu={props.onShelfMenu}
-                onOpen={props.onOpen}
-                onArm={stableArm}
-                onToggleItem={props.onToggleItem}
-                onContextMenu={props.onContextMenu && stableContextMenu}
-                onToggleSettled={props.onToggleSettled}
-                onSelectTag={(tag) => onSelectTag?.(tag)}
-              />
-            ))
+            groups.map((group, index) => {
+              // Each shelf hears only about its own cards, so pressing one renders one shelf.
+              const own = (id: string | null | undefined) => (id && group.notes.some((note) => note.id === id) ? id : null);
+              return (
+                <ShelfSection
+                  key={group.shelf}
+                  shelf={group.shelf}
+                  notes={group.notes}
+                  index={index}
+                  readOnly={settledView}
+                  collapsed={!!collapsed[group.shelf]}
+                  dropActive={over === group.shelf && dragNote?.category !== group.shelf}
+                  draggingId={own(dragNote?.id)}
+                  pressedId={own(pressed)}
+                  landedId={own(landed)}
+                  reorderTargetId={own(reorderOver)}
+                  onToggleCollapse={shelfCalls.toggleCollapse}
+                  onNewNote={shelfCalls.newNote}
+                  onShelfMenu={props.onShelfMenu && shelfCalls.shelfMenu}
+                  onOpen={shelfCalls.open}
+                  onArm={stableArm}
+                  onToggleItem={shelfCalls.toggleItem}
+                  onContextMenu={props.onContextMenu && stableContextMenu}
+                  onToggleSettled={props.onToggleSettled && shelfCalls.toggleSettled}
+                  onSelectTag={shelfCalls.selectTag}
+                />
+              );
+            })
           )}
         </div>
       </div>

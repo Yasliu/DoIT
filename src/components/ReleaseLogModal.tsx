@@ -1,4 +1,8 @@
-import { Sparkles, ExternalLink, X } from "lucide-react";
+import {
+  SparkleIcon as Sparkles,
+  ArrowSquareOutIcon as ExternalLink,
+  XIcon as X,
+} from "@phosphor-icons/react";
 
 interface ReleaseLogModalProps {
   onClose: () => void;
@@ -50,15 +54,15 @@ export function ReleaseLogModal({ onClose }: ReleaseLogModalProps) {
         <ul className="space-y-2 mb-5 text-[12px] text-ink-2 leading-relaxed">
           <li className="flex items-start gap-2">
             <span className="size-1.5 rounded-full bg-white/60 mt-2 shrink-0" />
-            <span>Export Note as PDF: Export any open note (Dock or Maximized) straight to a clean white A4 PDF from the editor burger menu—preserving headings, highlights, checklists, embedded images, code blocks, and two-stage wide-table compression and splitting without altering your Markdown file.</span>
+            <span>Export as PDF: save any open note as an A4 PDF from the editor menu, with its headings, checklists, images, code blocks and wide tables. The Markdown file stays as it is.</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="size-1.5 rounded-full bg-white/60 mt-2 shrink-0" />
-            <span>Smoother Canvas &amp; Note Scrolling: Removed per-card GPU layer overhead and hover state churn for fluid scrolling across the canvas and inside long notes.</span>
+            <span>Smoother scrolling on the canvas and inside long notes.</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="size-1.5 rounded-full bg-white/60 mt-2 shrink-0" />
-            <span>Smooth Modern Note Drawer Transitions: Restored synchronized slide and width easing when opening and closing the Modern editor drawer.</span>
+            <span>The note drawer slides open and closed smoothly again.</span>
           </li>
         </ul>
 

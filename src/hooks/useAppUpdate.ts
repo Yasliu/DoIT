@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tauriApi, type FoundUpdate, type UpdateCheck } from "../api/tauriBridge";
 import { APP_VERSION, isVersionLower, whatsNewAfter } from "../lib/version";
 
@@ -221,5 +221,7 @@ export function useAppUpdate(notify: Notify): AppUpdate {
     });
   }, []);
 
-  return { state, act, whatsNew, closeWhatsNew: useCallback(() => setWhatsNew(false), []) };
+  const closeWhatsNew = useCallback(() => setWhatsNew(false), []);
+  // One object while nothing changes, so the sidebar that shows the update can skip renders.
+  return useMemo(() => ({ state, act, whatsNew, closeWhatsNew }), [state, act, whatsNew, closeWhatsNew]);
 }

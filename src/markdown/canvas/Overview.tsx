@@ -1,18 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import type { ActivityLog, NoteItem } from "../../api/tauriBridge";
+import { useKeptIds } from "../../hooks/useKeptIds";
 import { shelfMark } from "../../lib/shelfMarks";
 import { formatDueDateLabel } from "../../lib/taskDates";
 import { cleanText, relativeShort } from "../../lib/text";
-import {
-  activityLevel,
-  activityMonthHeaders,
-  buildActivityWeeks,
-  computeWorkspaceOverview,
-  formatShortDate,
-  formatWeekDelta,
-  plainTaskLabel,
-  type ActivityDay,
-} from "../../lib/workspaceOverview";
+import { computeWorkspaceOverview, formatShortDate, plainTaskLabel, type ActivityDay } from "../../lib/workspaceOverview";
 import { cn } from "@/lib/utils";
 import { Btn, DueDatePicker, Frame, Menu, type MenuItem } from "../ui";
 
@@ -35,27 +27,113 @@ interface OverviewProps {
 }
 
 type TaskTab = "overdue" | "today" | "upcoming" | "open" | "done";
-type CadenceMode = "edits" | "tasks";
 
-const HEATMAP_GLYPHS = ["·", "░", "▒", "▓", "█"] as const;
-const HEATMAP_TONES: Record<0 | 1 | 2 | 3 | 4, string> = {
-  0: "text-graph-frame",
-  1: "text-graph-muted",
-  2: "text-foreground/80",
-  3: "text-graph-accent/80",
-  4: "text-graph-accent font-semibold",
-};
-const WEEKDAY_LABELS = [
-  { row: 0, label: "M" },
-  { row: 2, label: "W" },
-  { row: 4, label: "F" },
-];
-const PROGRESS_TICKS = 20;
-const RANK_TICKS = 14;
+/** Open tasks by when they are due, each with its own glyph so the bar reads without colour. */
+const DUE_GROUPS = [
+  { id: "overdue", glyph: "█", label: "overdue", tone: "text-[var(--graph-danger)]" },
+  { id: "today", glyph: "▓", label: "today", tone: "text-graph-accent" },
+  { id: "upcoming", glyph: "▒", label: "next 7 days", tone: "text-foreground" },
+  { id: "open", glyph: "░", label: "later or no date", tone: "text-graph-muted" },
+] as const;
+/** Enough glyphs to fill the widest frame; each group clips its run to its share. */
+const DUE_FILL = 160;
+
+const WEEKDAY_INITIALS = ["s", "m", "t", "w", "t", "f", "s"];
+
+function weekdayInitial(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return WEEKDAY_INITIALS[new Date(y, m - 1, d).getDay()];
+}
+
+interface Series {
+  label: string;
+  /** "edits", "tasks done": the noun after a count, for tooltips and the summary. */
+  unit: string;
+  days: ActivityDay[];
+}
 
 /**
- * The workspace at a glance, drawn with the canvas's dashed monospace frames: interactive
- * summary counters, quick task capture, due-date grouping, pinned notes, tags, persistent cadence, and hygiene.
+ * The last 14 days as rows of bars (each against its own busiest day) under weekday letters, today last and marked, the two
+ * weeks split by a rule. Each row ends with its total for the last 7 days and the change from the
+ * 7 before, so the numbers that matter are written out instead of left to the bars.
+ */
+function FourteenDays({ series }: { series: Series[] }) {
+  const days = series[0].days;
+  const summary = series
+    .map((s) => {
+      const now = s.days.slice(-7).reduce((a, d) => a + d.count, 0);
+      const before = s.days.slice(0, -7).reduce((a, d) => a + d.count, 0);
+      const delta = now - before;
+      return `${s.unit}: ${now} in the last 7 days, ${delta === 0 ? "the same as" : `${Math.abs(delta)} ${delta > 0 ? "more than" : "fewer than"}`} the 7 before`;
+    })
+    .join("; ");
+
+  return (
+    <div>
+      <p className="sr-only">{summary}.</p>
+      <div
+        aria-hidden="true"
+        className="grid items-end gap-y-1 text-[13px]"
+        style={{ gridTemplateColumns: `minmax(11ch, auto) repeat(${days.length}, minmax(2ch, 1fr)) minmax(12ch, auto)` }}
+      >
+        <span />
+        {days.map((day, i) => (
+          <span
+            key={day.date}
+            className={cn(
+              "text-center text-[11.5px] text-graph-muted",
+              i === 7 && "border-l border-dashed border-[var(--graph-faint)]",
+              i === days.length - 1 && "font-semibold text-graph-accent",
+            )}
+          >
+            {i === days.length - 1 ? "▾" : weekdayInitial(day.date)}
+          </span>
+        ))}
+        <span className="pl-[2ch] text-right text-[11.5px] text-graph-muted">7 days</span>
+
+        {series.map((s) => {
+          const max = Math.max(1, ...s.days.map((d) => d.count));
+          const now = s.days.slice(-7).reduce((a, d) => a + d.count, 0);
+          const delta = now - s.days.slice(0, -7).reduce((a, d) => a + d.count, 0);
+          return (
+            <div key={s.label} className="contents">
+              <span className="truncate pr-[2ch] text-graph-muted">{s.label}</span>
+              {s.days.map((day, i) => (
+                <span
+                  key={day.date}
+                  title={`${formatShortDate(day.date)} · ${day.count} ${s.unit}`}
+                  className={cn("flex h-7 items-end justify-center", i === 7 && "border-l border-dashed border-[var(--graph-faint)]")}
+                >
+                  <span
+                    className="block w-[1.25ch]"
+                    style={{
+                      height: day.count > 0 ? `${Math.max(12, Math.round((day.count / max) * 100))}%` : 1,
+                      backgroundColor: day.count === 0 ? "var(--graph-faint)" : i >= 7 ? "var(--graph-accent)" : "var(--graph-muted)",
+                    }}
+                  />
+                </span>
+              ))}
+              <span className="whitespace-nowrap pl-[2ch] text-right tabular-nums">
+                <span className="font-semibold text-foreground">{now}</span>
+                <span className="ml-[1ch] text-[11.5px] text-graph-muted">
+                  {delta === 0 ? "=" : `${delta > 0 ? "+" : "−"}${Math.abs(delta)}`}
+                </span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="tm-rule-t mt-4 pt-2.5 text-[12px] text-graph-muted">
+        <span className="text-graph-accent">▾</span> today · totals: the last 7 days, then the change from the 7 before
+      </p>
+    </div>
+  );
+}
+
+/**
+ * What needs doing, what was touched last, and how the last two weeks went: open tasks by due
+ * date (each count a filter for the list below), the task list with quick capture, recent notes,
+ * a 14-day view of edits and finished tasks, and notes worth cleaning up.
  */
 export function Overview({
   notes,
@@ -63,9 +141,6 @@ export function Overview({
   activityLog = null,
   trashCount = 0,
   onOpenNote,
-  onSelectShelf,
-  onSelectTag,
-  onOpenSettled,
   onOpenTrash,
   onToggleTask,
   onQuickAddTask,
@@ -79,20 +154,9 @@ export function Overview({
     [notes, shelves, activityLog, trashCount],
   );
 
-  const [cadenceMode, setCadenceMode] = useState<CadenceMode>("edits");
-  const activeSeries = cadenceMode === "tasks" ? data.taskDays : data.days;
-  const activeMax = cadenceMode === "tasks" ? data.maxTaskDayCount : data.maxDayCount;
-  const activePaceSeries = cadenceMode === "tasks" ? data.lastTwoWeekTaskDays : data.lastTwoWeekDays;
-
-  const weeks = useMemo(() => buildActivityWeeks(activeSeries, 1), [activeSeries]);
-  const months = useMemo(() => activityMonthHeaders(weeks), [weeks]);
-  const monthByCol = useMemo(() => new Map(months.map((m) => [m.col, m.label])), [months]);
-
   const [userTab, setUserTab] = useState<TaskTab | null>(null);
   const [taskTagFilter, setTaskTagFilter] = useState<string | null>(null);
   const [showAllTasks, setShowAllTasks] = useState(false);
-  const [hoveredPace, setHoveredPace] = useState<ActivityDay | null>(null);
-  const [hoveredCell, setHoveredCell] = useState<{ date: string; count: number } | null>(null);
 
   const [quickTaskText, setQuickTaskText] = useState("");
   const [quickTaskTargetId, setQuickTaskTargetId] = useState("");
@@ -102,7 +166,6 @@ export function Overview({
   const [hygieneExpand, setHygieneExpand] = useState<"empty" | "stale" | null>(null);
 
   const tasksRef = useRef<HTMLDivElement | null>(null);
-  const shelvesRef = useRef<HTMLDivElement | null>(null);
 
   const deskNotes = useMemo(
     () => notes.filter((n) => !n.is_settled && !n.source_path).sort((a, b) => b.last_edited - a.last_edited),
@@ -135,8 +198,6 @@ export function Overview({
     [deskNotes, quickTaskTargetId],
   );
 
-  const pct = Math.round(data.completionRatio * 100);
-  const filledProgress = Math.round(data.completionRatio * PROGRESS_TICKS);
   const activeTab = userTab ?? (data.openTaskCount === 0 && data.doneTaskCount > 0 ? "done" : "open");
 
   const taskPool = useMemo(() => {
@@ -157,7 +218,6 @@ export function Overview({
   }, [activeTab, data.allClosedTasks, data.allOpenTasks, taskTagFilter]);
 
   const shownTasks = showAllTasks ? taskPool : taskPool.slice(0, 7);
-  const paceMax = Math.max(1, ...activePaceSeries.map((d) => d.count));
 
   const submitQuickTask = (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,11 +227,6 @@ export function Overview({
     setQuickTaskDue(null);
   };
 
-  const subtitle =
-    data.deskCount > 0 || data.settledCount > 0
-      ? `${data.deskCount} ${data.deskCount === 1 ? "note" : "notes"} across ${data.activeShelfCount} ${data.activeShelfCount === 1 ? "shelf" : "shelves"} · ${data.openTaskCount} open ${data.openTaskCount === 1 ? "task" : "tasks"}`
-      : "create your first note to populate the workspace overview";
-
   const taskTabs: Array<{ id: TaskTab; label: string; count: number; urgent?: boolean; show: boolean }> = [
     { id: "overdue", label: "overdue", count: data.overdueTaskCount, urgent: true, show: data.overdueTaskCount > 0 },
     { id: "today", label: "today", count: data.todayTaskCount, show: data.todayTaskCount > 0 },
@@ -179,6 +234,16 @@ export function Overview({
     { id: "open", label: "open", count: data.openTaskCount, show: true },
     { id: "done", label: "done", count: data.doneTaskCount, show: true },
   ];
+  const keptTabs = useKeptIds(taskTabs.filter((t) => t.show).map((t) => t.id));
+
+  const laterCount = Math.max(0, data.openTaskCount - data.overdueTaskCount - data.todayTaskCount - data.upcomingTaskCount);
+  const dueCounts = [data.overdueTaskCount, data.todayTaskCount, data.upcomingTaskCount, laterCount];
+
+  const showTasks = (tab: TaskTab) => {
+    setUserTab(tab);
+    setShowAllTasks(false);
+    tasksRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
 
   const hasHygieneItems =
     data.hygiene.trashCount > 0 ||
@@ -189,10 +254,7 @@ export function Overview({
     <div className="h-full overflow-y-auto" style={{ scrollbarGutter: "stable" }}>
       <div className="mx-auto w-full max-w-[1180px] px-12 pb-32 pt-12">
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[24px] font-semibold leading-tight">Overview</h1>
-            <p className="mt-1 text-[13px] text-graph-muted">{subtitle}</p>
-          </div>
+          <h1 className="text-[24px] font-semibold leading-tight">Overview</h1>
           <div className="flex items-center gap-2">
             {onToday && (
               <Btn onClick={onToday} title="Open today's daily note (Ctrl+D)">
@@ -206,102 +268,77 @@ export function Overview({
         </header>
 
         <div className="mt-10 space-y-8">
-          {/* Band 1: Interactive Workspace Summary */}
-          <Frame title="workspace" className="p-6 pt-8">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <button
-                type="button"
-                onClick={() => onSelectShelf(null)}
-                className="flex flex-col gap-1 px-3 py-2 text-left transition-colors hover:bg-hover"
-              >
-                <span className="text-3xl font-semibold leading-none tracking-tight text-graph-accent tabular-nums">
-                  {data.deskCount}
-                </span>
-                <span className="mt-1 text-[13px] text-foreground">notes</span>
-                <span className="text-[12px] text-graph-muted">
-                  {data.pinnedCount > 0 ? `${data.pinnedCount} pinned` : `${data.thisWeek} this week`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => tasksRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
-                className="flex flex-col gap-1 px-3 py-2 text-left transition-colors hover:bg-hover"
-              >
-                <span className="text-3xl font-semibold leading-none tracking-tight text-foreground tabular-nums">
-                  {data.openTaskCount}
-                </span>
-                <span className="mt-1 text-[13px] text-foreground">open tasks</span>
-                <span className="text-[12px] text-graph-muted">
-                  {data.overdueTaskCount > 0
-                    ? `${data.overdueTaskCount} overdue${data.todayTaskCount > 0 ? ` · ${data.todayTaskCount} today` : ""}`
-                    : data.todayTaskCount > 0
-                      ? `${data.todayTaskCount} due today`
-                      : data.totalTaskCount > 0
-                        ? `${pct}% done`
-                        : "type [] in a note"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => shelvesRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
-                className="flex flex-col gap-1 px-3 py-2 text-left transition-colors hover:bg-hover"
-              >
-                <span className="text-3xl font-semibold leading-none tracking-tight text-foreground tabular-nums">
-                  {data.shelfCount}
-                </span>
-                <span className="mt-1 text-[13px] text-foreground">shelves</span>
-                <span className="text-[12px] text-graph-muted">{data.activeShelfCount} with notes</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenSettled}
-                className="flex flex-col gap-1 px-3 py-2 text-left transition-colors hover:bg-hover"
-              >
-                <span className="text-3xl font-semibold leading-none tracking-tight text-foreground tabular-nums">
-                  {data.settledCount}
-                </span>
-                <span className="mt-1 text-[13px] text-foreground">settled</span>
-                <span className="text-[12px] text-graph-muted">
-                  {data.settledCount > 0 ? "archived · searchable" : "nothing archived"}
-                </span>
-              </button>
-            </div>
+          <Frame
+            title="due"
+            meta={`${data.openTaskCount} open ${data.openTaskCount === 1 ? "task" : "tasks"}`}
+            className="p-6 pt-8"
+          >
+            {data.openTaskCount === 0 ? (
+              <p className="text-[13px] text-graph-muted">
+                {data.totalTaskCount === 0 ? (
+                  <>
+                    No tasks yet. Type <span className="text-foreground">[]</span> at the start of a line in a note, or add one below.
+                  </>
+                ) : (
+                  "Every task is done."
+                )}
+              </p>
+            ) : (
+              <>
+                {/* Full width, each group as wide as its share of the open tasks (never under one glyph). */}
+                <div aria-hidden="true" className="flex w-full select-none text-[13px] leading-none">
+                  {DUE_GROUPS.map((group, i) =>
+                    dueCounts[i] > 0 ? (
+                      <span
+                        key={group.id}
+                        className={cn("min-w-[1ch] overflow-hidden whitespace-nowrap", group.tone)}
+                        style={{ flex: `${dueCounts[i]} 1 0` }}
+                      >
+                        {group.glyph.repeat(DUE_FILL)}
+                      </span>
+                    ) : null,
+                  )}
+                </div>
+                <div className="mt-4 flex flex-wrap gap-x-[4ch] gap-y-2 text-[13px]">
+                  {DUE_GROUPS.map((group, i) => (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => showTasks(group.id)}
+                      disabled={dueCounts[i] === 0}
+                      className="flex items-baseline gap-[1ch] px-1 py-0.5 text-left transition-colors enabled:hover:bg-hover disabled:opacity-45"
+                    >
+                      <span aria-hidden="true" className={group.tone}>
+                        {group.glyph}
+                      </span>
+                      <span className="font-semibold tabular-nums text-foreground">{dueCounts[i]}</span>
+                      <span className="text-graph-muted">{group.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </Frame>
 
-          {/* Band 2: Focus Row — Actionable Tasks + Pinned & Recent Notes */}
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <div ref={tasksRef} className="min-w-0">
               <Frame
                 title="tasks"
-                meta={data.totalTaskCount > 0 ? `${data.doneTaskCount}/${data.totalTaskCount} · ${pct}%` : undefined}
+                meta={taskTagFilter ? undefined : data.totalTaskCount > 0 ? `${data.doneTaskCount} of ${data.totalTaskCount} done` : undefined}
                 className="flex h-full flex-col p-6 pt-8"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-[1.5ch] text-[13px]">
-                    <span className="tm-bar" aria-hidden="true">
-                      <span className="tm-fill">{"█".repeat(filledProgress)}</span>
-                      <span className="tm-rest">{"░".repeat(PROGRESS_TICKS - filledProgress)}</span>
-                    </span>
-                    <span className="text-graph-muted tabular-nums">
-                      {data.totalTaskCount > 0 ? `${data.doneTaskCount} of ${data.totalTaskCount} done` : "no tasks"}
-                    </span>
-                  </div>
-                  {taskTagFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setTaskTagFilter(null)}
-                      className="text-[12px] text-graph-accent hover:underline"
-                    >
-                      #{taskTagFilter} ×
-                    </button>
-                  )}
-                </div>
+                {taskTagFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setTaskTagFilter(null)}
+                    className="mb-2 self-start text-[12px] text-graph-accent hover:underline"
+                  >
+                    #{taskTagFilter} ×
+                  </button>
+                )}
 
                 {onQuickAddTask && (
-                  <form onSubmit={submitQuickTask} className="tm-rule-t tm-rule-b mt-3 flex flex-col gap-2 py-2.5">
+                  <form onSubmit={submitQuickTask} className="tm-rule-b flex flex-col gap-2 pb-2.5">
                     <input
                       type="text"
                       value={quickTaskText}
@@ -310,12 +347,15 @@ export function Overview({
                       aria-label="Quick add task"
                       className="w-full min-w-0 bg-transparent text-[13px] text-foreground outline-none placeholder:text-graph-muted"
                     />
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    {/* One line: a longer note name truncates instead of wrapping and pushing the list down. */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
                         <button
                           type="button"
                           onClick={(e) => setDuePickerAnchor(e.currentTarget.getBoundingClientRect())}
-                          className="px-1.5 py-0.5 text-[12px] text-graph-muted transition-colors hover:bg-hover hover:text-graph-accent"
+                          // As wide as "@mon, may 24" (the widest date label this year) from the start, so
+                          // picking a date doesn't push the note picker.
+                          className="min-w-[calc(12ch+0.75rem)] shrink-0 px-1.5 py-0.5 text-left text-[12px] text-graph-muted transition-colors hover:bg-hover hover:text-graph-accent"
                           title={quickTaskDue ? `Due ${quickTaskDue}` : "Set due date"}
                         >
                           {quickTaskDue ? `@${formatDueDateLabel(quickTaskDue).toLowerCase()}` : "@due"}
@@ -330,7 +370,7 @@ export function Overview({
                             aria-expanded={Boolean(notePickerAnchor)}
                             aria-haspopup="listbox"
                             title={`Add task to: ${targetNoteLabel}`}
-                            className="inline-flex max-w-[24ch] items-center gap-[0.6ch] px-1.5 py-0.5 text-[12px] text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
+                            className="inline-flex min-w-0 max-w-[24ch] items-center gap-[0.6ch] px-1.5 py-0.5 text-[12px] text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
                           >
                             <span className="text-graph-accent">→</span>
                             <span className="truncate">{targetNoteLabel}</span>
@@ -341,7 +381,7 @@ export function Overview({
                       <button
                         type="submit"
                         disabled={!quickTaskText.trim()}
-                        className="px-2 py-0.5 text-[12px] text-graph-accent transition-colors hover:bg-hover disabled:opacity-35"
+                        className="shrink-0 px-2 py-0.5 text-[12px] text-graph-accent transition-colors hover:bg-hover disabled:opacity-35"
                       >
                         [+ add]
                       </button>
@@ -350,9 +390,9 @@ export function Overview({
                 )}
 
                 {data.totalTaskCount > 0 && (
-                  <div role="tablist" aria-label="Task filter" className="mt-3 flex flex-wrap items-center gap-[1ch] text-[12px]">
+                  <div role="tablist" aria-label="Task filter" className="mt-3 flex items-center gap-[1ch] overflow-x-auto text-[12px] [scrollbar-width:thin]">
                     {taskTabs
-                      .filter((t) => t.show)
+                      .filter((t) => keptTabs.has(t.id))
                       .map((t) => (
                         <button
                           key={t.id}
@@ -364,10 +404,10 @@ export function Overview({
                             setShowAllTasks(false);
                           }}
                           className={cn(
-                            "px-1.5 py-0.5 transition-colors tabular-nums",
+                            "shrink-0 whitespace-nowrap px-1.5 py-0.5 transition-colors tabular-nums",
                             activeTab === t.id
                               ? "text-graph-accent font-medium"
-                              : t.urgent
+                              : t.urgent && t.count > 0
                                 ? "text-[var(--graph-danger)] hover:text-foreground"
                                 : "text-graph-muted hover:text-foreground",
                           )}
@@ -379,11 +419,7 @@ export function Overview({
                 )}
 
                 <div className="mt-3 flex-1">
-                  {data.totalTaskCount === 0 ? (
-                    <p className="py-6 text-[13px] text-graph-muted">
-                      Type <span className="text-foreground">[]</span> at the start of any line inside a note or capture above.
-                    </p>
-                  ) : shownTasks.length === 0 ? (
+                  {data.totalTaskCount === 0 ? null : shownTasks.length === 0 ? (
                     <p className="py-6 text-[13px] text-graph-muted">
                       {activeTab === "done" ? "No completed tasks yet." : "Nothing matching this filter."}
                     </p>
@@ -408,20 +444,16 @@ export function Overview({
                               {t.completed ? "[x]" : "[ ]"}
                             </span>
                             <span
-                              className={cn(
-                                "truncate text-[13.5px]",
-                                t.completed ? "text-graph-muted line-through" : "text-foreground",
-                              )}
+                              className={cn("truncate text-[13.5px]", t.completed ? "text-graph-muted line-through" : "text-foreground")}
+                              title={plainTaskLabel(t.label, "untitled task")}
                             >
                               {plainTaskLabel(t.label, "untitled task")}
                             </span>
                           </button>
-                          <div className="flex shrink-0 items-center gap-[1ch]">
+                          {/* Never wider than the task beside it: a long tag or note title truncates instead. */}
+                          <div className="flex min-w-0 max-w-[55%] items-center justify-end gap-[1ch]">
                             {!t.completed && t.dueDate && (
-                              <span
-                                className="tm-due-chip text-[11.5px]"
-                                data-due-state={t.dueBucket}
-                              >
+                              <span className="tm-due-chip shrink-0 text-[11.5px]" data-due-state={t.dueBucket}>
                                 {formatDueDateLabel(t.dueDate)}
                               </span>
                             )}
@@ -430,7 +462,8 @@ export function Overview({
                                 key={tag}
                                 type="button"
                                 onClick={() => setTaskTagFilter((cur) => (cur === tag ? null : tag))}
-                                className="text-[11.5px] text-graph-muted hover:text-graph-accent"
+                                title={`#${tag}`}
+                                className="min-w-0 max-w-[14ch] truncate text-[11.5px] text-graph-muted hover:text-graph-accent"
                               >
                                 #{tag}
                               </button>
@@ -438,8 +471,8 @@ export function Overview({
                             <button
                               type="button"
                               onClick={() => onOpenNote(t.note)}
-                              title="Open note"
-                              className="max-w-[14ch] shrink-0 truncate px-1.5 py-0.5 text-[12px] text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
+                              title={cleanText(t.note.title) || "untitled"}
+                              className="min-w-0 max-w-[14ch] truncate px-1.5 py-0.5 text-[12px] text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
                             >
                               {cleanText(t.note.title) || "untitled"}
                             </button>
@@ -463,24 +496,17 @@ export function Overview({
             </div>
 
             <div className="min-w-0">
-              <Frame
-                title="recent"
-                meta={data.recentNotes.length > 0 ? `latest ${data.recentNotes.length}` : undefined}
-                className="flex h-full flex-col p-6 pt-8"
-              >
+              <Frame title="recent" className="flex h-full flex-col p-6 pt-8">
                 {data.pinnedNotes.length > 0 && (
                   <div className="tm-rule-b mb-3 pb-3">
-                    <div className="mb-1.5 flex items-center justify-between text-[11.5px] text-graph-muted">
-                      <span>* pinned</span>
-                      <span className="tabular-nums">{data.pinnedNotes.length}</span>
-                    </div>
+                    <div className="mb-1.5 text-[11.5px] text-graph-muted">* pinned</div>
                     <div className="flex flex-wrap gap-1.5">
                       {data.pinnedNotes.slice(0, 6).map((note) => (
                         <button
                           key={note.id}
                           type="button"
                           onClick={() => onOpenNote(note)}
-                          className="border border-[var(--graph-line)] px-2 py-0.5 text-[12px] text-foreground transition-colors hover:bg-hover"
+                          className="max-w-full truncate border border-[var(--graph-line)] px-2 py-0.5 text-[12px] text-foreground transition-colors hover:bg-hover"
                         >
                           {cleanText(note.title) || "untitled"}
                         </button>
@@ -491,7 +517,7 @@ export function Overview({
 
                 {data.recentNotes.length === 0 ? (
                   <div className="flex flex-1 flex-col items-start justify-center gap-4 py-4">
-                    <p className="text-[13px] text-graph-muted">No notes yet. Start with a quick scratchpad or checklist.</p>
+                    <p className="text-[13px] text-graph-muted">No notes yet.</p>
                     <Btn onClick={onNewNote}>+ new note</Btn>
                   </div>
                 ) : (
@@ -514,20 +540,14 @@ export function Overview({
                               )}
                               <span className="truncate">{cleanText(note.title) || "untitled"}</span>
                             </span>
-                            <span className="mt-0.5 flex items-center gap-[1ch] truncate text-[12px] text-graph-muted">
-                              <span>
-                                {shelfMark(note.category)} {cleanText(note.category)}
-                                {note.is_settled ? " · settled" : ""}
-                              </span>
+                            <span className="mt-0.5 block truncate text-[12px] text-graph-muted">
+                              {shelfMark(note.category)} {cleanText(note.category)}
+                              {note.is_settled ? " · settled" : ""}
                             </span>
                           </span>
                           <span className="flex shrink-0 items-center gap-[1.5ch] pr-1">
-                            {openCount > 0 && (
-                              <span className="text-[11.5px] text-graph-accent tabular-nums">{openCount} open</span>
-                            )}
-                            <span className="text-[12px] text-graph-muted tabular-nums">
-                              {relativeShort(note.last_edited)}
-                            </span>
+                            {openCount > 0 && <span className="text-[11.5px] text-graph-accent tabular-nums">{openCount} open</span>}
+                            <span className="text-[12px] text-graph-muted tabular-nums">{relativeShort(note.last_edited)}</span>
                           </span>
                         </button>
                       );
@@ -538,263 +558,17 @@ export function Overview({
             </div>
           </div>
 
-          {data.topTags.length > 0 && (
-            <Frame title="tags" meta={`${data.topTags.length}`} className="px-6 py-4 pt-6">
-              <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                {data.topTags.map((t) => (
-                  <button
-                    key={t.tag}
-                    type="button"
-                    onClick={() => onSelectTag?.(t.tag)}
-                    className="border border-[var(--graph-line)] px-2 py-0.5 text-foreground transition-colors hover:bg-hover"
-                  >
-                    #{t.tag} <span className="text-graph-muted tabular-nums">{t.count}</span>
-                  </button>
-                ))}
-              </div>
-            </Frame>
-          )}
-
-          {/* Band 3: Insights Row — Shelves + Pace */}
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-            <div ref={shelvesRef} className="min-w-0">
-              <Frame title="shelves" meta={`${data.activeShelfCount} active`} className="flex h-full flex-col p-6 pt-8">
-                {data.rankedShelves.length === 0 ? (
-                  <p className="py-6 text-[13px] text-graph-muted">Create a note to see how shelves fill up.</p>
-                ) : (
-                  <div className="space-y-1">
-                    {data.rankedShelves.map((item) => {
-                      const filled = Math.max(1, Math.round(item.share * RANK_TICKS));
-                      return (
-                        <button
-                          key={item.shelf}
-                          type="button"
-                          onClick={() => onSelectShelf(item.shelf)}
-                          className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-1.5 py-1.5 text-left transition-colors hover:bg-hover"
-                        >
-                          <span className="flex min-w-0 items-center gap-[1ch]">
-                            <span className="shrink-0 text-graph-accent">{shelfMark(item.shelf)}</span>
-                            <span className="truncate text-[13.5px] text-foreground">{cleanText(item.shelf)}</span>
-                            {item.openTasks > 0 && (
-                              <span className="shrink-0 text-[11.5px] text-graph-muted tabular-nums">
-                                · {item.openTasks} open
-                              </span>
-                            )}
-                          </span>
-                          <span className="tm-bar hidden text-[12px] sm:inline" aria-hidden="true">
-                            <span className="tm-fill">{"█".repeat(filled)}</span>
-                            <span className="tm-rest">{"░".repeat(RANK_TICKS - filled)}</span>
-                          </span>
-                          <span className="shrink-0 text-[12px] text-graph-muted tabular-nums">
-                            {item.count} ({item.pctOfDesk}%)
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </Frame>
-            </div>
-
-            <div className="min-w-0">
-              <Frame
-                title={cadenceMode === "tasks" ? "task pace" : "editing pace"}
-                meta={
-                  data.streakDays > 0
-                    ? `${data.streakDays}d streak`
-                    : cadenceMode === "tasks"
-                      ? `${data.tasksCompletedThisWeek} done`
-                      : formatWeekDelta(data.thisWeek, data.lastWeek)
-                }
-                className="flex h-full flex-col justify-between p-6 pt-8"
-              >
-                <div>
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex items-baseline gap-[1ch]">
-                      <span className="text-3xl font-semibold leading-none tracking-tight text-graph-accent tabular-nums">
-                        {cadenceMode === "tasks" ? data.tasksCompletedThisWeek : data.thisWeek}
-                      </span>
-                      <span className="text-[13px] text-graph-muted">
-                        {cadenceMode === "tasks"
-                          ? "tasks completed this week"
-                          : data.usingPersistentActivity
-                            ? "edit sessions this week"
-                            : "notes edited this week"}
-                      </span>
-                    </div>
-                    <span className="text-[12px] text-graph-muted tabular-nums">
-                      {data.activeDaysThisWeek} of 7 active days
-                    </span>
-                  </div>
-
-                  <div className="mt-6 flex h-24 items-end gap-1.5" role="group" aria-label="14-day pace">
-                    {activePaceSeries.map((day, i) => {
-                      const isThisWeek = i >= 7;
-                      const heightPct = day.count > 0 ? Math.max(12, Math.round((day.count / paceMax) * 100)) : 4;
-                      const tip = `${formatShortDate(day.date)} · ${day.count} ${cadenceMode === "tasks" ? "tasks" : "edits"}`;
-                      return (
-                        <button
-                          key={day.date}
-                          type="button"
-                          title={tip}
-                          aria-label={tip}
-                          onMouseEnter={() => setHoveredPace(day)}
-                          onMouseLeave={() => setHoveredPace(null)}
-                          onFocus={() => setHoveredPace(day)}
-                          onBlur={() => setHoveredPace(null)}
-                          className="group/bar flex h-full flex-1 items-end pb-1"
-                        >
-                          <span
-                            className="block w-full transition-opacity group-hover/bar:opacity-100"
-                            style={{
-                              height: `${heightPct}%`,
-                              backgroundColor:
-                                day.count === 0
-                                  ? "var(--graph-faint)"
-                                  : isThisWeek
-                                    ? "var(--graph-accent)"
-                                    : "var(--graph-muted)",
-                              opacity: day.count === 0 ? 0.45 : isThisWeek ? 0.92 : 0.55,
-                            }}
-                          />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="tm-rule-t mt-3 flex items-center justify-between gap-2 pt-2.5 text-[12px] text-graph-muted">
-                  <span>
-                    {hoveredPace
-                      ? `${formatShortDate(hoveredPace.date)} · ${hoveredPace.count} ${cadenceMode === "tasks" ? "tasks" : "edits"}`
-                      : "last 14 days → today"}
-                  </span>
-                  <span>{formatWeekDelta(data.thisWeek, data.lastWeek)}</span>
-                </div>
-              </Frame>
-            </div>
-          </div>
-
-          {/* Band 4: Full-Width 22-Week Activity Heatmap */}
-          <Frame
-            title="activity history"
-            meta={data.peakDay ? `peak ${data.peakDay.count} on ${formatShortDate(data.peakDay.date)}` : undefined}
-            className="p-6 pt-8"
-          >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[12.5px] text-graph-muted">
-                {data.usingPersistentActivity ? "Daily edit history" : "Latest edit per note"} ·{" "}
-                {data.notesInWindow} across {data.activeDaysInWindow} active{" "}
-                {data.activeDaysInWindow === 1 ? "day" : "days"}
-              </p>
-              <div role="tablist" aria-label="Activity metric" className="flex items-center gap-[1ch] text-[12px]">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={cadenceMode === "edits"}
-                  onClick={() => setCadenceMode("edits")}
-                  className={cn(
-                    "px-1.5 py-0.5 transition-colors",
-                    cadenceMode === "edits" ? "text-graph-accent font-medium" : "text-graph-muted hover:text-foreground",
-                  )}
-                >
-                  [edits]
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={cadenceMode === "tasks"}
-                  onClick={() => setCadenceMode("tasks")}
-                  className={cn(
-                    "px-1.5 py-0.5 transition-colors",
-                    cadenceMode === "tasks" ? "text-graph-accent font-medium" : "text-graph-muted hover:text-foreground",
-                  )}
-                >
-                  [tasks]
-                </button>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto pb-1">
-              <div className="flex w-full flex-col gap-1 pr-[2ch]" style={{ minWidth: `max(100%, ${weeks.length + 4}ch)` }}>
-                <div className="flex h-[1.25em] w-full text-[12px] text-graph-muted">
-                  <span className="w-[2ch] shrink-0" />
-                  {weeks.map((_, col) => (
-                    <span key={col} className="relative min-w-[1ch] flex-1">
-                      {monthByCol.get(col) && (
-                        <span className="absolute bottom-0 left-0 whitespace-nowrap">{monthByCol.get(col)}</span>
-                      )}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="flex w-full">
-                  <div className="flex w-[2ch] shrink-0 flex-col text-[12px] text-graph-muted">
-                    {[0, 1, 2, 3, 4, 5, 6].map((row) => {
-                      const hit = WEEKDAY_LABELS.find((w) => w.row === row);
-                      return (
-                        <span key={row} className="flex h-[1.2em] items-center">
-                          {hit?.label ?? ""}
-                        </span>
-                      );
-                    })}
-                  </div>
-                  <div className="flex flex-1">
-                    {weeks.map((week, col) => (
-                      <div key={col} className="flex min-w-[1ch] flex-1 flex-col">
-                        {week.map((cell) => {
-                          const lvl = cell.inRange ? activityLevel(cell.count, activeMax) : 0;
-                          const unit = cadenceMode === "tasks" ? "tasks" : "edits";
-                          const tip = cell.inRange ? `${formatShortDate(cell.date)} · ${cell.count} ${unit}` : undefined;
-                          return (
-                            <span
-                              key={cell.date}
-                              title={tip}
-                              aria-label={tip}
-                              onMouseEnter={
-                                cell.inRange ? () => setHoveredCell({ date: cell.date, count: cell.count }) : undefined
-                              }
-                              onMouseLeave={cell.inRange ? () => setHoveredCell(null) : undefined}
-                              className={cn(
-                                "flex h-[1.2em] w-full items-center justify-center leading-none select-none transition-colors",
-                                cell.inRange ? HEATMAP_TONES[lvl] : "text-transparent",
-                                cell.inRange && "hover:bg-hover",
-                              )}
-                            >
-                              {HEATMAP_GLYPHS[lvl]}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="tm-rule-t mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 text-[12px] text-graph-muted">
-              <span>
-                {hoveredCell
-                  ? `${hoveredCell.date} · ${hoveredCell.count} ${cadenceMode === "tasks" ? "tasks completed" : "edits"}`
-                  : "hover a day for details"}
-              </span>
-              <span className="flex items-center gap-[1ch]">
-                <span>less</span>
-                <span aria-hidden="true" className="flex select-none">
-                  {HEATMAP_GLYPHS.map((g, i) => (
-                    <span key={g} className={cn("w-[1.25ch] text-center", HEATMAP_TONES[i as 0 | 1 | 2 | 3 | 4])}>
-                      {g}
-                    </span>
-                  ))}
-                </span>
-                <span>more</span>
-              </span>
-            </div>
+          <Frame title="last 14 days" className="p-6 pt-8">
+            <FourteenDays
+              series={[
+                { label: "edits", unit: data.usingPersistentActivity ? "edits" : "notes edited", days: data.lastTwoWeekDays },
+                { label: "tasks done", unit: "tasks done", days: data.lastTwoWeekTaskDays },
+              ]}
+            />
           </Frame>
 
-          {/* Workspace Hygiene strip */}
           {hasHygieneItems && (
-            <Frame title="workspace hygiene" className="px-6 py-4 pt-6">
+            <Frame title="clean up" className="px-6 py-4 pt-6">
               <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
                 {onOpenTrash && (
                   <button
@@ -809,6 +583,7 @@ export function Overview({
                   <button
                     type="button"
                     onClick={() => setHygieneExpand((v) => (v === "empty" ? null : "empty"))}
+                    aria-expanded={hygieneExpand === "empty"}
                     className="border border-[var(--graph-line)] px-2.5 py-0.5 text-graph-muted hover:text-foreground"
                   >
                     untitled empty ({data.hygiene.untitledEmptyNotes.length})
@@ -818,6 +593,7 @@ export function Overview({
                   <button
                     type="button"
                     onClick={() => setHygieneExpand((v) => (v === "stale" ? null : "stale"))}
+                    aria-expanded={hygieneExpand === "stale"}
                     className="border border-[var(--graph-line)] px-2.5 py-0.5 text-graph-muted hover:text-foreground"
                   >
                     untouched &gt;30d ({data.hygiene.staleDraftNotes.length})
@@ -837,11 +613,7 @@ export function Overview({
                           open
                         </button>
                         {onDeleteNote && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteNote(note)}
-                            className="text-[var(--graph-danger)] hover:underline"
-                          >
+                          <button type="button" onClick={() => onDeleteNote(note)} className="text-[var(--graph-danger)] hover:underline">
                             delete
                           </button>
                         )}

@@ -1,7 +1,14 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { SHELF_NAME_MAX } from "../api/tauriBridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, FolderPlus, Hash, Plus, X } from "lucide-react";
+import {
+  CheckIcon as Check,
+  FolderPlusIcon as FolderPlus,
+  HashIcon as Hash,
+  PlusIcon as Plus,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { computeWorkspaceTags, noteHasTag } from "../lib/tags";
 import { cx, longDate, noteMatches, relativeShort } from "../lib/text";
@@ -150,6 +157,24 @@ export function BentoCanvas({
   const latest = useRef({ arm: (_event: ReactPointerEvent, _note: NoteItem) => {}, onContextMenu });
   const stableArm = useCallback((event: ReactPointerEvent, note: NoteItem) => latest.current.arm(event, note), []);
   const stableContextMenu = useCallback((event: React.MouseEvent, note: NoteItem) => latest.current.onContextMenu?.(event, note), []);
+  // The same for the shelves: handed new functions on every render, every shelf and every card
+  // rendered again for each key typed in an open note, each press of a card, and each note opened.
+  const calls = useRef({ onToggleCollapse, onNewNote, onDeleteCategory, onCategoryContextMenu, onOpenIconPicker, onOpen, onToggleItem, onToggleSettled, onSelectTag });
+  calls.current = { onToggleCollapse, onNewNote, onDeleteCategory, onCategoryContextMenu, onOpenIconPicker, onOpen, onToggleItem, onToggleSettled, onSelectTag };
+  const shelfCalls = useMemo(
+    () => ({
+      toggleCollapse: (shelf: string) => calls.current.onToggleCollapse(shelf),
+      newNote: (shelf: string) => calls.current.onNewNote(shelf),
+      deleteCategory: (shelf: string) => calls.current.onDeleteCategory?.(shelf),
+      categoryContextMenu: (event: React.MouseEvent, shelf: string) => calls.current.onCategoryContextMenu?.(event, shelf),
+      openIconPicker: (shelf: string) => calls.current.onOpenIconPicker?.(shelf),
+      open: (note: NoteItem, rect: DOMRect, maximize?: boolean) => calls.current.onOpen(note, rect, maximize),
+      toggleItem: (note: NoteItem, itemId: string) => calls.current.onToggleItem(note, itemId),
+      toggleSettled: (note: NoteItem) => calls.current.onToggleSettled?.(note),
+      selectTag: (tag: string) => calls.current.onSelectTag?.(tag),
+    }),
+    [],
+  );
 
   const arm = (event: ReactPointerEvent, note: NoteItem) => {
     if (event.button !== 0) return;
@@ -357,7 +382,7 @@ export function BentoCanvas({
                   type="text"
                   autoFocus
                   value={newCatName}
-                maxLength={24}
+                maxLength={SHELF_NAME_MAX}
                   onChange={(e) => setNewCatName(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && newCatName.trim()) {
@@ -384,7 +409,7 @@ export function BentoCanvas({
                   className="grid size-7 place-items-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
                   title="Confirm"
                 >
-                  <Check size={12} strokeWidth={2.5} />
+                  <Check size={12} weight="bold" />
                 </button>
                 <button
                   type="button"
@@ -395,7 +420,7 @@ export function BentoCanvas({
                   className="grid size-7 place-items-center rounded-lg hover:bg-white/10 text-white/50 hover:text-white cursor-pointer"
                   title="Cancel"
                 >
-                  <X size={12} strokeWidth={2.5} />
+                  <X size={12} weight="bold" />
                 </button>
               </div>
             ) : (
@@ -403,17 +428,17 @@ export function BentoCanvas({
                 type="button"
                 onClick={() => setIsAddingCategory(true)}
                 data-slot="button-outline"
-                className="flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-[12.5px] font-medium text-ink-2 hover:bg-white/[0.09] hover:text-white transition-all cursor-pointer"
+                className="flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-[12.5px] font-medium text-ink-2 hover:bg-white/[0.09] hover:text-white transition-colors duration-150 ease-[var(--ease-out)] cursor-pointer"
                 title="Create a new shelf/category"
               >
-                <FolderPlus size={13.5} strokeWidth={1.8} />
+                <FolderPlus size={13.5} />
                 <span>{text.newCategory}</span>
               </button>
             )}
 
             {!settledView && (
               <button type="button" onClick={() => onNewNote()} className="btn" data-variant="primary">
-                <Plus size={14} strokeWidth={1.9} />
+                <Plus size={14} />
                 <span>New note</span>
               </button>
             )}
@@ -522,37 +547,41 @@ export function BentoCanvas({
                   : "Write the first note and it will settle into a shelf of its own."}
               </p>
               <button type="button" onClick={() => onNewNote()} className="btn mt-5">
-                <Plus size={14} strokeWidth={1.9} />
+                <Plus size={14} />
                 Start writing
               </button>
             </div>
           ) : (
-            groups.map((group, index) => (
-              <CategoryShelf
-                key={group.shelf}
-                shelf={group.shelf}
-                notes={group.notes}
-                shelves={shelves}
-                index={index}
-                collapsed={!!collapsed[group.shelf]}
-                dropActive={over === group.shelf && drag?.note.category !== group.shelf}
-                draggingId={drag?.note.id ?? null}
-                pressedId={pressed}
-                landedId={landed}
-                reorderTargetId={reorderOver}
-                onToggleCollapse={() => onToggleCollapse(group.shelf)}
-                onNewNote={onNewNote}
-                onDeleteCategory={onDeleteCategory}
-                onCategoryContextMenu={onCategoryContextMenu}
-                onOpenIconPicker={onOpenIconPicker}
-                onOpen={onOpen}
-                onArm={stableArm}
-                onToggleItem={onToggleItem}
-                onContextMenu={onContextMenu && stableContextMenu}
-                onToggleSettled={onToggleSettled}
-                onSelectTag={(tag) => onSelectTag?.(tag)}
-              />
-            ))
+            groups.map((group, index) => {
+              // Each shelf hears only about its own cards, so pressing one renders one shelf.
+              const own = (id: string | null | undefined) => (id && group.notes.some((note) => note.id === id) ? id : null);
+              return (
+                <CategoryShelf
+                  key={group.shelf}
+                  shelf={group.shelf}
+                  notes={group.notes}
+                  shelves={shelves}
+                  index={index}
+                  collapsed={!!collapsed[group.shelf]}
+                  dropActive={over === group.shelf && drag?.note.category !== group.shelf}
+                  draggingId={own(drag?.note.id)}
+                  pressedId={own(pressed)}
+                  landedId={own(landed)}
+                  reorderTargetId={own(reorderOver)}
+                  onToggleCollapse={shelfCalls.toggleCollapse}
+                  onNewNote={shelfCalls.newNote}
+                  onDeleteCategory={onDeleteCategory && shelfCalls.deleteCategory}
+                  onCategoryContextMenu={onCategoryContextMenu && shelfCalls.categoryContextMenu}
+                  onOpenIconPicker={onOpenIconPicker && shelfCalls.openIconPicker}
+                  onOpen={shelfCalls.open}
+                  onArm={stableArm}
+                  onToggleItem={shelfCalls.toggleItem}
+                  onContextMenu={onContextMenu && stableContextMenu}
+                  onToggleSettled={onToggleSettled && shelfCalls.toggleSettled}
+                  onSelectTag={shelfCalls.selectTag}
+                />
+              );
+            })
           )}
         </div>
       </div>

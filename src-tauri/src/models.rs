@@ -554,6 +554,8 @@ impl NoteItem {
             Some(stem) if ext == "txt" => (stem, true),
             _ => (file_stem, false),
         };
+        // Editors on Windows may start the file with a byte order mark, which hides the front matter.
+        let content = content.strip_prefix('\u{feff}').unwrap_or(content);
         let all: Vec<&str> = content.lines().collect();
         let mut fm: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut body_idx = 0usize;
@@ -744,6 +746,12 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// The id for a second file that claims a note's `id`, such as a sync conflict copy ("Plan (1).md").
+/// Made from the file name, so every machine and every restart gives that file the same id.
+pub fn copy_id(id: &str, file_stem: &str) -> String {
+    format!("{id}~{}", &fnv_hex(file_stem)[..8])
 }
 
 fn fnv_hex(s: &str) -> String {

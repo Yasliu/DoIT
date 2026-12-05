@@ -183,14 +183,18 @@ impl StorageManager {
         let mut notes: Vec<NoteItem> = Vec::new();
         let mut file_map = HashMap::new();
 
-        if let Ok(entries) = fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if let Some(raw_note) = Self::read_note_file(&path) {
-                    let note = Self::normalize_loaded_note(raw_note);
-                    file_map.insert(note.id.clone(), path.clone());
-                    notes.push(note);
+        // Shortest name first, so of a note and its sync conflict copy ("Plan (1).md") the original
+        // keeps the id on every machine; the copy gets one of its own instead of sharing it.
+        let mut paths: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        paths.sort_by_key(|path| (path.as_os_str().len(), path.clone()));
+        for path in paths {
+            if let Some(raw_note) = Self::read_note_file(&path) {
+                let mut note = Self::normalize_loaded_note(raw_note);
+                if file_map.contains_key(&note.id) {
+                    note.id = crate::models::copy_id(&note.id, &stem_of(&path));
                 }
+                file_map.insert(note.id.clone(), path.clone());
+                notes.push(note);
             }
         }
         notes.sort_by(|a, b| b.last_edited.cmp(&a.last_edited));
@@ -728,10 +732,15 @@ impl StorageManager {
         }
 
         for (path, mut incoming) in parsed_changes {
+            // A file renamed on another machine (DoIT names files by date, so an edit on a new day
+            // renames it) arrives as a new file whose id is a note whose own file is gone: it is
+            // that note, moved. Only a second live file with the id is a copy needing its own.
+            let moved = map_snapshot.get(&incoming.id).is_some_and(|own| !own.exists() && !same_file(own, &path));
             let existing_id = map_snapshot
                 .iter()
                 .find(|(_, p)| same_file(p, &path))
-                .map(|(id, _)| id.clone());
+                .map(|(id, _)| id.clone())
+                .or_else(|| moved.then(|| incoming.id.clone()));
 
             if let Ok(shelf) = self.shelf_for(&incoming.category) {
                 incoming.category = shelf;
@@ -764,7 +773,7 @@ impl StorageManager {
                     .map(|lock| lock.iter().any(|n| n.id == incoming.id))
                     .unwrap_or(false);
                 if id_exists {
-                    incoming.id = format!("{}_{}", incoming.id, trash::now_ms());
+                    incoming.id = crate::models::copy_id(&incoming.id, &stem_of(&path));
                 }
                 if let Ok(mut map) = self.file_map.write() {
                     map.insert(incoming.id.clone(), path);
@@ -894,7 +903,7 @@ impl StorageManager {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(String::from)
-            .or_else(|| dir.file_name().map(|n| n.to_string_lossy().trim().to_string()))
+            .or_else(|| dir.file_name().map(|n| shelves::fit_name(n.to_string_lossy().trim())))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Imported".to_string());
         let (notes, total_scanned, skipped_count) = Self::notes_for_shelf(&dir, &shelf);
@@ -959,6 +968,10 @@ fn name_key(path: &Path) -> String {
 
 /// True when both paths name one file. A file system that ignores case finds a note's own file
 /// under a title whose capitals changed, and that must not read as somebody else's file.
+fn stem_of(path: &Path) -> String {
+    path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     a == b || (name_key(a) == name_key(b) && fs::canonicalize(a).ok().zip(fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b))
 }
@@ -1175,6 +1188,66 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Points `manager` at a new folder holding `files` (name, text), the way Settings does.
+    fn point_at_folder(manager: &StorageManager, dir: &Path, files: &[(&str, &str)]) -> Vec<NoteItem> {
+        let folder = dir.join("synced");
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, text) in files {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+        let mut patch = serde_json::Map::new();
+        patch.insert("storage_path".into(), folder.to_string_lossy().into_owned().into());
+        manager.update_settings(patch).unwrap();
+        manager.get_all_notes().unwrap()
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_front_matter() {
+        let (manager, dir) = manager_in_temp_dir("bom");
+        let notes = point_at_folder(
+            &manager,
+            &dir,
+            &[("Work - Plan - 2026-10-01 - 0.md", "\u{feff}---\r\nid: \"plan-1\"\r\ntitle: \"Plan\"\r\n---\r\n\r\nBody\r\n")],
+        );
+        assert_eq!(notes[0].id, "plan-1");
+        assert_eq!(notes[0].content.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["Body"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sync_conflict_copy_gets_its_own_id_and_keeps_it() {
+        let (manager, dir) = manager_in_temp_dir("conflict-copy");
+        let file = |body: &str| format!("---\nid: \"budget\"\ntitle: \"Budget\"\n---\n\n{body}\n");
+        let (laptop, desktop) = (file("from the laptop"), file("from the desktop"));
+        let files = [("Work - Budget - 2026-10-01 - 0 (1).md", desktop.as_str()), ("Work - Budget - 2026-10-01 - 0.md", laptop.as_str())];
+        let ids = |notes: Vec<NoteItem>| {
+            let mut ids: Vec<(String, String)> = notes.into_iter().map(|n| (n.id, n.content[0].text.clone())).collect();
+            ids.sort();
+            ids
+        };
+        let first = ids(point_at_folder(&manager, &dir, &files));
+        assert_eq!(first[0], ("budget".to_string(), "from the laptop".to_string()));
+        assert_ne!(first[1].0, "budget");
+        // Loading the folder again (a restart, or the other machine) gives the copy the same id.
+        let _ = std::fs::remove_dir_all(dir.join("synced"));
+        assert_eq!(ids(point_at_folder(&manager, &dir, &files)), first);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_note_renamed_on_another_machine_keeps_its_id() {
+        let (manager, dir) = manager_in_temp_dir("renamed-elsewhere");
+        let notes = point_at_folder(&manager, &dir, &[("Work - Hiring - 2026-10-01 - 0.md", "---\nid: \"hiring\"\ntitle: \"Hiring\"\n---\n\nTwo interviews\n")]);
+        assert_eq!(notes[0].id, "hiring");
+        // The other machine edited it on a new day, so its sync client renames the file.
+        let (old, new) = (dir.join("synced/Work - Hiring - 2026-10-01 - 0.md"), dir.join("synced/Work - Hiring - 2026-12-05 - 0.md"));
+        std::fs::rename(&old, &new).unwrap();
+        let payload = manager.sync_external_changes(&[new], &[old]);
+        assert!(payload.added.is_empty() && payload.removed_ids.is_empty());
+        assert_eq!(manager.get_all_notes().unwrap().iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["hiring"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn sync_external_changes_handles_create_update_and_delete() {
         let (manager, dir) = manager_in_temp_dir("external-sync");
@@ -1182,12 +1255,12 @@ mod tests {
         let ext_file = notes_dir.join("External Note.md");
         std::fs::write(&ext_file, "---\ntitle: \"From Sync\"\ncategory: \"SyncShelf\"\n---\nhello").unwrap();
 
-        let created = manager.sync_external_changes(&[ext_file.clone()], &[]);
+        let created = manager.sync_external_changes(std::slice::from_ref(&ext_file), &[]);
         assert_eq!(created.added.len(), 1);
         let note_id = created.added[0].id.clone();
 
         std::fs::write(&ext_file, "---\ntitle: \"From Sync\"\ncategory: \"SyncShelf\"\n---\nupdated body").unwrap();
-        let updated = manager.sync_external_changes(&[ext_file.clone()], &[]);
+        let updated = manager.sync_external_changes(std::slice::from_ref(&ext_file), &[]);
         assert_eq!(updated.updated.len(), 1);
         assert_eq!(updated.updated[0].id, note_id);
         assert_eq!(updated.updated[0].content[0].text, "updated body");

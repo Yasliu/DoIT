@@ -1,5 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, RotateCw, TriangleAlert } from "lucide-react";
+import {
+  ArrowDownIcon as ArrowDown,
+  ArrowClockwiseIcon as RotateCw,
+  WarningIcon as TriangleAlert,
+} from "@phosphor-icons/react";
 import { updateAnnouncement, updateLabel as label, type AppUpdate, type UpdateState } from "../../hooks/useAppUpdate";
 import { useHoverCard } from "../../hooks/useHoverCard";
 import { useReducedMotion } from "../../hooks/useReducedMotion";
@@ -79,7 +83,7 @@ export function UpdateButton({ update, showIcon }: { update: AppUpdate; showIcon
           <>
             <Ring state={state} />
             {/* Without motion the ring cannot show it is busy: say how far instead. */}
-            {reduce && percent !== null ? <span className="ui-update-percent">{percent}</span> : <ArrowDown size={12} strokeWidth={2.4} />}
+            {reduce && percent !== null ? <span className="ui-update-percent">{percent}</span> : <ArrowDown size={12} weight="bold" />}
           </>
         )}
       </button>

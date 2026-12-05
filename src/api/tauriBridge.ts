@@ -42,6 +42,9 @@ export interface NoteItem {
   external_header?: string;
 }
 
+/** The longest shelf name, in characters; the backend's `shelves::NAME_MAX` enforces the same. */
+export const SHELF_NAME_MAX = 28;
+
 /** A shelf in display order; the backend keeps "Uncategorized" last. */
 export interface Shelf {
   name: string;

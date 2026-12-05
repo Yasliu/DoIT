@@ -1,4 +1,7 @@
-import { Code, Eye } from "lucide-react";
+import {
+  CodeIcon as Code,
+  EyeIcon as Eye,
+} from "@phosphor-icons/react";
 import { cx } from "../lib/text";
 
 interface ModeToggleProps {
@@ -32,7 +35,7 @@ export function ModeToggle({ rawMode, onChange, compact = false, large = false }
         title="MD Mode: render markdown (saved as .md)"
         className={cx(base, !rawMode ? "bg-white text-black" : "text-ink-3 hover:bg-white/[0.08] hover:text-ink-1")}
       >
-        <Eye size={large ? 13 : (compact ? 10 : 11)} strokeWidth={2} className="shrink-0 transition-transform duration-200" />
+        <Eye size={large ? 13 : (compact ? 10 : 11)} className="shrink-0 transition-transform duration-200" />
         <span className="whitespace-nowrap inline-flex items-center">
           MD
           <span
@@ -53,7 +56,7 @@ export function ModeToggle({ rawMode, onChange, compact = false, large = false }
         title="Text Mode: raw monospace source (saved as .txt)"
         className={cx(base, rawMode ? "bg-white text-black" : "text-ink-3 hover:bg-white/[0.08] hover:text-ink-1")}
       >
-        <Code size={large ? 13 : (compact ? 10 : 11)} strokeWidth={2} className="shrink-0 transition-transform duration-200" />
+        <Code size={large ? 13 : (compact ? 10 : 11)} className="shrink-0 transition-transform duration-200" />
         <span className="whitespace-nowrap inline-flex items-center">
           Text
           <span

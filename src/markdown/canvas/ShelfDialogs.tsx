@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import { SHELF_MARKS, removeShelfMark, renameShelfMark, setShelfMark, shelfMark, suggestShelfMark } from "../../lib/shelfMarks";
 import { cleanText } from "../../lib/text";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,7 @@ export function NewShelfDialog({ shelves, onClose, onCreate, onImportFolder }: N
         <Field
           data-autofocus
           value={name}
-          maxLength={24}
+          maxLength={SHELF_NAME_MAX}
           placeholder="name"
           aria-label="Shelf name"
           invalid={taken}
@@ -133,7 +134,7 @@ export function EditShelfDialog({ shelf, onClose, onRename, onDelete }: EditShel
         <Field
           data-autofocus
           value={name}
-          maxLength={28}
+          maxLength={SHELF_NAME_MAX}
           aria-label="Shelf name"
           invalid={!!error}
           wrapClassName="flex-1"

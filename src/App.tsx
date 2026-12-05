@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, FolderInput, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  CopyIcon as Copy,
+  ArrowSquareInIcon as FolderInput,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "./api/tauriBridge";
 import { tauriApi } from "./api/tauriBridge";
 import { BentoCanvas } from "./components/BentoCanvas";
@@ -18,6 +22,7 @@ import { TitleBar } from "./components/TitleBar";
 import { TrashPanel } from "./components/TrashPanel";
 import { ReleaseLogModal } from "./components/ReleaseLogModal";
 import { useAppUpdate, type Notify } from "./hooks/useAppUpdate";
+import { useStableHandlers } from "./hooks/useStableHandlers";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { dismissBootScreen } from "./lib/bootScreen";
 import { toLocalDateKey } from "./lib/taskDates";
@@ -94,7 +99,7 @@ export default function App() {
   const [openNote, setOpenNote] = useState<OpenNote | null>(null);
   const [isNoteMaximized, setIsNoteMaximized] = useState(false);
   const [isVerticalScreen, setIsVerticalScreen] = useState(() => window.innerHeight > window.innerWidth);
-  const [isResizingSheet, setIsResizingSheet] = useState(false);
+  const [, setIsResizingSheet] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState<number>(getStoredDrawerWidth);
 
   // The page can mount before GTK has given the window its real size, which left the editor drawer
@@ -525,6 +530,47 @@ export default function App() {
     [clearPanelViews],
   );
 
+  // Stable, so the memoized sidebar doesn't render again for every key typed in a note.
+  const sidebarHandlers = useStableHandlers({
+    onToday: () => void openToday(),
+    onOpenSettled: () => {
+      clearPanelViews();
+      setActiveTag(null);
+      setShowSettled(true);
+    },
+    onOpenOverview: () => {
+      clearPanelViews();
+      setShowOverview(true);
+    },
+    onOpenTrash: () => {
+      clearPanelViews();
+      void workspace.reloadTrash();
+      setShowTrash(true);
+    },
+    onSelect: (shelf: string | null) => {
+      clearPanelViews();
+      setActiveTag(null);
+      setActive(shelf);
+    },
+    onSelectTag: toggleTagFilter,
+    onNewNote: () => requestNewNote(),
+    onNewShelf: () => setModernDialog("new-shelf"),
+    onReorderShelves: workspace.reorderShelves,
+    onOpenSettings: () =>
+      setIsSettings((v) => {
+        const next = !v;
+        if (next) {
+          setShowOverview(false);
+          setShowTrash(false);
+        }
+        return next;
+      }),
+    onShelfMenu: (event: ReactMouseEvent, shelf: string) => {
+      const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      setCategoryMenu({ x: event.clientX || r.right, y: event.clientY || r.bottom, shelf });
+    },
+  });
+
   return (
     <div data-theme={themeMode} className="chassis flex h-full w-full overflow-hidden">
       {!mini && isModern && (
@@ -542,45 +588,8 @@ export default function App() {
           overviewOpen={showOverview}
           trashOpen={showTrash}
           trashCount={workspace.trashItems.length}
-          onToday={() => void openToday()}
-          onOpenSettled={() => {
-            clearPanelViews();
-            setActiveTag(null);
-            setShowSettled(true);
-          }}
-          onOpenOverview={() => {
-            clearPanelViews();
-            setShowOverview(true);
-          }}
-          onOpenTrash={() => {
-            clearPanelViews();
-            void workspace.reloadTrash();
-            setShowTrash(true);
-          }}
-          onSelect={(shelf) => {
-            clearPanelViews();
-            setActiveTag(null);
-            setActive(shelf);
-          }}
-          onSelectTag={toggleTagFilter}
-          onNewNote={() => requestNewNote()}
-          onNewShelf={() => setModernDialog("new-shelf")}
-          onReorderShelves={workspace.reorderShelves}
           update={update}
-          onOpenSettings={() =>
-            setIsSettings((v) => {
-              const next = !v;
-              if (next) {
-                setShowOverview(false);
-                setShowTrash(false);
-              }
-              return next;
-            })
-          }
-          onShelfMenu={(event, shelf) => {
-            const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
-            setCategoryMenu({ x: event.clientX || r.right, y: event.clientY || r.bottom, shelf });
-          }}
+          {...sidebarHandlers}
         />
       )}
       {!mini && !isModern && (
@@ -804,15 +813,22 @@ export default function App() {
                 </div>
               </main>
 
-              {/* Sliding editor drawer: reserves space so the dashboard stays visible + interactive */}
+              {/* Editor drawer: reserves space so the dashboard stays visible + interactive. Its size
+                  snaps (one layout pass) and only the sheet inside slides; animating the width
+                  re-laid out the whole canvas every frame. While closing it floats over the canvas,
+                  which has already taken the room back. */}
               <aside
                 data-slot="sheet-dock"
                 className={cx(
                   isMaxClosing
                     ? "absolute top-0 bottom-3 left-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
-                    : isNoteMaximized
-                      ? "relative min-h-0 min-w-0 overflow-hidden shrink-0 flex-1 w-full h-full"
-                      : "relative min-h-0 min-w-0 overflow-hidden shrink-0",
+                    : sheetClosing
+                      ? isVerticalMode
+                        ? "absolute bottom-3 left-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
+                        : "absolute top-0 bottom-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
+                      : isNoteMaximized
+                        ? "relative min-h-0 min-w-0 overflow-hidden shrink-0 flex-1 w-full h-full"
+                        : "relative min-h-0 min-w-0 overflow-hidden shrink-0",
                 )}
                 style={{
                   width: isMaxClosing
@@ -820,8 +836,10 @@ export default function App() {
                     : isNoteMaximized
                       ? "100%"
                       : isVerticalMode
-                        ? "100%"
-                        : openFresh && openNote && !sheetClosing
+                        ? sheetClosing
+                          ? undefined
+                          : "100%"
+                        : openFresh && openNote
                           ? drawerWidth
                           : 0,
                   height: isMaxClosing
@@ -829,21 +847,14 @@ export default function App() {
                     : isNoteMaximized
                       ? "100%"
                       : isVerticalMode
-                        ? openFresh && openNote && !sheetClosing
+                        ? openFresh && openNote
                           ? "54vh"
                           : 0
-                        : "100%",
-                  marginLeft: !isVerticalMode && !isNoteMaximized && !isMaxClosing && openFresh && openNote && !sheetClosing ? 12 : 0,
-                  marginTop: isVerticalMode && !isNoteMaximized && !isMaxClosing && openFresh && openNote && !sheetClosing ? 12 : 0,
-                  transition: isResizingSheet || isMaxClosing
-                    ? "none"
-                    : sheetClosing
-                      ? isVerticalMode
-                        ? "height 240ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 240ms cubic-bezier(0.22, 1, 0.36, 1)"
-                        : "width 240ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 240ms cubic-bezier(0.22, 1, 0.36, 1)"
-                      : isVerticalMode
-                        ? "height 300ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 300ms cubic-bezier(0.22, 1, 0.36, 1)"
-                        : "width 300ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        : sheetClosing
+                          ? undefined
+                          : "100%",
+                  marginLeft: !isVerticalMode && !isNoteMaximized && !sheetClosing && openFresh && openNote ? 12 : 0,
+                  marginTop: isVerticalMode && !isNoteMaximized && !sheetClosing && openFresh && openNote ? 12 : 0,
                 }}
               >
                 {openFresh && openNote && (

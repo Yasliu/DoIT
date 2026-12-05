@@ -1,25 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookOpen,
-  Bookmark,
-  Calendar,
-  Code,
-  FileDown,
-  Highlighter,
-  Image as ImageIcon,
-  LayoutTemplate,
-  Link2,
-  ListChecks,
-  ListOrdered,
-  Menu,
-  Quote,
-  Strikethrough,
-  Subscript,
-  Superscript,
-  Table as TableIcon,
-  Terminal,
-} from "lucide-react";
+  BookOpenIcon,
+  BookmarkSimpleIcon,
+  CalendarBlankIcon,
+  CodeIcon,
+  FilePdfIcon,
+  HighlighterIcon,
+  ImageIcon,
+  LayoutIcon,
+  LinkIcon,
+  ListChecksIcon,
+  ListIcon,
+  ListNumbersIcon,
+  QuotesIcon,
+  TableIcon,
+  TerminalWindowIcon,
+  TextStrikethroughIcon,
+  TextSubscriptIcon,
+  TextSuperscriptIcon,
+  type Icon,
+} from "@phosphor-icons/react";
 import { cx } from "../lib/text";
 
 interface InsertMenuProps {
@@ -47,102 +48,178 @@ interface InsertMenuProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-export function InsertMenu({
-  editorRef,
-  onInsertTable,
-  onInsertTask,
-  onInsertOrderedList,
-  onInsertBlockquote,
-  onInsertCode,
-  onInsertDefinitionList,
-  onAttachImage,
-  onInsertInlineCode,
-  onInsertLink,
-  onInsertFootnote,
-  onInsertStrikethrough,
-  onInsertHighlight,
-  onInsertSubscript,
-  onInsertSuperscript,
-  onSetDueDate,
-  onSaveAsTemplate,
-  onExportPdf,
-  hasMedia = false,
-  large = false,
-  compact = false,
-  onOpenChange,
-}: InsertMenuProps) {
+interface Item {
+  label: string;
+  icon: Icon;
+  hint?: string;
+  title?: string;
+  run: () => void;
+  /** Writes into the note, so the caret goes back where it was first. */
+  inNote: boolean;
+}
+
+interface Section {
+  title: string;
+  items: Item[];
+}
+
+/** Room between the menu and the window's edge. */
+const EDGE = 8;
+
+export function InsertMenu(props: InsertMenuProps) {
+  const { editorRef, hasMedia = false, large = false, compact = false, onOpenChange } = props;
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const savedRangeRef = useRef<Range | null>(null);
-  const [menuPos, setMenuPos] = useState<{ left: number; top: number; maxHeight: number }>({
-    left: 0,
-    top: 0,
-    maxHeight: 380,
-  });
+  const [place, setPlace] = useState<{ left: number; top: number; below: boolean } | null>(null);
 
+  // Two columns, so the whole menu fits even the smallest window; placed where all of it shows,
+  // measured before the first paint.
   useLayoutEffect(() => {
-    if (!open || !buttonRef.current) return;
+    if (!open || !buttonRef.current || !menuRef.current) return;
     const r = buttonRef.current.getBoundingClientRect();
-    const w = 240;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-    const maxHeight = Math.min(380, window.innerHeight - 24);
-    const fitsBelow = r.bottom + maxHeight + 8 <= window.innerHeight;
-    const top = fitsBelow ? r.bottom + 4 : Math.max(8, r.top - maxHeight - 4);
-    setMenuPos({ left, top, maxHeight });
+    const { offsetWidth: w, offsetHeight: h } = menuRef.current;
+    const left = Math.max(EDGE, Math.min(r.left, window.innerWidth - w - EDGE));
+    const below = r.bottom + 4 + h + EDGE <= window.innerHeight;
+    const above = r.top - 4 - h >= EDGE;
+    const top = below ? r.bottom + 4 : above ? r.top - 4 - h : Math.max(EDGE, window.innerHeight - h - EDGE);
+    setPlace({ left, top, below: below || !above });
   }, [open]);
 
-  const closeMenu = () => {
+  // Once placed: a hidden menu (the measuring pass) can't take focus.
+  const placed = place !== null;
+  useEffect(() => {
+    if (placed) menuRef.current?.querySelector<HTMLElement>("[data-menu-item]")?.focus({ preventScroll: true });
+  }, [placed]);
+
+  const restoreCaret = () => {
+    const ed = editorRef?.current;
+    if (!ed) return;
+    ed.focus();
+    const sel = window.getSelection();
+    if (!sel || !savedRangeRef.current) return;
+    try {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+    } catch {
+      /* the range left the document */
+    }
+  };
+
+  const closeMenu = (backToNote = false) => {
     setOpen(false);
+    setPlace(null);
     onOpenChange?.(false);
+    if (backToNote) restoreCaret();
   };
 
   useEffect(() => {
     if (!open) return;
+    // Capture phase, and stopped there: Escape closes the menu only, not the note sheet around it.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        closeMenu();
+        e.stopPropagation();
+        closeMenu(true);
       }
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   const handleToggle = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!open) {
-      const ed = editorRef?.current;
-      const sel = window.getSelection();
-      if (ed && sel && sel.rangeCount > 0 && ed.contains(sel.anchorNode)) {
-        savedRangeRef.current = sel.getRangeAt(0).cloneRange();
-      }
+    if (open) {
+      closeMenu(true);
+      return;
     }
-    const next = !open;
-    setOpen(next);
-    onOpenChange?.(next);
-  };
-
-  const restoreCaret = () => {
     const ed = editorRef?.current;
-    if (ed) {
-      ed.focus();
-      if (savedRangeRef.current) {
-        const sel = window.getSelection();
-        if (sel) {
-          try {
-            sel.removeAllRanges();
-            sel.addRange(savedRangeRef.current);
-          } catch {}
-        }
-      }
+    const sel = window.getSelection();
+    if (ed && sel && sel.rangeCount > 0 && ed.contains(sel.anchorNode)) {
+      savedRangeRef.current = sel.getRangeAt(0).cloneRange();
     }
+    setOpen(true);
+    onOpenChange?.(true);
   };
 
-  const handleAction = (action: () => void) => {
-    closeMenu();
-    restoreCaret();
-    action();
+  const pick = (item: Item) => {
+    closeMenu(item.inNote);
+    item.run();
+  };
+
+  const sections: Section[][] = [
+    [
+      {
+        title: "Blocks & Structure",
+        items: [
+          { label: "Table", icon: TableIcon, hint: "Ctrl+T", run: props.onInsertTable, inNote: true },
+          { label: "Checklist", icon: ListChecksIcon, hint: "Ctrl+L", run: props.onInsertTask, inNote: true },
+          ...(props.onSetDueDate
+            ? [{ label: "Set due date", icon: CalendarBlankIcon, hint: "@today", run: props.onSetDueDate, inNote: true }]
+            : []),
+          { label: "Numbered list", icon: ListNumbersIcon, hint: "1.", run: props.onInsertOrderedList, inNote: true },
+          { label: "Blockquote", icon: QuotesIcon, hint: ">", run: props.onInsertBlockquote, inNote: true },
+          { label: "Code block", icon: TerminalWindowIcon, hint: "```", run: props.onInsertCode, inNote: true },
+          { label: "Definition list", icon: BookOpenIcon, hint: ": def", run: props.onInsertDefinitionList, inNote: true },
+          { label: "Attach image", icon: ImageIcon, hint: "Ctrl+V", run: props.onAttachImage, inNote: true },
+        ],
+      },
+    ],
+    [
+      {
+        title: "Text & Marks",
+        items: [
+          { label: "Inline code", icon: CodeIcon, hint: "`code`", run: props.onInsertInlineCode, inNote: true },
+          { label: "Link", icon: LinkIcon, hint: "Ctrl+K", run: props.onInsertLink, inNote: true },
+          { label: "Strikethrough", icon: TextStrikethroughIcon, hint: "~~text~~", run: props.onInsertStrikethrough, inNote: true },
+          { label: "Highlight", icon: HighlighterIcon, hint: "==word==", run: props.onInsertHighlight, inNote: true },
+          { label: "Subscript", icon: TextSubscriptIcon, hint: "~2~", title: "H~2~O", run: props.onInsertSubscript, inNote: true },
+          { label: "Superscript", icon: TextSuperscriptIcon, hint: "^2^", title: "x^2^", run: props.onInsertSuperscript, inNote: true },
+          { label: "Footnote", icon: BookmarkSimpleIcon, hint: "[^1]", run: props.onInsertFootnote, inNote: true },
+        ],
+      },
+      ...(props.onSaveAsTemplate || props.onExportPdf
+        ? [
+            {
+              title: "Note Actions",
+              items: [
+                ...(props.onSaveAsTemplate
+                  ? [{ label: "Save as template", icon: LayoutIcon, run: props.onSaveAsTemplate, inNote: false }]
+                  : []),
+                ...(props.onExportPdf
+                  ? [{ label: "Export as PDF", icon: FilePdfIcon, hint: "A4", run: props.onExportPdf, inNote: false }]
+                  : []),
+              ],
+            },
+          ]
+        : []),
+    ],
+  ];
+
+  /** Arrows walk the column, Left/Right cross to the other one, Home/End jump; Tab leaves. */
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    const all = [...(menuRef.current?.querySelectorAll<HTMLElement>("[data-menu-item]") ?? [])];
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const go = (el: HTMLElement | undefined) => {
+      e.preventDefault();
+      el?.focus();
+    };
+    if (e.key === "ArrowDown") go(all[(at + 1) % all.length]);
+    else if (e.key === "ArrowUp") go(all[(at - 1 + all.length) % all.length]);
+    else if (e.key === "Home") go(all[0]);
+    else if (e.key === "End") go(all[all.length - 1]);
+    else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      const col = Number(all[at]?.dataset.col ?? 0);
+      const target = e.key === "ArrowRight" ? Math.min(col + 1, sections.length - 1) : Math.max(col - 1, 0);
+      const here = all.filter((el) => Number(el.dataset.col) === col);
+      const there = all.filter((el) => Number(el.dataset.col) === target);
+      go(there[Math.min(Math.max(here.indexOf(all[at]), 0), there.length - 1)]);
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      closeMenu(true);
+    }
   };
 
   return (
@@ -156,15 +233,17 @@ export function InsertMenu({
         }}
         onClick={handleToggle}
         aria-label="Insert blocks & formatting"
+        aria-haspopup="menu"
+        aria-expanded={open}
         title="Insert blocks, lists & markdown formatting"
         data-active={open || hasMedia || undefined}
         className={cx(
           "icon-btn cursor-pointer shrink-0 transition-all duration-150 ease-out",
-          large ? "!size-8.5" : (compact ? "!size-6" : "!size-7"),
+          large ? "!size-8.5" : compact ? "!size-6" : "!size-7",
           open && "!bg-white/20 !text-white",
         )}
       >
-        <Menu size={large ? 15 : (compact ? 12 : 13)} strokeWidth={1.8} />
+        <ListIcon size={large ? 15 : compact ? 12 : 13} weight="bold" />
       </button>
 
       {open &&
@@ -183,301 +262,70 @@ export function InsertMenu({
             />
 
             <div
+              ref={menuRef}
+              role="menu"
+              aria-label="Insert"
+              onKeyDown={onMenuKey}
               style={{
                 position: "fixed",
-                left: menuPos.left,
-                top: menuPos.top,
-                maxHeight: `${menuPos.maxHeight}px`,
+                left: place?.left ?? 0,
+                top: place?.top ?? 0,
+                maxHeight: `calc(100vh - ${EDGE * 2}px)`,
                 zIndex: 9999,
-                animation: "bubblePop 160ms cubic-bezier(0.16, 1, 0.3, 1) both",
+                // Hidden for the one layout pass that measures it, so it never flashes in the wrong spot.
+                visibility: place ? "visible" : "hidden",
+                transformOrigin: place?.below === false ? "left bottom" : "left top",
+                animation: place ? "bubblePop 160ms cubic-bezier(0.16, 1, 0.3, 1) both" : undefined,
               }}
-              className="w-[240px] rounded-[15px] border border-white/15 bg-[#121317]/95 p-1.5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-2xl select-none flex flex-col gap-0.5 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10"
+              className="grid w-[480px] max-w-[calc(100vw-16px)] grid-cols-2 gap-x-1.5 overflow-y-auto rounded-[15px] border border-white/15 bg-[#121317]/95 p-1.5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-2xl select-none"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              {/* SECTION: Blocks & Structure */}
-              <div className="px-2.5 pt-1.5 pb-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white/40">
-                Blocks & Structure
-              </div>
-
-              {/* Table */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertTable)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <TableIcon size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Table</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  Ctrl+T
-                </kbd>
-              </button>
-
-              {/* Task Checklist */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertTask)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <ListChecks size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Checklist</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  Ctrl+L
-                </kbd>
-              </button>
-
-              {onSetDueDate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeMenu();
-                    restoreCaret();
-                    onSetDueDate();
-                  }}
-                  className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <Calendar size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                    <span>Set due date</span>
-                  </div>
-                  <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                    @today
-                  </kbd>
-                </button>
-              )}
-
-              {/* Ordered List */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertOrderedList)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <ListOrdered size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Numbered list</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  1.
-                </kbd>
-              </button>
-
-              {/* Blockquote */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertBlockquote)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Quote size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Blockquote</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  &gt;
-                </kbd>
-              </button>
-
-              {/* Fenced Code Block */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertCode)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Terminal size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Code block</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  ```
-                </kbd>
-              </button>
-
-              {/* Definition List */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertDefinitionList)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <BookOpen size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Definition list</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  : def
-                </kbd>
-              </button>
-
-              {/* Attach Image */}
-              <button
-                type="button"
-                onClick={() => handleAction(onAttachImage)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <ImageIcon size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Attach image</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  Ctrl+V
-                </kbd>
-              </button>
-
-              <div className="h-px bg-white/[0.08] my-1" />
-
-              {/* SECTION: Inline & Mark Formatting */}
-              <div className="px-2.5 pt-1 pb-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white/40">
-                Text & Marks
-              </div>
-
-              {/* Inline Code */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertInlineCode)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Code size={13} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Inline code</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  `code`
-                </kbd>
-              </button>
-
-              {/* Link */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertLink)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Link2 size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Link</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  Ctrl+K
-                </kbd>
-              </button>
-
-              {/* Strikethrough */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertStrikethrough)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Strikethrough size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Strikethrough</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  ~~text~~
-                </kbd>
-              </button>
-
-              {/* Highlight */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertHighlight)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Highlighter size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Highlight</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  ==word==
-                </kbd>
-              </button>
-
-              {/* Subscript & Superscript Row */}
-              <div className="grid grid-cols-2 gap-1 px-0.5">
-                <button
-                  type="button"
-                  onClick={() => handleAction(onInsertSubscript)}
-                  className="group flex h-7.5 items-center justify-between rounded-[7px] px-2 text-[11.5px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-                  title="Subscript (H~2~O)"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Subscript size={13} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                    <span>Sub (~2~)</span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAction(onInsertSuperscript)}
-                  className="group flex h-7.5 items-center justify-between rounded-[7px] px-2 text-[11.5px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-                  title="Superscript (x^2^)"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Superscript size={13} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                    <span>Super (^2^)</span>
-                  </div>
-                </button>
-              </div>
-
-              {/* Footnote */}
-              <button
-                type="button"
-                onClick={() => handleAction(onInsertFootnote)}
-                className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Bookmark size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                  <span>Footnote</span>
-                </div>
-                <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                  [^1]
-                </kbd>
-              </button>
-
-              {(onSaveAsTemplate || onExportPdf) && (
-                <>
-                  <div className="h-px bg-white/[0.08] my-1" />
-                  <div className="px-2.5 pt-1 pb-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white/40">
-                    Note Actions
-                  </div>
-                  {onSaveAsTemplate && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeMenu();
-                        onSaveAsTemplate();
-                      }}
-                      className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <LayoutTemplate size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                        <span>Save as template</span>
+              {sections.map((column, col) => (
+                <div key={col} className="flex min-w-0 flex-col gap-0.5">
+                  {column.map((section, i) => (
+                    <div key={section.title} role="group" aria-label={section.title} className="flex flex-col gap-0.5">
+                      {i > 0 && <div className="my-1 h-px bg-white/[0.08]" />}
+                      <div className="px-2.5 pt-1.5 pb-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white/40">
+                        {section.title}
                       </div>
-                    </button>
-                  )}
-                  {onExportPdf && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeMenu();
-                        onExportPdf();
-                      }}
-                      className="group flex h-7.5 w-full items-center justify-between rounded-[7px] px-2 text-[12px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <FileDown size={13.5} strokeWidth={1.8} className="shrink-0 text-white/70 group-hover:text-white transition-colors" />
-                        <span>Export as PDF</span>
-                      </div>
-                      <kbd className="font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-                        A4
-                      </kbd>
-                    </button>
-                  )}
-                </>
-              )}
+                      {section.items.map((item) => (
+                        <MenuRow key={item.label} item={item} col={col} onPick={pick} />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              ))}
             </div>
           </>,
           document.body,
         )}
     </div>
+  );
+}
+
+function MenuRow({ item, col, onPick }: { item: Item; col: number; onPick: (item: Item) => void }) {
+  const ItemIcon = item.icon;
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      data-menu-item
+      data-col={col}
+      title={item.title}
+      onClick={() => onPick(item)}
+      className="group flex h-7.5 w-full items-center justify-between gap-3 rounded-[7px] px-2 text-[12px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:bg-white/[0.08] focus-visible:text-white cursor-pointer"
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        <ItemIcon size={14} className="shrink-0 text-white/70 transition-colors group-hover:text-white group-focus-visible:text-white" />
+        <span className="truncate">{item.label}</span>
+      </span>
+      {item.hint && (
+        <kbd className="shrink-0 font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
+          {item.hint}
+        </kbd>
+      )}
+    </button>
   );
 }

@@ -1,4 +1,11 @@
-import { Minus, PanelLeft, Search, Settings, Square, X } from "lucide-react";
+import {
+  MinusIcon as Minus,
+  SidebarIcon as PanelLeft,
+  MagnifyingGlassIcon as Search,
+  GearIcon as Settings,
+  SquareIcon as Square,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { Seek } from "./Seek";
 import { tauriApi } from "../api/tauriBridge";
 import type { UpdateState } from "../hooks/useAppUpdate";
@@ -84,7 +91,7 @@ export function TitleBar({
           title="Settings (Ctrl+,)"
           aria-pressed={isSettings}
         >
-          <Settings size={13} strokeWidth={1.8} className={isSettings ? "text-white" : "text-ink-3"} />
+          <Settings size={13} className={isSettings ? "text-white" : "text-ink-3"} />
         </button>
 
         <button
@@ -109,7 +116,7 @@ export function TitleBar({
           data-slot="window-control"
           className="grid h-7 w-9 place-items-center rounded-[6px] text-ink-4 transition-colors duration-150 hover:bg-white/[0.07] hover:text-ink-1"
         >
-          <Minus size={12} strokeWidth={1.6} />
+          <Minus size={12} />
         </button>
         <button
           type="button"
@@ -118,7 +125,7 @@ export function TitleBar({
           data-slot="window-control"
           className="grid h-7 w-9 place-items-center rounded-[6px] text-ink-4 transition-colors duration-150 hover:bg-white/[0.07] hover:text-ink-1"
         >
-          <Square size={10.5} strokeWidth={1.6} />
+          <Square size={10.5} />
         </button>
         <button
           type="button"
@@ -127,7 +134,7 @@ export function TitleBar({
           data-slot="window-control"
           className="grid h-7 w-9 place-items-center rounded-[6px] text-ink-4 transition-colors duration-150 hover:bg-white/[0.14] hover:text-ink-1"
         >
-          <X size={12.5} strokeWidth={1.6} />
+          <X size={12.5} />
         </button>
       </div>
     </header>

@@ -731,8 +731,8 @@ pub fn print_html_to_pdf(
             offscreen.show_all();
 
             // Hold strong references to the off-screen window and PrintOperation until finished.
-            let keep_alive: Rc<RefCell<Option<(gtk::OffscreenWindow, Option<PrintOperation>)>>> =
-                Rc::new(RefCell::new(Some((offscreen, None))));
+            type KeepAlive = Rc<RefCell<Option<(gtk::OffscreenWindow, Option<PrintOperation>)>>>;
+            let keep_alive: KeepAlive = Rc::new(RefCell::new(Some((offscreen, None))));
 
             let keep_for_load = keep_alive.clone();
             let send_for_load = send_once.clone();

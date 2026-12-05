@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
+import { useGrowingList } from "../../hooks/useGrowingList";
 import { shelfMark } from "../../lib/shelfMarks";
 import { cleanText, relativeShort } from "../../lib/text";
 import { Field, Glyph } from "../ui";
@@ -19,6 +21,8 @@ interface DockListProps {
 /** The dock's home: a search line, an optional shelf filter, and the notes, newest first. */
 export function DockList(props: DockListProps) {
   const { notes, shelves, filter, shelf } = props;
+  const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
+  const shown = useGrowingList(notes.length, sentinel);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-[1ch] px-[2ch]">
@@ -68,7 +72,7 @@ export function DockList(props: DockListProps) {
         {notes.length === 0 ? (
           <p className="px-[2ch] py-6 text-graph-muted">{filter ? "No matches." : "No notes yet."}</p>
         ) : (
-          notes.map((note) => (
+          notes.slice(0, shown).map((note) => (
             <button
               key={note.id}
               type="button"
@@ -85,6 +89,7 @@ export function DockList(props: DockListProps) {
             </button>
           ))
         )}
+        <div ref={setSentinel} aria-hidden="true" />
       </div>
     </div>
   );

@@ -773,7 +773,8 @@ pub fn print_html_to_pdf(
 
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let tx_shared = Arc::new(Mutex::new(Some(tx)));
-    let send_once = |slot: &Arc<Mutex<Option<mpsc::Sender<Result<(), String>>>>>, res: Result<(), String>| {
+    type ResultSlot = Arc<Mutex<Option<mpsc::Sender<Result<(), String>>>>>;
+    let send_once = |slot: &ResultSlot, res: Result<(), String>| {
         if let Ok(mut guard) = slot.lock() {
             if let Some(sender) = guard.take() {
                 let _ = sender.send(res);

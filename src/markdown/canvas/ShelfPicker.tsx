@@ -20,6 +20,8 @@ interface ShelfPickerProps {
   onClose: () => void;
   onPick: (choice: ShelfChoice) => void;
   subbar?: React.ReactNode;
+  /** Keys the dialog handles itself while the field has focus (the subbar's); true when used. */
+  onKey?: (event: React.KeyboardEvent<HTMLInputElement>) => boolean;
   /** A second action on the highlighted shelf, run by Ctrl+`key` or its footer button. */
   secondary?: { label: string; key: string; run: (choice: ShelfChoice) => void };
 }
@@ -56,6 +58,7 @@ export function ShelfPicker(props: ShelfPickerProps) {
       subbar={props.subbar}
       empty="no shelves to choose"
       onKey={(e, active) => {
+        if (props.onKey?.(e)) return true;
         if (!secondary || !e.ctrlKey || e.key.toLowerCase() !== secondary.key) return false;
         e.preventDefault();
         const choice = choiceOf(active);

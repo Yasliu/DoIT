@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Plus, Search, X } from "lucide-react";
+import {
+  ArrowUpRightIcon as ArrowUpRight,
+  PlusIcon as Plus,
+  MagnifyingGlassIcon as Search,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { tauriApi } from "../api/tauriBridge";
 import { Mark } from "./Mark";
@@ -208,7 +213,7 @@ export function DeskWidget({
                 aria-label="Open the canvas"
                 className="icon-btn !size-6"
               >
-                <ArrowUpRight size={12} strokeWidth={1.8} />
+                <ArrowUpRight size={12} />
               </button>
               <button
                 type="button"
@@ -216,7 +221,7 @@ export function DeskWidget({
                 aria-label="Close tray"
                 className="icon-btn !size-6"
               >
-                <X size={12} strokeWidth={1.9} />
+                <X size={12} />
               </button>
             </div>
           </div>
@@ -231,7 +236,7 @@ export function DeskWidget({
                 }}
                 className="flex h-11 w-full items-center gap-2.5 rounded-[12px] bg-white/[0.1] px-3 text-[12.5px] font-medium text-ink-1 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.09)] transition-colors hover:bg-white/[0.15]"
               >
-                <Plus size={14} strokeWidth={1.9} />
+                <Plus size={14} />
                 <span>New note</span>
               </button>
 
@@ -240,7 +245,7 @@ export function DeskWidget({
                 onClick={() => setMode("find")}
                 className="flex h-11 w-full items-center gap-2.5 rounded-[12px] px-3 text-[12.5px] text-ink-2 transition-colors hover:bg-white/[0.06] hover:text-ink-1"
               >
-                <Search size={14} strokeWidth={1.7} />
+                <Search size={14} />
                 <span>Pull up an old note</span>
                 <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.1em] text-ink-4">
                   find
@@ -290,7 +295,7 @@ export function DeskWidget({
           ) : (
             <div className="space-y-2">
               <div className="flex h-8 items-center gap-2 rounded-[9px] bg-white/[0.05] px-2.5 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)]">
-                <Search size={12} strokeWidth={1.8} className="text-ink-4" />
+                <Search size={12} className="text-ink-4" />
                 <input
                   value={filter}
                   onChange={(event) => setFilter(event.target.value)}
@@ -409,7 +414,7 @@ export function DeskWidget({
         <Mark size={16} className="pointer-events-none shrink-0" />
         <span className="text-[11.5px] font-medium tracking-[0.005em] text-ink-2">Dock</span>
         <span className="grid size-6 place-items-center rounded-full text-ink-4 transition-colors hover:bg-white/10 hover:text-ink-1">
-          {open ? <X size={11} strokeWidth={2} /> : <Plus size={12} strokeWidth={2} />}
+          {open ? <X size={11} /> : <Plus size={12} />}
         </span>
       </div>
     </div>

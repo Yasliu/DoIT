@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { tauriApi } from "../../api/tauriBridge";
 import { useAppUpdate, type Notify } from "../../hooks/useAppUpdate";
+import { useStableHandlers } from "../../hooks/useStableHandlers";
 import { useWorkspace } from "../../hooks/useWorkspace";
 import { dismissBootScreen } from "../../lib/bootScreen";
 import { contentToMarkdown, setMarkdownBaseDir } from "../../lib/format";
@@ -70,7 +71,7 @@ export default function Canvas() {
   const [openNote, setOpenNote] = useState<NoteItem | null>(null);
   const [isNoteMaximized, setIsNoteMaximized] = useState(false);
   const [isVerticalScreen, setIsVerticalScreen] = useState(() => window.innerHeight > window.innerWidth);
-  const [isResizingSheet, setIsResizingSheet] = useState(false);
+  const [, setIsResizingSheet] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState<number>(storedDrawerWidth);
   const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [shelfMenu, setShelfMenu] = useState<{ x: number; y: number; shelf: string } | null>(null);
@@ -413,7 +414,9 @@ export default function Canvas() {
   }, [notes, notify, shelves, state]);
   const isVertical = isVerticalScreen || window.innerWidth < 640;
   const isMaxClosing = sheetClosing && isNoteMaximized;
-  const drawerOpen = !!openFresh && sheetOpening && !sheetClosing;
+  // Closing, the drawer keeps its size and floats over the canvas while the sheet slides out.
+  const drawerOpen = !!openFresh && sheetOpening;
+  const drawerFloating = sheetClosing && !isNoteMaximized;
 
 
   const shelfMenuItems = (shelf: string): MenuItem[] => [
@@ -439,6 +442,20 @@ export default function Canvas() {
     setShelfMenu({ x: event.clientX || r.left, y: event.clientY || r.bottom, shelf });
   };
 
+  // Stable, so the memoized index doesn't render again for every key typed in a note.
+  const indexHandlers = useStableHandlers({
+    onView: (next: CanvasView) => {
+      setActiveTag(null);
+      if (next.kind === "trash") void workspace.reloadTrash();
+      setView(next);
+    },
+    onSelectTag: toggleTagFilter,
+    onToday: () => void openToday(),
+    onNewShelf: () => setDialog("new-shelf"),
+    onShelfMenu: openShelfMenu,
+    onReorderShelves: workspace.reorderShelves,
+  });
+
   return (
     <div className="tm-shell flex h-full w-full flex-col overflow-hidden">
       <TopBar
@@ -460,16 +477,7 @@ export default function Canvas() {
           activeTag={activeTag}
           view={view}
           open={railOpen}
-          onView={(next) => {
-            setActiveTag(null);
-            if (next.kind === "trash") void workspace.reloadTrash();
-            setView(next);
-          }}
-          onSelectTag={toggleTagFilter}
-          onToday={() => void openToday()}
-          onNewShelf={() => setDialog("new-shelf")}
-          onShelfMenu={openShelfMenu}
-          onReorderShelves={workspace.reorderShelves}
+          {...indexHandlers}
         />
 
         <div className={cn("relative min-h-0 min-w-0 flex-1", isVertical ? "flex flex-col" : "flex")}>
@@ -561,16 +569,25 @@ export default function Canvas() {
             )}
           </main>
 
-          {/* The editor drawer reserves its space, so the canvas stays visible and usable beside it. */}
+          {/* The editor drawer reserves its space, so the canvas stays visible and usable beside it.
+              Its size snaps (one layout pass) and only the sheet inside slides: animating the width
+              re-laid out the whole canvas every frame. */}
           <aside
             className={cn(
               "min-h-0 min-w-0 shrink-0 overflow-hidden",
-              isMaxClosing ? "pointer-events-none absolute inset-0 z-30" : isNoteMaximized ? "relative h-full w-full flex-1" : "relative",
+              isMaxClosing
+                ? "pointer-events-none absolute inset-0 z-30"
+                : drawerFloating
+                  ? isVertical
+                    ? "pointer-events-none absolute inset-x-0 bottom-0 z-30"
+                    : "pointer-events-none absolute inset-y-0 right-0 z-30"
+                  : isNoteMaximized
+                    ? "relative h-full w-full flex-1"
+                    : "relative",
             )}
             style={{
-              width: isMaxClosing ? undefined : isNoteMaximized || isVertical ? "100%" : drawerOpen ? drawerWidth : 0,
-              height: isMaxClosing ? undefined : isNoteMaximized ? "100%" : isVertical ? (drawerOpen ? "54vh" : 0) : "100%",
-              transition: isResizingSheet || isMaxClosing ? "none" : `${isVertical ? "height" : "width"} ${sheetClosing ? 240 : 300}ms var(--ease-drawer)`,
+              width: isMaxClosing ? undefined : isNoteMaximized ? "100%" : isVertical ? (drawerFloating ? undefined : "100%") : drawerOpen ? drawerWidth : 0,
+              height: isMaxClosing ? undefined : isNoteMaximized ? "100%" : isVertical ? (drawerOpen ? "54vh" : 0) : drawerFloating ? undefined : "100%",
             }}
           >
             {openFresh && (

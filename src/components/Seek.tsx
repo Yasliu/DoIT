@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import {
+  MagnifyingGlassIcon as Search,
+  XIcon as X,
+} from "@phosphor-icons/react";
 import { clamp, useSpring } from "../lib/spring";
 
 interface SeekProps {
@@ -80,7 +83,6 @@ export function Seek({ value, onChange, compact = false }: SeekProps) {
     >
       <Search
         size={13.5}
-        strokeWidth={1.7}
         className="pointer-events-none absolute left-2.5 text-ink-4"
         style={{ opacity: open ? 0.9 : 1 }}
       />
@@ -132,7 +134,7 @@ export function Seek({ value, onChange, compact = false }: SeekProps) {
           aria-label="Clear search"
           className="mr-1.5 grid size-5 shrink-0 place-items-center rounded text-ink-4 hover:bg-white/10 hover:text-ink-1"
         >
-          <X size={11} strokeWidth={2} />
+          <X size={11} />
         </button>
       )}
 

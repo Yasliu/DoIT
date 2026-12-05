@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Reorder } from "motion/react";
 import { cn } from "@/lib/utils";
 import { shelfMark, useShelfMarks } from "../../lib/shelfMarks";
 import type { WorkspaceTagSummary } from "../../lib/tags";
 import { cleanText } from "../../lib/text";
+import { useMoreBelow } from "../../hooks/useMoreBelow";
 import { Glyph } from "../ui";
 
 export type CanvasView = { kind: "shelf"; shelf: string | null } | { kind: "settled" } | { kind: "overview" } | { kind: "trash" } | { kind: "settings" };
@@ -30,10 +31,15 @@ interface ShelfIndexProps {
 
 const isUncategorized = (shelf: string) => shelf.toLowerCase() === "uncategorized";
 
-/** The left index: every shelf with its count, then the views that are not shelves. */
-export function ShelfIndex(props: ShelfIndexProps) {
+/**
+ * The left index: every shelf with its count, then the views that are not shelves. Memoized: the
+ * canvas renders on every key typed in a note, and the index rarely changes.
+ */
+export const ShelfIndex = memo(function ShelfIndex(props: ShelfIndexProps) {
   const { shelves, counts, total, settledCount, trashCount = 0, tags = [], activeTag = null, view, open } = props;
   useShelfMarks();
+  const [listEl, setListEl] = useState<HTMLElement | null>(null);
+  const moreBelow = useMoreBelow(listEl);
 
   const movable = shelves.filter((shelf) => !isUncategorized(shelf));
   const [order, setOrder] = useState(movable);
@@ -111,7 +117,7 @@ export function ShelfIndex(props: ShelfIndexProps) {
   return (
     <aside
       aria-label="Shelves"
-      className={cn("tm-rule-r flex h-full shrink-0 flex-col overflow-hidden pb-4 pt-2 transition-[width] duration-[240ms] ease-[var(--ease-drawer)]", open ? "w-[240px]" : "w-[52px]")}
+      className={cn("tm-rule-r flex h-full shrink-0 flex-col overflow-hidden pb-4 pt-2", open ? "w-[240px]" : "w-[52px]")}
     >
       <button
         type="button"
@@ -123,7 +129,12 @@ export function ShelfIndex(props: ShelfIndexProps) {
         <span className="w-[24px] shrink-0 text-center">+</span>
         <span className={cn("transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}>new shelf</span>
       </button>
-      <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <nav
+        ref={setListEl}
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+        // Fades the last row while there is more below, so a cut at a row boundary reads as "more".
+        style={moreBelow ? { maskImage: "linear-gradient(to bottom, #000 calc(100% - 32px), transparent)" } : undefined}
+      >
         {props.onToday && (
           <button
             type="button"
@@ -210,4 +221,4 @@ export function ShelfIndex(props: ShelfIndexProps) {
 
     </aside>
   );
-}
+});
