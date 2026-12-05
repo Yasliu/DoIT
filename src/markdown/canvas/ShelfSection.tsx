@@ -1,10 +1,13 @@
+import { DotsThreeIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import React, { useEffect, useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { EAGER_SHELVES, SHELF_PAGE, pageOf, placeholderHeight } from "../../lib/shelfPage";
 import { useSeenOnce } from "../../hooks/useSeenOnce";
 import { useStillAbove } from "../../hooks/useStillAbove";
-import { shelfMark, useShelfMarks } from "../../lib/shelfMarks";
+import { useShelfMarks } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { cleanText } from "../../lib/text";
 import { cn } from "@/lib/utils";
 import { Btn, Glyph } from "../ui";
@@ -75,7 +78,7 @@ function ShelfSectionComponent(props: ShelfSectionProps) {
           className="flex min-w-0 items-center gap-[1ch] whitespace-nowrap hover:text-graph-accent"
         >
           <span className="w-[2ch] text-center text-graph-muted">{collapsed ? "▸" : "▾"}</span>
-          <span className="text-graph-accent">{shelfMark(shelf)}</span>
+          <span className="text-graph-accent"><ShelfIcon shelf={shelf} /></span>
           <h2 className="truncate font-semibold">{cleanText(shelf)}</h2>
         </button>
         <span aria-hidden="true" className="graph-rule min-w-[4ch] flex-1" />
@@ -86,7 +89,7 @@ function ShelfSectionComponent(props: ShelfSectionProps) {
             </Btn>
             {editable && props.onShelfMenu && (
               <Glyph label={`${cleanText(shelf)} options`} size="sm" onClick={(e) => props.onShelfMenu?.(e, shelf)}>
-                ⋯
+                <TextIcon icon={DotsThreeIcon} />
               </Glyph>
             )}
           </span>

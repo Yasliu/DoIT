@@ -1,3 +1,5 @@
+import { MinusIcon, SidebarIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { tauriApi } from "../../api/tauriBridge";
 import type { AppUpdate } from "../../hooks/useAppUpdate";
 import { Btn, Glyph, Kbd } from "../ui";
@@ -20,7 +22,7 @@ export function TopBar({ sidebarOpen, onToggleSidebar, onOpenSearch, onDock, upd
       className="tm-rule-b relative z-40 flex h-12 shrink-0 select-none items-center gap-[2ch] pl-[1.5ch] pr-[1ch]"
     >
       <Glyph label={sidebarOpen ? "Hide the shelves" : "Show the shelves"} onClick={onToggleSidebar} on={!sidebarOpen}>
-        ≡
+        <TextIcon icon={SidebarIcon} />
       </Glyph>
       <span data-tauri-drag-region className="pointer-events-none font-semibold tracking-[0.14em]">
         DOIT
@@ -46,13 +48,13 @@ export function TopBar({ sidebarOpen, onToggleSidebar, onOpenSearch, onDock, upd
         </Btn>
         <span className="mx-[0.5ch] text-graph-frame">│</span>
         <Glyph label="Minimise window" onClick={() => void tauriApi.minimize()}>
-          _
+          <TextIcon icon={MinusIcon} />
         </Glyph>
         <Glyph label="Maximise window" onClick={() => void tauriApi.toggleMaximize()}>
-          □
+          <TextIcon icon={SquareIcon} />
         </Glyph>
         <Glyph label="Close window" variant="danger" onClick={() => void tauriApi.close()}>
-          ×
+          <TextIcon icon={XIcon} />
         </Glyph>
       </div>
     </header>

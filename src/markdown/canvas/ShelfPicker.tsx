@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { shelfMark } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { cleanText } from "../../lib/text";
 import { Btn, Kbd, Palette, type PaletteItem } from "../ui";
 
@@ -36,7 +36,7 @@ export function ShelfPicker(props: ShelfPickerProps) {
     const ordered = [...shelves.filter((s) => s.toLowerCase() !== "uncategorized"), "Uncategorized"].filter((s) => s.toLowerCase() !== exclude?.toLowerCase());
     const list: PaletteItem[] = ordered
       .filter((shelf) => cleanText(shelf).toLowerCase().includes(q.toLowerCase()))
-      .map((shelf) => ({ key: shelf, lead: shelfMark(shelf), label: cleanText(shelf), run: () => onPick({ shelf, created: false }) }));
+      .map((shelf) => ({ key: shelf, lead: <ShelfIcon shelf={shelf} />, label: cleanText(shelf), run: () => onPick({ shelf, created: false }) }));
     if (q && !shelves.some((shelf) => cleanText(shelf).toLowerCase() === q.toLowerCase())) {
       list.push({ key: `new:${q}`, lead: "+", label: `new shelf “${q}”`, run: () => onPick({ shelf: q, created: true }) });
     }

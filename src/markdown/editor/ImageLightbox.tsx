@@ -1,3 +1,5 @@
+import { MinusIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyImageToClipboard, openExternalUrl } from "../../lib/format";
@@ -272,13 +274,13 @@ export function ImageLightbox({ src, onClose }: ImageLightboxProps) {
     >
       <div className="tm-layer graph-frame z-20 mb-3 flex items-center gap-[1ch] px-[1ch] py-1" onPointerDown={(e) => e.stopPropagation()}>
         <Glyph label="Zoom out" size="sm" onClick={() => zoomAt(1 / 1.25, null, null, true)}>
-          −
+          <TextIcon icon={MinusIcon} />
         </Glyph>
         <span ref={labelRef} className="w-[6ch] text-center text-[11px] tabular-nums">
           100%
         </span>
         <Glyph label="Zoom in" size="sm" onClick={() => zoomAt(1.25, null, null, true)}>
-          +
+          <TextIcon icon={PlusIcon} />
         </Glyph>
         <Btn onClick={toggleNative} title="Original pixels, or fit" className="h-6 text-[11px]">
           1:1
@@ -291,7 +293,7 @@ export function ImageLightbox({ src, onClose }: ImageLightboxProps) {
         </Btn>
         <span className="text-graph-frame">│</span>
         <Glyph label="Close preview (Esc)" size="sm" onClick={onClose}>
-          ×
+          <TextIcon icon={XIcon} />
         </Glyph>
       </div>
 

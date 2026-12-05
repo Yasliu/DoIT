@@ -61,7 +61,7 @@ import { pick } from "../platform";
 
 export const CATEGORY_ICONS: Record<
   string,
-  React.ComponentType<{ size?: number; weight?: IconWeight; className?: string; style?: React.CSSProperties }>
+  React.ComponentType<{ size?: number | string; weight?: IconWeight; className?: string; style?: React.CSSProperties }>
 > = {
   Folder,
   BookOpen,

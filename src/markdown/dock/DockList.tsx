@@ -1,7 +1,9 @@
+import { FunnelSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { useGrowingList } from "../../hooks/useGrowingList";
-import { shelfMark } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { cleanText, relativeShort } from "../../lib/text";
 import { Field, Glyph } from "../ui";
 
@@ -44,13 +46,13 @@ export function DockList(props: DockListProps) {
           end={
             filter ? (
               <Glyph label="Clear search" size="sm" onClick={() => props.onFilter("")}>
-                ×
+                <TextIcon icon={XIcon} />
               </Glyph>
             ) : undefined
           }
         />
         <Glyph label="Filter by shelf" on={props.shelvesOpen || !!shelf} onClick={props.onToggleShelves} aria-expanded={props.shelvesOpen}>
-          ▾
+          <TextIcon icon={FunnelSimpleIcon} />
         </Glyph>
       </div>
 
@@ -61,7 +63,7 @@ export function DockList(props: DockListProps) {
             return (
               <button key={name ?? "__all__"} type="button" role="radio" aria-checked={on} onClick={() => props.onShelf(name)} className="tm-choice text-[13px]">
                 <span className="tm-mark">{on ? "(•)" : "( )"}</span>
-                {name === null ? "all" : `${shelfMark(name)} ${cleanText(name)}`}
+                {name === null ? "all" : <><ShelfIcon shelf={name} /> {cleanText(name)}</>}
               </button>
             );
           })}
@@ -80,7 +82,7 @@ export function DockList(props: DockListProps) {
               onContextMenu={(e) => props.onNoteMenu(e, note)}
               className="group flex h-10 w-full items-center gap-[1.5ch] px-[2ch] text-left hover:bg-invert hover:text-background"
             >
-              <span className="w-[2ch] shrink-0 text-center text-graph-accent group-hover:text-background">{shelfMark(note.category)}</span>
+              <span className="w-[2ch] shrink-0 text-center text-graph-accent group-hover:text-background"><ShelfIcon shelf={note.category} /></span>
               <span className="min-w-0 flex-1 truncate">{cleanText(note.title) || "Untitled"}</span>
               <span className="shrink-0 text-[12px] tabular-nums text-graph-muted group-hover:text-background">
                 {note.is_settled ? "✓ " : ""}

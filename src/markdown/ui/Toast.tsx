@@ -1,3 +1,5 @@
+import { XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "./ShelfIcon";
 import { createPortal } from "react-dom";
 import { Btn, Glyph } from "./controls";
 
@@ -30,7 +32,7 @@ export function Toast({ message, action, onDismiss, ms = 6200 }: ToastProps) {
           </Btn>
         )}
         <Glyph label="Dismiss" size="sm" onClick={onDismiss}>
-          ×
+          <TextIcon icon={XIcon} />
         </Glyph>
         <span
           aria-hidden="true"

@@ -1,3 +1,5 @@
+import { XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "./ShelfIcon";
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
@@ -70,7 +72,7 @@ export function Dialog({ title, onClose, children, width = 440, placement = "cen
             {!bare && (
               <span className="absolute right-[1.5ch] top-0 z-20 -translate-y-1/2 bg-background px-[0.5ch]">
                 <Glyph label="Close" size="sm" onClick={onClose}>
-                  ×
+                  <TextIcon icon={XIcon} />
                 </Glyph>
               </span>
             )}

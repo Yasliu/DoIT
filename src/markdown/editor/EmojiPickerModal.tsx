@@ -1,3 +1,5 @@
+import { XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { EMOJI_CATEGORIES, EMOJI_LIST } from "../../lib/emoji";
@@ -109,7 +111,7 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
           end={
             search ? (
               <Glyph label="Clear" size="sm" onClick={() => setSearch("")}>
-                ×
+                <TextIcon icon={XIcon} />
               </Glyph>
             ) : undefined
           }

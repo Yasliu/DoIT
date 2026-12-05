@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { tauriApi } from "../api/tauriBridge";
+import { CATEGORY_ICONS } from "./categoryIcons";
 
 /**
  * A shelf's mark: one character drawn before its name. Stored in the shelf's `icon` field; icon
@@ -71,6 +72,24 @@ function write(next: Record<string, string>) {
     /* the marks still apply in this window */
   }
   window.dispatchEvent(new CustomEvent(CHANGED));
+}
+
+/** A mark saved by this design's older picker, read back as the icon it stood in for. */
+const ICON_FOR_MARK: Record<string, string> = Object.fromEntries(
+  Object.entries(FROM_ICON)
+    .reverse()
+    .map(([icon, mark]) => [mark, icon]),
+);
+
+/**
+ * The saved icon for `shelf`, as a name from the shared icon set (`CATEGORY_ICONS`): an icon name
+ * either design saved, or the nearest icon to a saved mark. Null when nothing is saved.
+ */
+export function savedShelfIconName(shelf: string): string | null {
+  const value = stored()[shelf.toLowerCase()];
+  if (!value) return null;
+  if (value === "dot" || value in CATEGORY_ICONS) return value;
+  return ICON_FOR_MARK[value] ?? null;
 }
 
 /** Seeds the marks from the backend's shelf list. */

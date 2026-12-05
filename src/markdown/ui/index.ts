@@ -10,6 +10,7 @@ export { DueDatePicker } from "./DueDatePicker";
 export { Menu, type MenuItem } from "./Menu";
 export { Palette, type PaletteItem } from "./Palette";
 export { Toast } from "./Toast";
+export { ShelfIcon, TextIcon } from "./ShelfIcon";
 export { anyLayerOpen, useLayer } from "./layers";
 export {
   ACCENT_IDS,

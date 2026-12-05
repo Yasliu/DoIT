@@ -1,3 +1,5 @@
+import { ArrowSquareOutIcon, CalendarDotsIcon, MinusIcon, NotePencilIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type NoteItem, tauriApi } from "../../api/tauriBridge";
@@ -7,7 +9,7 @@ import { ShelfPicker } from "../canvas/ShelfPicker";
 import { EditorOverlays, NoteBody, NoteGallery, Toolbar, useNoteEditor, useZoom } from "../editor";
 import { useWorkspace } from "../../hooks/useWorkspace";
 import { placeCaretAtEditorStart, setMarkdownBaseDir } from "../../lib/format";
-import { shelfMark } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { applyShortcutSettings } from "../../lib/shortcuts";
 import { cleanText, titleMatches } from "../../lib/text";
 import { applyThemeSettings } from "../../platform";
@@ -323,7 +325,7 @@ export function Dock() {
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const shelfItems: MenuItem[] = activeNote
-    ? shelves.map((shelf) => ({ key: shelf, glyph: shelfMark(shelf), label: cleanText(shelf), hint: shelf === activeNote.category ? "•" : undefined, run: () => editActive({ category: shelf }) }))
+    ? shelves.map((shelf) => ({ key: shelf, glyph: <ShelfIcon shelf={shelf} />, label: cleanText(shelf), hint: shelf === activeNote.category ? "•" : undefined, run: () => editActive({ category: shelf }) }))
     : [];
 
   return (
@@ -368,21 +370,21 @@ export function Dock() {
               {!activeNote && (
                 <>
                   <Glyph label="Today's daily note" onClick={openTodayNote}>
-                    @
+                    <TextIcon icon={CalendarDotsIcon} />
                   </Glyph>
                   <Glyph label="New note" onClick={createNote}>
-                    +
+                    <TextIcon icon={NotePencilIcon} />
                   </Glyph>
                 </>
               )}
               <Glyph label="Open the canvas" onClick={() => openCanvas()}>
-                ↗
+                <TextIcon icon={ArrowSquareOutIcon} />
               </Glyph>
               <Glyph label="Shrink to the pill" onClick={toggleMinimize}>
-                _
+                <TextIcon icon={MinusIcon} />
               </Glyph>
               <Glyph label="Hide to the system tray" variant="danger" onClick={closeTray}>
-                ×
+                <TextIcon icon={XIcon} />
               </Glyph>
             </span>
           </div>
@@ -395,13 +397,13 @@ export function Dock() {
                   onClick={(e) => setShelfMenu(shelfMenu ? null : e.currentTarget.getBoundingClientRect())}
                   className="-ml-[1ch] flex h-9 min-w-0 items-center gap-[1ch] px-[1ch] text-[14.5px] font-medium text-graph-muted hover:bg-hover hover:text-foreground"
                 >
-                  <span className="text-graph-accent">{shelfMark(activeNote.category)}</span>
+                  <span className="text-graph-accent"><ShelfIcon shelf={activeNote.category} /></span>
                   <span className="max-w-[16ch] truncate">{cleanText(activeNote.category)}</span>
                   <span className="text-graph-frame">▾</span>
                 </button>
                 <span className="flex-1" />
                 <Glyph label="Delete note" variant="danger" onClick={() => setDeletingNote(activeNote)}>
-                  ⌫
+                  <TextIcon icon={TrashIcon} />
                 </Glyph>
               </div>
               <div className="tm-rule-b shrink-0 px-[2ch] pb-2">

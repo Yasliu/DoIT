@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Reorder } from "motion/react";
 import { cn } from "@/lib/utils";
-import { shelfMark, useShelfMarks } from "../../lib/shelfMarks";
+import { useShelfMarks } from "../../lib/shelfMarks";
+import { CalendarDotsIcon, ChartBarIcon, CheckCircleIcon, DotsThreeIcon, FolderPlusIcon, GearIcon, HashIcon, TrashIcon } from "@phosphor-icons/react";
+import { ShelfIcon, TextIcon } from "../ui/ShelfIcon";
 import type { WorkspaceTagSummary } from "../../lib/tags";
 import { cleanText } from "../../lib/text";
 import { useMoreBelow } from "../../hooks/useMoreBelow";
@@ -126,7 +128,9 @@ export const ShelfIndex = memo(function ShelfIndex(props: ShelfIndexProps) {
         aria-label="New shelf"
         className="tm-rule-b mb-3 flex h-10 w-full shrink-0 items-center gap-[1ch] whitespace-nowrap px-[14px] text-left text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
       >
-        <span className="w-[24px] shrink-0 text-center">+</span>
+        <span className="w-[24px] shrink-0 text-center">
+          <TextIcon icon={FolderPlusIcon} />
+        </span>
         <span className={cn("transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}>new shelf</span>
       </button>
       <nav
@@ -142,13 +146,15 @@ export const ShelfIndex = memo(function ShelfIndex(props: ShelfIndexProps) {
             title="Today's daily note (Ctrl+D)"
             className="flex h-9 w-full items-center gap-[1ch] px-[14px] text-left whitespace-nowrap text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
           >
-            <span className="w-[24px] shrink-0 text-center text-graph-accent">@</span>
+            <span className="w-[24px] shrink-0 text-center text-graph-accent">
+              <TextIcon icon={CalendarDotsIcon} />
+            </span>
             <span className={cn("min-w-0 flex-1 truncate transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}>
               today
             </span>
           </button>
         )}
-        {row({ kind: "shelf", shelf: null }, open ? "" : "*", "all notes", total)}
+        {row({ kind: "shelf", shelf: null }, <ShelfIcon shelf={null} />, "all notes", total)}
         <Reorder.Group as="div" axis="y" values={order} onReorder={setOrder}>
           {order.map((shelf) => (
             <Reorder.Item
@@ -169,11 +175,11 @@ export const ShelfIndex = memo(function ShelfIndex(props: ShelfIndexProps) {
               whileDrag={{ backgroundColor: "var(--hover)" }}
               transition={{ duration: 0.18, ease: [0.215, 0.61, 0.355, 1] }}
             >
-              {row({ kind: "shelf", shelf }, shelfMark(shelf), cleanText(shelf).toLowerCase(), counts[shelf] ?? 0, shelf, true)}
+              {row({ kind: "shelf", shelf }, <ShelfIcon shelf={shelf} />, cleanText(shelf).toLowerCase(), counts[shelf] ?? 0, shelf, true)}
               {open && (
                 <span className="absolute right-[0.5ch] top-1/2 hidden -translate-y-1/2 bg-background group-hover/shelf:block">
                   <Glyph label={`${cleanText(shelf)} options`} size="sm" onClick={(e) => props.onShelfMenu(e, shelf)}>
-                    ⋯
+                    <TextIcon icon={DotsThreeIcon} />
                   </Glyph>
                 </span>
               )}
@@ -197,7 +203,9 @@ export const ShelfIndex = memo(function ShelfIndex(props: ShelfIndexProps) {
                     selected ? "bg-invert text-background" : "hover:bg-hover",
                   )}
                 >
-                  <span className={cn("w-[24px] shrink-0 text-center", selected ? "" : "text-graph-accent")}>#</span>
+                  <span className={cn("w-[24px] shrink-0 text-center", selected ? "" : "text-graph-accent")}>
+                    <TextIcon icon={HashIcon} />
+                  </span>
                   <span className="min-w-0 flex-1 truncate">{item.tag}</span>
                   <span className={cn("shrink-0 tabular-nums", selected ? "" : "text-graph-muted")}>{item.count}</span>
                 </button>
@@ -210,13 +218,13 @@ export const ShelfIndex = memo(function ShelfIndex(props: ShelfIndexProps) {
       <div className="tm-rule-t mt-3 pt-3">
         {shelves.filter(isUncategorized).map((shelf) => (
           <div key={shelf} data-shelf={shelf} className="data-[drop-over]:outline data-[drop-over]:outline-1 data-[drop-over]:outline-dashed data-[drop-over]:outline-[var(--graph-accent)]">
-            {row({ kind: "shelf", shelf }, shelfMark(shelf), "uncategorized", counts[shelf] ?? 0, shelf)}
+            {row({ kind: "shelf", shelf }, <ShelfIcon shelf={shelf} />, "uncategorized", counts[shelf] ?? 0, shelf)}
           </div>
         ))}
-        {row({ kind: "settled" }, open ? "" : "✓", "settled", settledCount)}
-        {row({ kind: "overview" }, open ? "" : "Σ", "overview", null)}
-        {row({ kind: "trash" }, open ? "" : "⌫", "trash", trashCount > 0 ? trashCount : null)}
-        {row({ kind: "settings" }, open ? "" : "%", "settings", null)}
+        {row({ kind: "settled" }, <TextIcon icon={CheckCircleIcon} />, "settled", settledCount)}
+        {row({ kind: "overview" }, <TextIcon icon={ChartBarIcon} />, "overview", null)}
+        {row({ kind: "trash" }, <TextIcon icon={TrashIcon} />, "trash", trashCount > 0 ? trashCount : null)}
+        {row({ kind: "settings" }, <TextIcon icon={GearIcon} />, "settings", null)}
       </div>
 
     </aside>

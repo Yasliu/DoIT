@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { ActivityLog, NoteItem } from "../../api/tauriBridge";
 import { useKeptIds } from "../../hooks/useKeptIds";
-import { shelfMark } from "../../lib/shelfMarks";
+import { ShelfIcon } from "../ui/ShelfIcon";
 import { formatDueDateLabel } from "../../lib/taskDates";
 import { cleanText, relativeShort } from "../../lib/text";
 import { computeWorkspaceOverview, formatShortDate, plainTaskLabel, type ActivityDay } from "../../lib/workspaceOverview";
@@ -541,7 +541,7 @@ export function Overview({
                               <span className="truncate">{cleanText(note.title) || "untitled"}</span>
                             </span>
                             <span className="mt-0.5 block truncate text-[12px] text-graph-muted">
-                              {shelfMark(note.category)} {cleanText(note.category)}
+                              <ShelfIcon shelf={note.category} /> {cleanText(note.category)}
                               {note.is_settled ? " · settled" : ""}
                             </span>
                           </span>

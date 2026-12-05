@@ -1,3 +1,5 @@
+import { ListIcon, MinusIcon, PlusIcon, ShapesIcon, SmileyIcon } from "@phosphor-icons/react";
+import { TextIcon } from "../ui/ShelfIcon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tauriApi, type NoteItem } from "../../api/tauriBridge";
 import { exportNoteAsPdf } from "../../lib/pdfExport";
@@ -380,10 +382,10 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, m
               <span className="text-graph-frame">▾</span>
             </button>
             <Glyph label="Insert blocks and marks" on={open === "insert"} onMouseDown={keep} onClick={toggle("insert")} className={sz.glyph}>
-              +
+              <TextIcon icon={ListIcon} />
             </Glyph>
             <Glyph label="Insert a figure" on={open === "figure"} onMouseDown={keep} onClick={toggle("figure")} className={sz.symbolGlyph}>
-              ◫
+              <TextIcon icon={ShapesIcon} />
             </Glyph>
             <Glyph
               label="Emoji (:name:)"
@@ -395,7 +397,7 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, m
               }}
               className={sz.symbolGlyph}
             >
-              ☺
+              <TextIcon icon={SmileyIcon} />
             </Glyph>
           </div>
         </>
@@ -404,7 +406,7 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, m
       <div className="flex shrink-0 items-center" title="Zoom: Ctrl + and Ctrl −, Ctrl 0 resets">
         {sep}
         <Glyph label="Zoom out (Ctrl −)" onMouseDown={keep} onClick={() => zoom.adjust(-10)} className={sz.glyph}>
-          −
+          <TextIcon icon={MinusIcon} />
         </Glyph>
         <button
           type="button"
@@ -416,7 +418,7 @@ export function Toolbar({ editor, note, onMode, onFont, zoom, compact = false, m
           {zoom.value}%
         </button>
         <Glyph label="Zoom in (Ctrl +)" onMouseDown={keep} onClick={() => zoom.adjust(10)} className={sz.glyph}>
-          +
+          <TextIcon icon={PlusIcon} />
         </Glyph>
       </div>
 
