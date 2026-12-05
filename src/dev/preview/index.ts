@@ -1,12 +1,11 @@
 /**
  * Dev builds in a plain browser only: stands in for the Rust backend with a fixed dataset, so the UI
  * can be checked against demo and worst-case data without a Tauri build. `?data=` picks the dataset
- * and `?design=` the design; a bar at the bottom switches both. Imported first in `main.tsx`,
+ * (demo, worst, empty, one, huge) and `?design=` the design (modern, markdown). Imported first in `main.tsx`,
  * because the design is read from storage the moment `platform` loads.
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { DATASETS, dataset, type DatasetName } from "./fixtures";
-import { mountToggle } from "./toggle";
 
 const DESIGN_CACHE_KEY = "doit.design"; // platform/index.ts
 
@@ -56,28 +55,6 @@ function install() {
         : answer(cmd, args),
     { shouldMockEvents: true },
   );
-
-  mountToggle([
-    {
-      param: "data",
-      current: name,
-      options: [
-        ["demo", "Demo data"],
-        ["worst", "Worst case"],
-        ["empty", "Empty"],
-        ["one", "One"],
-        ["huge", "1,284 notes"],
-      ],
-    },
-    {
-      param: "design",
-      current: design,
-      options: [
-        ["modern", "Default"],
-        ["markdown", "ILOVEMARKDOWN"],
-      ],
-    },
-  ]);
 }
 
 if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) install();
