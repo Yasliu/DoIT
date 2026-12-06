@@ -124,6 +124,7 @@ fn build(app: &AppHandle, actions: Actions) -> Result<Window, String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
+    platform::skip_window_effects(&window);
     let (tx, rx) = mpsc::channel();
     let input = tx.clone();
     platform::attach_pill(&window, Box::new(move |event| {

@@ -21,7 +21,7 @@
     padding: 0 0.25ch;
     white-space: nowrap;
     color: var(--foreground);
-    transition: color 120ms var(--ease), background-color 120ms var(--ease);
+    transition: color 120ms var(--ease), background-color 120ms var(--ease), transform 120ms var(--ease);
   }
   .tm-btn > .tm-br {
     color: var(--graph-frame);
@@ -93,7 +93,7 @@
     font-size: 16px;
     line-height: 1;
     color: var(--graph-muted);
-    transition: color 120ms var(--ease), background-color 120ms var(--ease);
+    transition: color 120ms var(--ease), background-color 120ms var(--ease), transform 120ms var(--ease);
   }
   .tm-glyph:hover:not(:disabled) {
     color: var(--background);
@@ -119,6 +119,19 @@
   }
   .tm-glyph:disabled {
     opacity: 0.4;
+  }
+
+  /* Pressed, a button sinks a pixel like a key going down: at once, and eased back up on release. */
+  .tm-btn:active:not(:disabled),
+  .tm-glyph:active:not(:disabled) {
+    transform: translateY(1px);
+    transition: color 120ms var(--ease), background-color 120ms var(--ease), transform 0ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tm-btn:active,
+    .tm-glyph:active {
+      transform: none;
+    }
   }
 
   /* ---- keys: [ctrl][k] ---- */
@@ -315,6 +328,22 @@
       transform: translateY(6px);
     }
   }
+  /* Leaves the way it came in. */
+  .tm-pop[data-leaving] {
+    opacity: 0;
+    transform: translateY(6px);
+    pointer-events: none;
+  }
+  /* A row revealed in place drops in; what is below it simply moves. */
+  .tm-unfold {
+    transition:
+      opacity 140ms var(--ease),
+      transform 140ms var(--ease);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
   .tm-layer {
     background: var(--background);
     --graph-surface: var(--background);
@@ -326,6 +355,32 @@
     margin-left: 1px;
     color: var(--graph-accent);
     animation: tm-blink 1.05s steps(1) infinite;
+  }
+
+  /* ---- one line typed out once, caret in tow (see Typed) ---- */
+  .tm-typed {
+    position: relative;
+    display: inline-block;
+    white-space: pre;
+  }
+  .tm-typed > span {
+    display: inline-block;
+    animation: tm-type var(--type-ms) steps(var(--n), end) both;
+  }
+  .tm-typed::after {
+    content: "\2588";
+    position: absolute;
+    left: 100%;
+    margin-left: 1px;
+    color: var(--graph-accent);
+    animation:
+      tm-type-caret var(--type-ms) steps(var(--n), end) both,
+      tm-caret-trail 2.1s steps(1, end) var(--type-ms) forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tm-typed::after {
+      content: none;
+    }
   }
 
   /* ---- inline progress: █████░░░░ ---- */
@@ -379,9 +434,9 @@
     opacity: 0;
   }
 }
-/* The dock panel expands out of the pill's corner footprint without moving the pill: first
-   horizontally into the emptier side, blending smoothly into vertical expansion (down or up into
-   whichever side is free); closing reverses vertically then horizontally back onto the pill. */
+/* The dock panel grows out of the pill's footprint (the pill itself never moves) and shrinks back
+   onto it, on one curve each way: a curve that slows down and then speeds up again partway reads
+   as a stutter. */
 [data-slot="dock-panel"] {
   contain: layout paint;
 }
@@ -400,47 +455,24 @@
   opacity: 0;
 }
 [data-slot="dock-panel"][data-state="in"] {
-  animation: tm-dock-in 240ms linear backwards;
+  animation: tm-dock-in 220ms var(--ease-drawer) backwards;
 }
 [data-slot="dock-panel"][data-state="in"] > * {
-  animation: tm-dock-content-in 180ms cubic-bezier(0.22, 1, 0.36, 1) 60ms backwards;
+  animation: tm-dock-content-in 180ms var(--ease-drawer) 60ms backwards;
 }
 [data-slot="dock-panel"][data-state="out"] {
-  animation: tm-dock-out 200ms linear forwards;
+  animation: tm-dock-out 180ms var(--ease-drawer) forwards;
 }
-/* Each first segment starts fast (the panel answers at once) and hands over to the next at the
-   speed it always had, so the joins don't stall. */
 @keyframes tm-dock-in {
-  0% {
-    opacity: 1;
+  from {
     clip-path: inset(
       var(--dock-it, 0px)
       var(--dock-ir, 0px)
       var(--dock-ib, 0px)
       var(--dock-il, 0px)
     );
-    animation-timing-function: cubic-bezier(0.25, 0.75, 0.58, 0.88);
   }
-  36% {
-    clip-path: inset(
-      calc(var(--dock-it, 0px) * 0.96)
-      calc(var(--dock-ir, 0px) * 0.12)
-      calc(var(--dock-ib, 0px) * 0.96)
-      calc(var(--dock-il, 0px) * 0.12)
-    );
-    animation-timing-function: cubic-bezier(0.28, 0.08, 0.35, 0.95);
-  }
-  50% {
-    clip-path: inset(
-      calc(var(--dock-it, 0px) * 0.72)
-      0px
-      calc(var(--dock-ib, 0px) * 0.72)
-      0px
-    );
-    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  100% {
-    opacity: 1;
+  to {
     clip-path: inset(0px 0px 0px 0px);
   }
 }
@@ -453,31 +485,10 @@
   }
 }
 @keyframes tm-dock-out {
-  0% {
-    opacity: 1;
+  from {
     clip-path: inset(0px 0px 0px 0px);
-    animation-timing-function: cubic-bezier(0.25, 0.75, 0.68, 0.88);
   }
-  42% {
-    clip-path: inset(
-      calc(var(--dock-it, 0px) * 0.88)
-      0px
-      calc(var(--dock-ib, 0px) * 0.88)
-      0px
-    );
-    animation-timing-function: cubic-bezier(0.32, 0.06, 0.45, 0.94);
-  }
-  58% {
-    clip-path: inset(
-      var(--dock-it, 0px)
-      calc(var(--dock-ir, 0px) * 0.22)
-      var(--dock-ib, 0px)
-      calc(var(--dock-il, 0px) * 0.22)
-    );
-    animation-timing-function: cubic-bezier(0.18, 1, 0.32, 1);
-  }
-  100% {
-    opacity: 1;
+  to {
     clip-path: inset(
       var(--dock-it, 0px)
       var(--dock-ir, 0px)
@@ -486,9 +497,9 @@
     );
   }
 }
-/* Inner content settles out slightly before the frame closes onto the pill. */
+/* What is inside fades before the frame finishes folding onto the pill. */
 [data-slot="dock-panel"][data-state="out"] > * {
-  animation: tm-dock-content-out 100ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  animation: tm-dock-content-out 100ms var(--ease-drawer) forwards;
 }
 @keyframes tm-dock-content-out {
   from {
@@ -535,8 +546,33 @@
     transform: scaleX(0);
   }
 }
+/* `none` can't be interpolated from an inset, so the end is spelled out. */
 @keyframes tm-type {
   from {
     clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes tm-type-caret {
+  from {
+    transform: translateX(calc(var(--n) * -1ch));
+  }
+}
+/* Two blinks, then gone. */
+@keyframes tm-caret-trail {
+  0% {
+    opacity: 1;
+  }
+  25% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  75%,
+  100% {
+    opacity: 0;
   }
 }

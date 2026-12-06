@@ -487,7 +487,7 @@ export default function Canvas() {
               flex: isNoteMaximized && !isMaxClosing ? "0 0 0px" : "1 1 0%",
               opacity: isNoteMaximized && !isMaxClosing ? 0 : 1,
               pointerEvents: isNoteMaximized && !isMaxClosing ? "none" : "auto",
-              transition: "opacity 200ms ease-out",
+              transition: "opacity 200ms var(--ease)",
             }}
             className="relative h-full min-h-0 w-full min-w-0 overflow-hidden"
           >
@@ -699,7 +699,7 @@ export default function Canvas() {
         />
       )}
 
-      {toast && <Toast key={toast.id} message={toast.message} action={toast.action} onDismiss={dismissToast} />}
+      <Toast toast={toast} onDismiss={dismissToast} />
 
       {dialog === "search" && (
         <Spotlight

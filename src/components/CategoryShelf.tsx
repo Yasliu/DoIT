@@ -9,6 +9,7 @@ import React, { useEffect, useState } from "react";
 import type { NoteItem } from "../api/tauriBridge";
 import { EAGER_SHELVES, SHELF_PAGE, pageOf, placeholderHeight } from "../lib/shelfPage";
 import { useSeenOnce } from "../hooks/useSeenOnce";
+import { useShelvesRise } from "../hooks/useShelvesRise";
 import { useStillAbove } from "../hooks/useStillAbove";
 import { accentFor, cleanText, cx } from "../lib/text";
 import { CATEGORY_ICONS, getCategoryIconName } from "../lib/categoryIcons";
@@ -39,9 +40,6 @@ interface CategoryShelfProps {
   onSelectTag?: (tag: string) => void;
 }
 
-/** The shelves rise in only the first time the canvas shows them, not on every return to it. */
-let shelvesHaveRisen = false;
-
 function CategoryShelfComponent({
   shelf,
   notes,
@@ -66,10 +64,7 @@ function CategoryShelfComponent({
   onSelectTag,
 }: CategoryShelfProps) {
   const [, setIconsVersion] = useState(0);
-  const [rises] = useState(() => !shelvesHaveRisen);
-  useEffect(() => {
-    shelvesHaveRisen = true;
-  }, []);
+  const rises = useShelvesRise();
   const [shown, setShown] = useState(SHELF_PAGE);
   const page = pageOf(notes, shown, landedId);
   const hidden = notes.length - page.length;

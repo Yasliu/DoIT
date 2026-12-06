@@ -1,10 +1,11 @@
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import { TextIcon } from "../ui/ShelfIcon";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { EAGER_SHELVES, SHELF_PAGE, pageOf, placeholderHeight } from "../../lib/shelfPage";
 import { useSeenOnce } from "../../hooks/useSeenOnce";
+import { useShelvesRise } from "../../hooks/useShelvesRise";
 import { useStillAbove } from "../../hooks/useStillAbove";
 import { useShelfMarks } from "../../lib/shelfMarks";
 import { ShelfIcon } from "../ui/ShelfIcon";
@@ -36,17 +37,11 @@ interface ShelfSectionProps {
   onSelectTag?: (tag: string) => void;
 }
 
-/** The shelves rise in only the first time the canvas shows them, not on every return to it. */
-let shelvesHaveRisen = false;
-
 /** One shelf on the canvas: a ruled heading, then its cards. Also a drop target for dragged notes. */
 function ShelfSectionComponent(props: ShelfSectionProps) {
   const { shelf, notes, collapsed, dropActive, index } = props;
   useShelfMarks();
-  const [rises] = useState(() => !shelvesHaveRisen);
-  useEffect(() => {
-    shelvesHaveRisen = true;
-  }, []);
+  const rises = useShelvesRise();
   const editable = shelf.toLowerCase() !== "uncategorized";
   const [shown, setShown] = useState(SHELF_PAGE);
   const page = pageOf(notes, shown, props.landedId);

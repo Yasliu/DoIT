@@ -64,8 +64,10 @@
     filter: grayscale(1) contrast(1.08);
     transition: filter 220ms var(--ease);
   }
-  .tm-card:hover img {
-    filter: none;
+  @media (hover: hover) and (pointer: fine) {
+    .tm-card:hover img {
+      filter: none;
+    }
   }
 
   /* A shelf off screen skips layout and paint: the dashed frames are gradients, and a long canvas

@@ -192,6 +192,26 @@ pub fn hide_quietly(window: &tauri::Window) {
     let _ = window.hide();
 }
 
+/// Marks a dock window as a utility window. GNOME Shell plays its open effect (a zoom from a sliver
+/// at the window's bottom edge) and close effect only for normal windows and dialogs, and the dock
+/// is re-shown on every open, so the zoom ran over the panel's own growth out of the pill. The hint
+/// has to reach the window before it is mapped.
+pub fn skip_window_effects(window: &tauri::Window) {
+    #[cfg(target_os = "linux")]
+    {
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            use gtk::gdk::WindowTypeHint;
+            use gtk::prelude::GtkWindowExt;
+            if let Ok(gtk_window) = target.gtk_window() {
+                gtk_window.set_type_hint(WindowTypeHint::Utility);
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
+}
+
 /// Mutter lets a window being moved slide off the screen, so under X11 the app moves the dock
 /// window itself during a drag (see `window::drag`). A native Wayland compositor ignores client
 /// positions (and GDK cannot report the cursor there), so it keeps running the drag.

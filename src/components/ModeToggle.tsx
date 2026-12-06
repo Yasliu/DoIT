@@ -14,7 +14,7 @@ interface ModeToggleProps {
 /** Segmented control: MD Mode (rendered markdown, .md) <-> Text Mode (raw monospace source, .txt). */
 export function ModeToggle({ rawMode, onChange, compact = false, large = false }: ModeToggleProps) {
   const base = cx(
-    "flex items-center rounded-[7px] font-mono uppercase tracking-[0.08em] transition-all duration-200 ease-out cursor-pointer",
+    "flex items-center rounded-[7px] font-mono uppercase tracking-[0.08em] transition-colors duration-200 ease-out cursor-pointer",
     large ? "h-7.5 px-3 text-[11px] gap-2" : (compact ? "h-5 px-1.5 text-[9px] gap-1" : "h-6 px-2.5 text-[10px] gap-1.5"),
   );
   return (
@@ -23,7 +23,7 @@ export function ModeToggle({ rawMode, onChange, compact = false, large = false }
       aria-label="Editor mode"
       data-slot="mode-toggle"
       className={cx(
-        "inline-flex shrink-0 items-center gap-0.5 rounded-[9px] border border-white/[0.1] bg-white/[0.03] transition-all duration-200 ease-out",
+        "inline-flex shrink-0 items-center gap-0.5 rounded-[9px] border border-white/[0.1] bg-white/[0.03]",
         large ? "p-1" : "p-0.5",
       )}
     >
@@ -40,7 +40,7 @@ export function ModeToggle({ rawMode, onChange, compact = false, large = false }
           MD
           <span
             className={cx(
-              "inline-block overflow-hidden transition-all duration-200 ease-out",
+              "inline-block overflow-hidden transition-opacity duration-200 ease-out",
               compact ? "max-w-0 opacity-0" : "max-w-[40px] opacity-100",
             )}
           >
@@ -61,7 +61,7 @@ export function ModeToggle({ rawMode, onChange, compact = false, large = false }
           Text
           <span
             className={cx(
-              "inline-block overflow-hidden transition-all duration-200 ease-out",
+              "inline-block overflow-hidden transition-opacity duration-200 ease-out",
               compact ? "max-w-0 opacity-0" : "max-w-[40px] opacity-100",
             )}
           >

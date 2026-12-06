@@ -141,7 +141,7 @@ export function EditImageModal({
               </button>
               <button
                 type="submit"
-                className="flex items-center gap-1.5 h-7 rounded-lg bg-white px-3 text-[11.5px] font-medium text-black hover:bg-white/90 transition-all cursor-pointer shadow-sm"
+                className="flex items-center gap-1.5 h-7 rounded-lg bg-white px-3 text-[11.5px] font-medium text-black hover:bg-white/90 transition-colors cursor-pointer shadow-sm"
               >
                 <Check size={12} weight="bold" />
                 <span>Save</span>
