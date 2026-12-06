@@ -195,7 +195,8 @@ pub fn hide_quietly(window: &tauri::Window) {
 /// Marks a dock window as a utility window. GNOME Shell plays its open effect (a zoom from a sliver
 /// at the window's bottom edge) and close effect only for normal windows and dialogs, and the dock
 /// is re-shown on every open, so the zoom ran over the panel's own growth out of the pill. The hint
-/// has to reach the window before it is mapped.
+/// has to reach the window before it is mapped. Mutter also keeps utility windows out of the dash,
+/// Alt+Tab and the overview, whatever `TRAY_SKIPS_TASKBAR` asks.
 pub fn skip_window_effects(window: &tauri::Window) {
     #[cfg(target_os = "linux")]
     {

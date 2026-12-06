@@ -5,7 +5,8 @@
 //!
 //! - `init()`: runs first thing in `run()`, before Tauri or GTK start.
 //! - `TRAY_SKIPS_TASKBAR`: hide the dock-mode window from the taskbar/dock. Off where there may be
-//!   no tray icon, so the dock stays a way back to the app.
+//!   no tray icon, so the dock stays a way back to the app (GNOME leaves the dock windows out all
+//!   the same, see `skip_window_effects`).
 //! - `has_tray()`: whether a tray icon is visible right now, i.e. whether a hidden window can be
 //!   brought back from it.
 //! - `DOCK_WINDOW_RESIZABLE`: build the dock window resizable (needed where only resizable windows
@@ -27,6 +28,8 @@
 //! - `skip_window_effects(window)`: let a dock window come and go without the desktop's own open
 //!   and close effects (GNOME zooms a window in from a sliver at its bottom edge, on top of the
 //!   panel's own growth out of the pill). Call right after building the window, before it shows.
+//!   The price under GNOME: docked, DoIT drops out of the dash and Alt+Tab; the pill on screen and
+//!   the app launcher stay the way back.
 //! - `keep_wm_from_moving(window)`: stop the window manager's own move gestures on the dock
 //!   window, which could carry it off-screen. Call once it is shown.
 //! - `map_invisibly(window)`: map a window that must not be seen yet, so its page can paint (a

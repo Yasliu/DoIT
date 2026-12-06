@@ -128,8 +128,8 @@
     transition: color 120ms var(--ease), background-color 120ms var(--ease), transform 0ms;
   }
   @media (prefers-reduced-motion: reduce) {
-    .tm-btn:active,
-    .tm-glyph:active {
+    .tm-btn:active:not(:disabled),
+    .tm-glyph:active:not(:disabled) {
       transform: none;
     }
   }
@@ -328,11 +328,11 @@
       transform: translateY(6px);
     }
   }
-  /* Leaves the way it came in. */
+  /* Leaves the way it came in. Make the layer `inert` too: a utility can still give it pointer
+     events, and nothing on it should act once it is going. */
   .tm-pop[data-leaving] {
     opacity: 0;
     transform: translateY(6px);
-    pointer-events: none;
   }
   /* A row revealed in place drops in; what is below it simply moves. */
   .tm-unfold {
@@ -458,7 +458,7 @@
   animation: tm-dock-in 220ms var(--ease-drawer) backwards;
 }
 [data-slot="dock-panel"][data-state="in"] > * {
-  animation: tm-dock-content-in 180ms var(--ease-drawer) 60ms backwards;
+  animation: tm-dock-content-in 160ms var(--ease-drawer) 60ms backwards;
 }
 [data-slot="dock-panel"][data-state="out"] {
   animation: tm-dock-out 180ms var(--ease-drawer) forwards;

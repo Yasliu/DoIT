@@ -39,6 +39,8 @@ export function Toast({ toast, onDismiss, ms = 6200 }: ToastProps) {
       <div
         key={shown.id}
         data-leaving={leaving || undefined}
+        // Its undo has already expired (the canvas forgets what it would restore).
+        inert={leaving}
         className="tm-layer tm-pop graph-frame pointer-events-auto relative flex h-12 max-w-[560px] items-center gap-[2ch] pl-[2.5ch] pr-[1ch]"
         style={{ transitionDuration: leaving ? `${LEAVE_MS}ms` : "180ms" }}
       >

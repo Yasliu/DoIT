@@ -596,7 +596,7 @@
   animation: dock-in 220ms var(--ease-out) backwards;
 }
 [data-slot="dock-panel"][data-state="in"] > * {
-  animation: dock-content-in 180ms var(--ease-out) 60ms backwards;
+  animation: dock-content-in 160ms var(--ease-out) 60ms backwards;
 }
 [data-slot="dock-panel"][data-state="out"] {
   animation: dock-out 180ms var(--ease-out) forwards;
