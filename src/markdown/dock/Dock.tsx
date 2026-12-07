@@ -330,6 +330,9 @@ export function Dock() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden">
+      {/* Two clipping boxes reveal the panel as it opens and closes (see ui.css). */}
+      <div data-slot="dock-reveal" data-state={phase} className="h-full w-full" style={dockGrowth(quadrant)}>
+      <div data-slot="dock-reveal" data-state={phase} className="h-full w-full">
       <div
         data-slot="dock-panel"
         data-state={phase}
@@ -354,7 +357,7 @@ export function Dock() {
           void tauriApi.showTrayContextMenu();
         }}
         className="flex h-full w-full bg-background p-[9px]"
-        style={{ ...dockGrowth(quadrant), pointerEvents: phase === "in" || phase === "open" ? "auto" : "none" }}
+        style={{ pointerEvents: phase === "in" || phase === "open" ? "auto" : "none" }}
       >
         <Frame className="tm-layer flex h-full w-full flex-col pb-2 pt-3" surface="var(--background)">
           <div onPointerDown={onStripDown} title="Click to put away, or drag to move" className="flex h-10 shrink-0 cursor-grab items-center gap-[1ch] px-[1.5ch]">
@@ -509,6 +512,8 @@ export function Dock() {
             }}
           />
         )}
+      </div>
+      </div>
       </div>
     </div>
   );

@@ -9,7 +9,19 @@
   }
   html[data-platform="linux"]:not([data-maximized]) .tm-shell,
   html[data-platform="windows"]:not([data-maximized]) .tm-shell {
+    position: relative;
+  }
+  /* The window's edge, drawn over what is inside it (below dialogs): an inset shadow on the shell
+     itself is painted under its children, so the notes board's background hid it on the right and
+     at the bottom. */
+  html[data-platform="linux"]:not([data-maximized]) .tm-shell::after,
+  html[data-platform="windows"]:not([data-maximized]) .tm-shell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 100;
     box-shadow: inset 0 0 0 1px var(--graph-frame);
+    pointer-events: none;
   }
 
   /* ---- buttons: [ label ] ---- */
@@ -435,45 +447,48 @@
   }
 }
 /* The dock panel grows out of the pill's footprint (the pill itself never moves) and shrinks back
-   onto it, on one curve each way: a curve that slows down and then speeds up again partway reads
-   as a stutter. */
+   onto it. Two clipping boxes (`dock-reveal`, outer and inner) slide apart while the panel slides
+   back to stay put: the outer box's top-left corner and the inner box's bottom-right corner are the
+   visible panel's corners. Transforms only: WebKitGTK moves them on the compositor, but repaints a
+   clip-path animation on the CPU, which reached the screen about ten times a second. Each slide is a
+   straight line on the same curve, so the three stay in step on every frame. */
+[data-slot="dock-reveal"] {
+  --dock-slide: translate(var(--dock-il, 0px), var(--dock-it, 0px));
+}
+[data-slot="dock-reveal"] > [data-slot="dock-reveal"] {
+  --dock-slide: translate(
+    calc(-1 * (var(--dock-il, 0px) + var(--dock-ir, 0px))),
+    calc(-1 * (var(--dock-it, 0px) + var(--dock-ib, 0px)))
+  );
+}
 [data-slot="dock-panel"] {
+  --dock-slide: translate(var(--dock-ir, 0px), var(--dock-ib, 0px));
   contain: layout paint;
 }
-[data-slot="dock-panel"]:is([data-state="pre"], [data-state="in"], [data-state="out"]) {
-  will-change: clip-path, opacity;
+[data-slot="dock-reveal"]:is([data-state="pre"], [data-state="in"], [data-state="out"]) {
+  overflow: hidden;
 }
-[data-slot="dock-panel"][data-state="pre"] {
-  clip-path: inset(
-    var(--dock-it, 0px)
-    var(--dock-ir, 0px)
-    var(--dock-ib, 0px)
-    var(--dock-il, 0px)
-  );
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"]):is([data-state="pre"], [data-state="in"], [data-state="out"]) {
+  will-change: transform;
+}
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="pre"] {
+  transform: var(--dock-slide);
 }
 [data-slot="dock-panel"][data-state="pre"] > * {
   opacity: 0;
 }
-[data-slot="dock-panel"][data-state="in"] {
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="in"] {
   animation: tm-dock-in 220ms var(--ease-drawer) backwards;
 }
 [data-slot="dock-panel"][data-state="in"] > * {
   animation: tm-dock-content-in 160ms var(--ease-drawer) 60ms backwards;
 }
-[data-slot="dock-panel"][data-state="out"] {
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="out"] {
   animation: tm-dock-out 180ms var(--ease-drawer) forwards;
 }
 @keyframes tm-dock-in {
   from {
-    clip-path: inset(
-      var(--dock-it, 0px)
-      var(--dock-ir, 0px)
-      var(--dock-ib, 0px)
-      var(--dock-il, 0px)
-    );
-  }
-  to {
-    clip-path: inset(0px 0px 0px 0px);
+    transform: var(--dock-slide);
   }
 }
 @keyframes tm-dock-content-in {
@@ -485,16 +500,8 @@
   }
 }
 @keyframes tm-dock-out {
-  from {
-    clip-path: inset(0px 0px 0px 0px);
-  }
   to {
-    clip-path: inset(
-      var(--dock-it, 0px)
-      var(--dock-ir, 0px)
-      var(--dock-ib, 0px)
-      var(--dock-il, 0px)
-    );
+    transform: var(--dock-slide);
   }
 }
 /* What is inside fades before the frame finishes folding onto the pill. */
@@ -509,21 +516,28 @@
     opacity: 0;
   }
 }
+/* Reduced motion: the panel only fades in and out where it stands. */
 @media (prefers-reduced-motion: reduce) {
+  :is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="pre"] {
+    transform: none;
+  }
+  [data-slot="dock-reveal"]:is([data-state="in"], [data-state="out"]) {
+    animation: none;
+  }
   [data-slot="dock-panel"][data-state="pre"] {
-    clip-path: none;
     opacity: 0;
   }
   [data-slot="dock-panel"][data-state="pre"] > * {
     opacity: 1;
   }
-  [data-slot="dock-panel"][data-state="in"],
-  [data-slot="dock-panel"][data-state="out"] {
+  [data-slot="dock-panel"]:is([data-state="in"], [data-state="out"]) {
     animation-duration: 110ms;
     animation-name: tm-fade;
   }
-  [data-slot="dock-panel"][data-state="in"] > *,
-  [data-slot="dock-panel"][data-state="out"] > * {
+  [data-slot="dock-panel"][data-state="out"] {
+    animation-direction: reverse;
+  }
+  [data-slot="dock-panel"]:is([data-state="in"], [data-state="out"]) > * {
     animation: none;
   }
 }

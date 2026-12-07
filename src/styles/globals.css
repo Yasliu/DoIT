@@ -572,49 +572,54 @@
 }
 
 /* The dock panel grows out of the pill's footprint (the pill itself never moves) and shrinks back
-   onto it, on one curve each way: a curve that slows down and then speeds up again partway reads
-   as a stutter. */
+   onto it. Two clipping boxes (`dock-reveal`, outer and inner) slide apart while the panel slides
+   back to stay put: the outer box's top-left corner and the inner box's bottom-right corner are the
+   visible panel's corners (the other two stay square for the moment it moves). Transforms only:
+   WebKitGTK moves them on the compositor, but repaints a clip-path animation on the CPU, which
+   reached the screen about ten times a second. Each slide is a straight line on the same curve, so
+   the three stay in step on every frame. */
+[data-slot="dock-reveal"] {
+  --dock-slide: translate(var(--dock-end-il, 0px), var(--dock-end-it, 0px));
+}
+[data-slot="dock-reveal"] > [data-slot="dock-reveal"] {
+  --dock-slide: translate(
+    calc(-1 * (var(--dock-end-il, 0px) + var(--dock-end-ir, 0px))),
+    calc(-1 * (var(--dock-end-it, 0px) + var(--dock-end-ib, 0px)))
+  );
+}
 [data-slot="dock-panel"] {
+  --dock-slide: translate(var(--dock-end-ir, 0px), var(--dock-end-ib, 0px));
   contain: layout paint;
 }
+[data-slot="dock-reveal"]:is([data-state="pre"], [data-state="in"], [data-state="out"]) {
+  overflow: hidden;
+  border-radius: var(--r-2xl, 16px);
+}
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"]):is([data-state="pre"], [data-state="in"], [data-state="out"]) {
+  will-change: transform;
+}
 [data-slot="dock-panel"]:is([data-state="pre"], [data-state="in"], [data-state="out"]) {
-  will-change: clip-path, opacity;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-[data-slot="dock-panel"][data-state="pre"] {
-  clip-path: inset(
-    var(--dock-end-it, 0px)
-    var(--dock-end-ir, 0px)
-    var(--dock-end-ib, 0px)
-    var(--dock-end-il, 0px)
-    round var(--r-lg, 10px)
-  );
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="pre"] {
+  transform: var(--dock-slide);
 }
 [data-slot="dock-panel"][data-state="pre"] > * {
   opacity: 0;
 }
-[data-slot="dock-panel"][data-state="in"] {
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="in"] {
   animation: dock-in 220ms var(--ease-out) backwards;
 }
 [data-slot="dock-panel"][data-state="in"] > * {
   animation: dock-content-in 160ms var(--ease-out) 60ms backwards;
 }
-[data-slot="dock-panel"][data-state="out"] {
+:is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="out"] {
   animation: dock-out 180ms var(--ease-out) forwards;
 }
 @keyframes dock-in {
   from {
-    clip-path: inset(
-      var(--dock-end-it, 0px)
-      var(--dock-end-ir, 0px)
-      var(--dock-end-ib, 0px)
-      var(--dock-end-il, 0px)
-      round var(--r-lg, 10px)
-    );
-  }
-  to {
-    clip-path: inset(0px 0px 0px 0px round var(--r-2xl, 16px));
+    transform: var(--dock-slide);
   }
 }
 @keyframes dock-content-in {
@@ -626,17 +631,8 @@
   }
 }
 @keyframes dock-out {
-  from {
-    clip-path: inset(0px 0px 0px 0px round var(--r-2xl, 16px));
-  }
   to {
-    clip-path: inset(
-      var(--dock-end-it, 0px)
-      var(--dock-end-ir, 0px)
-      var(--dock-end-ib, 0px)
-      var(--dock-end-il, 0px)
-      round var(--r-lg, 10px)
-    );
+    transform: var(--dock-slide);
   }
 }
 /* What is inside fades before the frame finishes folding onto the pill. */
@@ -651,21 +647,28 @@
     opacity: 0;
   }
 }
+/* Reduced motion: the panel only fades in and out where it stands. */
 @media (prefers-reduced-motion: reduce) {
+  :is([data-slot="dock-reveal"], [data-slot="dock-panel"])[data-state="pre"] {
+    transform: none;
+  }
+  [data-slot="dock-reveal"]:is([data-state="in"], [data-state="out"]) {
+    animation: none;
+  }
   [data-slot="dock-panel"][data-state="pre"] {
-    clip-path: none;
     opacity: 0;
   }
   [data-slot="dock-panel"][data-state="pre"] > * {
     opacity: 1;
   }
-  [data-slot="dock-panel"][data-state="in"],
-  [data-slot="dock-panel"][data-state="out"] {
+  [data-slot="dock-panel"]:is([data-state="in"], [data-state="out"]) {
     animation-duration: 120ms;
     animation-name: fade;
   }
-  [data-slot="dock-panel"][data-state="in"] > *,
-  [data-slot="dock-panel"][data-state="out"] > * {
+  [data-slot="dock-panel"][data-state="out"] {
+    animation-direction: reverse;
+  }
+  [data-slot="dock-panel"]:is([data-state="in"], [data-state="out"]) > * {
     animation: none;
   }
 }
