@@ -100,7 +100,7 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
         <div className="mb-4 grid h-[120px] gap-[6px] overflow-hidden" style={{ gridTemplateColumns: `repeat(${Math.min(images.length, 3)}, minmax(0, 1fr))` }}>
           {images.slice(0, 3).map((src, i) => (
             <div key={i} className="relative overflow-hidden outline outline-1 outline-[var(--graph-frame)]">
-              <img src={src} alt="" loading="lazy" className="size-full object-cover" onError={(e) => (e.currentTarget.parentElement!.style.display = "none")} />
+              <img src={src} alt="" loading="lazy" decoding="async" className="size-full object-cover" onError={(e) => (e.currentTarget.parentElement!.style.display = "none")} />
               {i === 2 && images.length > 3 && (
                 <span className="absolute inset-0 grid place-items-center bg-background/75 text-[11px]">+{images.length - 2}</span>
               )}

@@ -38,9 +38,13 @@ pub fn open(app: &AppHandle, surface: Surface, visible: bool) -> Result<WebviewW
             .resizable(platform::DOCK_WINDOW_RESIZABLE)
             .skip_taskbar(platform::TRAY_SKIPS_TASKBAR),
     };
+    let transparent = match surface {
+        Surface::Canvas => !crate::platform::canvas_should_be_opaque(),
+        Surface::Dock => true,
+    };
     let window = builder
         .decorations(false)
-        .transparent(true)
+        .transparent(transparent)
         .visible(visible)
         .additional_browser_args(platform::BROWSER_ARGS)
         .build()

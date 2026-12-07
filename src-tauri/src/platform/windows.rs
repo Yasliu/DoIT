@@ -2,6 +2,74 @@
 
 use std::path::PathBuf;
 
+static DEVICE_PROFILE: std::sync::OnceLock<super::DeviceProfile> = std::sync::OnceLock::new();
+
+fn total_ram_mb() -> u64 {
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        status.ull_total_phys / (1024 * 1024)
+    } else {
+        0
+    }
+}
+
+fn read_boot_settings() -> crate::models::AppSettings {
+    let Some(path) = config_dir().map(|d| d.join("settings.json")) else {
+        return crate::models::AppSettings::default();
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return crate::models::AppSettings::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn device_profile() -> super::DeviceProfile {
+    DEVICE_PROFILE
+        .get_or_init(|| {
+            let total_ram_mb = total_ram_mb();
+            let cpu_threads = std::thread::available_parallelism().map(usize::from).unwrap_or(1);
+            let (low_end_detected, reason) = super::classify_device(total_ram_mb, None, cpu_threads);
+            let boot = read_boot_settings();
+            let mode = super::normalize_performance_mode(boot.performance_mode.as_deref()).to_string();
+            let low_end_active = super::resolve_low_end(Some(&mode), low_end_detected);
+            super::DeviceProfile {
+                total_ram_mb,
+                vram_mb: None,
+                cpu_threads,
+                low_end_detected,
+                low_end_active,
+                window_opaque: false,
+                mode,
+                reason: reason.map(str::to_string),
+            }
+        })
+        .clone()
+}
+
+pub fn canvas_should_be_opaque() -> bool {
+    false
+}
+
 pub fn init() {}
 
 pub const TRAY_SKIPS_TASKBAR: bool = true;

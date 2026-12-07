@@ -267,11 +267,30 @@ impl StorageManager {
         Ok(())
     }
 
+    /// Returns a user-facing explanation if `path` points inside a Linux GVFS virtual cloud mount
+    /// (such as GNOME Online Accounts Google Drive or OneDrive), where POSIX filenames are opaque
+    /// cloud IDs without `.md` extensions and atomic renames / file watching are unsupported.
+    pub fn unsupported_virtual_storage_error(path: &Path) -> Option<String> {
+        let normalized = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        if normalized.contains("/gvfs/google-drive:") || normalized.contains("/.gvfs/google-drive:") {
+            return Some("GNOME's built-in Google Drive mount is a virtual online view that exposes opaque file IDs instead of .md filenames and doesn't support atomic saves or live sync. Choose a real local synced folder (e.g. Syncthing, Insync, Dropbox, Nextcloud, or rclone bisync) instead.".to_string());
+        }
+        if normalized.contains("/gvfs/onedrive:") || normalized.contains("/.gvfs/onedrive:") {
+            return Some("GNOME's built-in OneDrive mount is a virtual online view that doesn't support real .md filenames, atomic saves, or live sync. Choose a real local synced folder instead.".to_string());
+        }
+        None
+    }
+
     /// Merges `patch` (any subset of the settings fields) into the saved settings. Callers send only
     /// what they changed, so two windows saving different fields never undo each other.
     pub fn update_settings(&self, mut patch: serde_json::Map<String, serde_json::Value>) -> Result<AppSettings, String> {
         // Shelves change only through the shelf methods below.
         patch.remove("shelves");
+        if let Some(candidate) = patch.get("storage_path").and_then(|v| v.as_str()) {
+            if let Some(err) = Self::unsupported_virtual_storage_error(Path::new(candidate.trim())) {
+                return Err(err);
+            }
+        }
         let (old_path, new_settings) = {
             let mut lock = self.settings.write().map_err(|e| e.to_string())?;
             let merged = merge_settings(&lock, patch)?;
@@ -1290,6 +1309,41 @@ mod tests {
         assert_eq!(removed.removed_ids, vec![note_id]);
         assert!(manager.get_all_notes().unwrap().is_empty());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_gvfs_virtual_cloud_mounts() {
+        assert!(StorageManager::unsupported_virtual_storage_error(Path::new(
+            "/run/user/1000/gvfs/google-drive:host=gmail.com,user=test/0APIWfo"
+        ))
+        .is_some());
+        assert!(StorageManager::unsupported_virtual_storage_error(Path::new(
+            "/run/user/1000/gvfs/onedrive:host=live.com/notes"
+        ))
+        .is_some());
+        assert!(StorageManager::unsupported_virtual_storage_error(Path::new(
+            "/home/user/Documents/DoIT/Notes"
+        ))
+        .is_none());
+        assert!(StorageManager::unsupported_virtual_storage_error(Path::new(
+            "/home/user/Dropbox/Notes"
+        ))
+        .is_none());
+        assert!(StorageManager::unsupported_virtual_storage_error(Path::new(
+            "/home/user/GoogleDrive/DoIT"
+        ))
+        .is_none());
+
+        let (manager, dir) = manager_in_temp_dir("reject-gvfs");
+        let original = manager.get_settings().unwrap().storage_path;
+        let mut patch = serde_json::Map::new();
+        patch.insert(
+            "storage_path".into(),
+            serde_json::Value::String("/run/user/1000/gvfs/google-drive:host=gmail.com,user=test/0APIWfo".into()),
+        );
+        assert!(manager.update_settings(patch).is_err());
+        assert_eq!(manager.get_settings().unwrap().storage_path, original);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

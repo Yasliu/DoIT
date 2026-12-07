@@ -53,6 +53,89 @@ export function designFor(_os: Platform, setting: string | null | undefined): De
 
 /** The saved `design` setting, cached so the first paint knows it before settings load. */
 export const DESIGN_CACHE_KEY = "doit.design";
+export const PERF_CACHE_KEY = "doit.perf";
+export const OPAQUE_CACHE_KEY = "doit.window_opaque";
+
+export type PerfMode = "auto" | "low" | "high";
+
+export const PERF_MODES: readonly PerfMode[] = ["auto", "low", "high"];
+
+export const PERF_MODE_LABELS: Record<PerfMode, string> = {
+  auto: "Auto",
+  low: "On",
+  high: "Off",
+};
+
+export function formatDeviceProfileHint(profile: {
+  total_ram_mb: number;
+  vram_mb: number | null;
+  cpu_threads: number;
+  low_end_detected: boolean;
+}): string {
+  const parts: string[] = [];
+  if (profile.vram_mb !== null && profile.vram_mb > 0) parts.push(`${profile.vram_mb} MB GPU VRAM`);
+  if (profile.total_ram_mb > 0) {
+    parts.push(`${Math.max(1, Math.round(profile.total_ram_mb / 1024))} GB RAM`);
+  }
+  if (profile.cpu_threads > 0) parts.push(`${profile.cpu_threads} threads`);
+  const summary = parts.length > 0 ? `Detected ${parts.join(" · ")}. ` : "";
+  return profile.low_end_detected
+    ? `${summary}Auto enables low-end mode.`
+    : `${summary}Auto uses standard rendering.`;
+}
+
+export function normalizePerformanceMode(value?: string | null): PerfMode {
+  const clean = value?.trim().toLowerCase();
+  if (clean === "low" || clean === "on" || clean === "true") return "low";
+  if (clean === "high" || clean === "off" || clean === "false") return "high";
+  return "auto";
+}
+
+export function resolveLowEnd(mode: PerfMode, detected: boolean): boolean {
+  if (mode === "low") return true;
+  if (mode === "high") return false;
+  return detected;
+}
+
+let detectedLowEnd = readStorage(PERF_CACHE_KEY) === "low";
+let currentWindowOpaque = readStorage(OPAQUE_CACHE_KEY) === "1";
+
+export function applyPerformanceProfile(options: {
+  mode?: string | null;
+  detected?: boolean;
+  active?: boolean;
+  windowOpaque?: boolean;
+}): boolean {
+  if (typeof options.detected === "boolean") detectedLowEnd = options.detected;
+  if (typeof options.windowOpaque === "boolean") {
+    currentWindowOpaque = options.windowOpaque;
+    try {
+      localStorage.setItem(OPAQUE_CACHE_KEY, options.windowOpaque ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }
+  const mode = normalizePerformanceMode(options.mode);
+  const active =
+    typeof options.active === "boolean" && options.mode === undefined
+      ? options.active
+      : resolveLowEnd(mode, detectedLowEnd);
+  try {
+    localStorage.setItem(PERF_CACHE_KEY, active ? "low" : "normal");
+  } catch {
+    /* ignore */
+  }
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    root.dataset.perf = active ? "low" : "normal";
+    root.toggleAttribute("data-opaque-window", currentWindowOpaque);
+  }
+  return active;
+}
+
+export function isLowEndActive(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.perf === "low";
+}
 
 export const design: Design = designFor(platform, readStorage(DESIGN_CACHE_KEY));
 /** The default design's components ask this; they never render under ILOVEMARKDOWN. */
@@ -70,6 +153,8 @@ export function markPlatform(): void {
   const root = document.documentElement;
   root.dataset.platform = platform;
   root.dataset.design = design;
+  root.dataset.perf = readStorage(PERF_CACHE_KEY) === "low" ? "low" : "normal";
+  root.toggleAttribute("data-opaque-window", readStorage(OPAQUE_CACHE_KEY) === "1");
   if ("__TAURI_INTERNALS__" in window) trackPillLook(isMarkdown);
   if (isMarkdown) restoreTheme();
   else restoreModernTheme();
@@ -104,8 +189,11 @@ function settleDesign(saved: Design): void {
  * Applies the saved look once settings load. The classic design themes itself through
  * `theme_mode`; the modern one through `palette`, `appearance`, `glass` and `boxy`.
  */
-export function applyThemeSettings(settings: ThemeSettings & { design?: string | null }): void {
+export function applyThemeSettings(settings: ThemeSettings & { design?: string | null; performance_mode?: string | null }): void {
   if (designIsOptional) settleDesign(designFor(platform, settings.design));
+  if (settings.performance_mode !== undefined) {
+    applyPerformanceProfile({ mode: settings.performance_mode });
+  }
   if (isMarkdown) applyTheme(markdownThemeFrom(settings));
   else applyModernTheme(themeFromSettings(settings));
 }

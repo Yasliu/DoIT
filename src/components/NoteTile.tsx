@@ -111,6 +111,7 @@ function NoteTileComponent({
                 src={images[0]}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                 onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
               />
@@ -127,6 +128,7 @@ function NoteTileComponent({
                     src={img}
                     alt=""
                     loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                   />
@@ -144,6 +146,7 @@ function NoteTileComponent({
                   src={images[0]}
                   alt=""
                   loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                   onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                 />
@@ -154,6 +157,7 @@ function NoteTileComponent({
                     src={images[1]}
                     alt=""
                     loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                   />
@@ -163,6 +167,7 @@ function NoteTileComponent({
                     src={images[2]}
                     alt=""
                     loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                   />
@@ -181,6 +186,7 @@ function NoteTileComponent({
                   src={img}
                   alt=""
                   loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover opacity-95 group-hover:scale-[1.02] transition-transform duration-200 ease-[var(--ease-out)]"
                   onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }}
                 />

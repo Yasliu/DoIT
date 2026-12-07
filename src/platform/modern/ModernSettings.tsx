@@ -13,13 +13,25 @@ import {
   SunIcon as Sun,
 } from "@phosphor-icons/react";
 import { CURRENT_VERSION } from "../../App";
-import { AppSettings, DEFAULT_SETTINGS, settingsChanges, tauriApi } from "../../api/tauriBridge";
+import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, settingsChanges, tauriApi } from "../../api/tauriBridge";
 import { BLOCKS_STRUCTURE_SHORTCUT_ROWS, TEXT_MARKS_SHORTCUT_ROWS } from "../../lib/shortcuts";
 import { ShortcutField } from "../../components/ShortcutField";
 import { setMarkdownBaseDir } from "../../lib/format";
 import { applyShortcutSettings } from "../../lib/shortcuts";
+import { virtualCloudMountWarning } from "../../lib/storagePath";
 import { cx } from "../../lib/text";
-import { applyThemeSettings, designIsOptional, isLinux } from "..";
+import {
+  applyPerformanceProfile,
+  applyThemeSettings,
+  designIsOptional,
+  formatDeviceProfileHint,
+  isLinux,
+  normalizePerformanceMode,
+  PERF_MODES,
+  PERF_MODE_LABELS,
+  resolveLowEnd,
+  type PerfMode,
+} from "..";
 import { useMarkdownFlag } from "../DesignSwitch";
 import {
   APPEARANCES,
@@ -155,11 +167,13 @@ function ThemeCard({ id, selected, appearance, onSelect }: { id: PaletteId; sele
 export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsProps) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [pathInput, setPathInput] = useState("");
+  const [pathError, setPathError] = useState<string | null>(null);
   const [version, setVersion] = useState(CURRENT_VERSION);
   const [scan, setScan] = useState<{ busy: boolean; message?: string; failed?: boolean }>({ busy: false });
   const [typingOpen, setTypingOpen] = useState(false);
   const [resolvedDark, setResolvedDark] = useState(document.documentElement.dataset.appearance === "dark");
   const [shortcuts, setShortcuts] = useState<{ supported: boolean | null; quickNoteError?: string; dockError?: string }>({ supported: null });
+  const [profile, setProfile] = useState<DeviceProfile | null>(null);
   const markdownFlag = useMarkdownFlag();
 
   useEffect(() => {
@@ -167,6 +181,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
       setSettings(res);
       setPathInput(res.storage_path);
     });
+    void tauriApi.getDeviceProfile().then(setProfile);
     void tauriApi
       .shortcutStatus()
       .then(({ supported, quickNoteError, dockError }) => setShortcuts({ supported, quickNoteError: quickNoteError ?? undefined, dockError: dockError ?? undefined }));
@@ -194,13 +209,32 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
     save(updated);
   };
 
+  const perfMode = normalizePerformanceMode(settings.performance_mode);
+  const desiredLowEnd = resolveLowEnd(perfMode, profile?.low_end_detected ?? false);
+  const perfNeedsRestart = profile !== null && desiredLowEnd !== profile.low_end_active;
+  const glassNeedsRestart = Boolean(profile?.window_opaque && theme.glass);
+
+  const setPerfMode = (mode: PerfMode) => {
+    applyPerformanceProfile({ mode, detected: profile?.low_end_detected });
+    const updated = { ...settings, performance_mode: mode };
+    setSettings(updated);
+    void tauriApi.patchSettings({ performance_mode: mode });
+  };
+
   const pathChanged = pathInput.trim() !== "" && pathInput.trim() !== settings.storage_path;
+  const pathBlockedReason = virtualCloudMountWarning(pathInput);
+  const pathWarning = pathError ?? pathBlockedReason;
   const applyPath = async () => {
-    const res = await tauriApi.patchSettings({ storage_path: pathInput.trim() });
-    setSettings(res);
-    setPathInput(res.storage_path);
-    setMarkdownBaseDir(res.storage_path);
-    onStoragePathChanged();
+    try {
+      const res = await tauriApi.patchSettings({ storage_path: pathInput.trim() });
+      setPathError(null);
+      setSettings(res);
+      setPathInput(res.storage_path);
+      setMarkdownBaseDir(res.storage_path);
+      onStoragePathChanged();
+    } catch (err: unknown) {
+      setPathError(typeof err === "string" ? err : err instanceof Error ? err.message : "Could not use this folder.");
+    }
   };
 
   const rescan = async () => {
@@ -241,7 +275,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
   };
 
   return (
-    <div className="mx-auto w-full max-w-[680px] px-6 pb-24">
+    <div data-slot="canvas-stage" className="mx-auto w-full max-w-[680px] px-6 pb-24">
       <header className="ui-page-header sticky top-0 z-20 -mx-6 flex h-14 items-center gap-2 bg-[var(--l-canvas)] px-6">
         <button type="button" onClick={onBack} className="ghost -ml-2" aria-label="Back to notes">
           <ArrowLeft size={16} />
@@ -299,7 +333,19 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
               })}
             </div>
           </Row>
-          <Row label="Glass" hint="The desktop shows through the window, with a fine grain. Works with every theme.">
+          <Row
+            label="Glass"
+            hint={
+              glassNeedsRestart
+                ? "Restart DoIT to enable window transparency for Glass."
+                : "The desktop shows through the window, with a fine grain. Works with every theme."
+            }
+          >
+            {glassNeedsRestart && (
+              <button type="button" className="btn" data-variant="primary" onClick={() => void tauriApi.restartApp()}>
+                Restart now
+              </button>
+            )}
             <Switch label="Glass" on={theme.glass} onChange={(glass) => setTheme({ glass })} />
           </Row>
           <Row label="Boxy" hint="Square corners and hairline edges instead of soft shadows. Works with every theme.">
@@ -312,32 +358,71 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
             <input
               type="text"
               value={pathInput}
-              onChange={(e) => setPathInput(e.target.value)}
+              onChange={(e) => {
+                setPathError(null);
+                setPathInput(e.target.value);
+              }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && pathChanged) void applyPath();
+                if (e.key === "Enter" && pathChanged && !pathBlockedReason) void applyPath();
               }}
               spellCheck={false}
               aria-label="Notes folder"
               className="h-8 min-w-0 flex-1 rounded-[var(--r-md)] border border-[var(--l-border)] bg-[var(--l-canvas)] px-2.5 font-mono text-[12.5px] text-ink-1 [font-variant-ligatures:none] focus:border-[color-mix(in_oklab,var(--l-focus)_60%,var(--l-border))]"
             />
-            {pathChanged ? (
-              <button type="button" onClick={() => void applyPath()} className="btn" data-variant="primary">
-                Apply
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn"
-                onClick={async () => {
-                  const picked = await tauriApi.selectStorageDirectory();
-                  if (picked) setPathInput(picked);
-                }}
-              >
-                <FolderOpen size={15} />
-                Browse
-              </button>
+            {pathChanged && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPathInput(settings.storage_path);
+                    setPathError(null);
+                  }}
+                  className="ghost"
+                >
+                  Revert
+                </button>
+                {!pathBlockedReason && (
+                  <button type="button" onClick={() => void applyPath()} className="btn" data-variant="primary">
+                    Apply
+                  </button>
+                )}
+              </>
             )}
+            <button
+              type="button"
+              className="btn"
+              onClick={async () => {
+                const picked = await tauriApi.selectStorageDirectory();
+                if (picked) {
+                  setPathError(null);
+                  setPathInput(picked);
+                }
+              }}
+            >
+              <FolderOpen size={15} />
+              Browse
+            </button>
           </div>
+          {pathWarning && (
+            <p className="px-4 pb-2.5 text-[12px] leading-[18px] text-red-500" role="alert">
+              {pathWarning}
+              {pathChanged && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-[3px] hover:opacity-80 cursor-pointer"
+                    onClick={() => {
+                      setPathInput(settings.storage_path);
+                      setPathError(null);
+                    }}
+                  >
+                    Keep current folder
+                  </button>
+                </>
+              )}
+            </p>
+          )}
           <p className="px-4 pb-3.5 text-[12px] leading-[18px] text-ink-3">
             Each note is a Markdown file in this folder. Point it to a synced folder (OneDrive, Dropbox, iCloud Drive, or Syncthing) to keep notes synced across devices — external edits reload automatically.{" "}
             <button
@@ -345,7 +430,10 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
               className="font-medium text-ink-2 underline decoration-[var(--l-border)] underline-offset-[3px] hover:text-ink-1"
               onClick={async () => {
                 const def = await tauriApi.getDefaultStoragePath();
-                if (def) setPathInput(def);
+                if (def) {
+                  setPathError(null);
+                  setPathInput(def);
+                }
               }}
             >
               Use the default folder
@@ -366,6 +454,57 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
               on={settings.dock_on_close ?? true}
               onChange={(on) => save({ ...settings, dock_on_close: on })}
             />
+          </Row>
+        </Section>
+
+        <Section title="Performance">
+          <Row
+            label="Low-end device mode"
+            hint={
+              perfNeedsRestart
+                ? "Restart DoIT to switch the graphics backend."
+                : profile
+                  ? formatDeviceProfileHint(profile)
+                  : "Automatically tunes rendering for low-VRAM and low-memory hardware."
+            }
+          >
+            {perfNeedsRestart && (
+              <button type="button" className="btn" data-variant="primary" onClick={() => void tauriApi.restartApp()}>
+                Restart now
+              </button>
+            )}
+            <div
+              role="radiogroup"
+              aria-label="Low-end device mode"
+              data-slot="segmented"
+              className="flex rounded-[var(--r-md)] border border-[var(--line-strong)] bg-[var(--l-canvas)] p-0.5"
+            >
+              {PERF_MODES.map((value) => {
+                const on = value === perfMode;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setPerfMode(value)}
+                    className={cx(
+                      "relative flex h-7 items-center rounded-[var(--r-sm)] px-2.5 text-[12.5px] font-medium transition-colors duration-150",
+                      on ? "text-ink-1" : "hover:text-ink-1",
+                    )}
+                  >
+                    {on && (
+                      <motion.span
+                        layoutId="perf-thumb"
+                        className="ui-segmented-thumb absolute inset-0 rounded-[var(--r-sm)]"
+                        transition={{ type: "spring", duration: 0.3, bounce: 0.1 }}
+                      />
+                    )}
+                    <span className="relative">{PERF_MODE_LABELS[value]}</span>
+                  </button>
+                );
+              })}
+            </div>
           </Row>
         </Section>
 

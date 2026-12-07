@@ -18,8 +18,8 @@ export function Trash({ items, onRestore, onDeleteForever, onEmptyTrash }: Trash
   const [confirmEmpty, setConfirmEmpty] = useState(false);
 
   return (
-    <div className="h-full overflow-y-auto" style={{ scrollbarGutter: "stable" }}>
-      <div className="mx-auto w-full max-w-[960px] px-12 pb-32 pt-12">
+    <div className="tm-scroll h-full overflow-y-auto" style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}>
+      <div data-slot="canvas-stage" className="mx-auto w-full max-w-[960px] px-12 pb-32 pt-12">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-[24px] font-semibold leading-tight">Trash</h1>
 

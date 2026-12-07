@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NoteItem } from "../../api/tauriBridge";
 import { tauriApi } from "../../api/tauriBridge";
 import { useAppUpdate, type Notify } from "../../hooks/useAppUpdate";
+import { useCanvasFlip } from "../../hooks/useCanvasFlip";
 import { useStableHandlers } from "../../hooks/useStableHandlers";
 import { useWorkspace } from "../../hooks/useWorkspace";
 import { dismissBootScreen } from "../../lib/bootScreen";
@@ -12,7 +13,7 @@ import { toLocalDateKey } from "../../lib/taskDates";
 import { dailyNoteTitle, type NoteTemplate } from "../../lib/templates";
 import { computeWorkspaceOverview } from "../../lib/workspaceOverview";
 import { cleanText } from "../../lib/text";
-import { applyThemeSettings, isLinux } from "../../platform";
+import { applyPerformanceProfile, applyThemeSettings, isLinux } from "../../platform";
 import { cn } from "@/lib/utils";
 import { Btn, Menu, Toast, type MenuItem } from "../ui";
 import { NewNoteDialog } from "./NewNoteDialog";
@@ -63,6 +64,7 @@ export default function Canvas() {
   const { notes, shelves, state, create, patch, remove, restore, moveCategory, deleteCategory, createCategory, renameCategory, reorderNote } = workspace;
 
   const deletedRef = useRef<NoteItem[]>([]);
+  const canvasRef = useRef<HTMLElement | null>(null);
   const [view, setView] = useState<CanvasView>({ kind: "shelf", shelf: null });
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const dueReminderChecked = useRef(false);
@@ -71,12 +73,11 @@ export default function Canvas() {
   const [openNote, setOpenNote] = useState<NoteItem | null>(null);
   const [isNoteMaximized, setIsNoteMaximized] = useState(false);
   const [isVerticalScreen, setIsVerticalScreen] = useState(() => window.innerHeight > window.innerWidth);
-  const [, setIsResizingSheet] = useState(false);
+  const [isResizingSheet, setIsResizingSheet] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState<number>(storedDrawerWidth);
   const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [shelfMenu, setShelfMenu] = useState<{ x: number; y: number; shelf: string } | null>(null);
   const [editShelf, setEditShelf] = useState<string | null>(null);
-  const [sheetOpening, setSheetOpening] = useState(false);
   const [sheetClosing, setSheetClosing] = useState(false);
   const wasSheetOpen = useRef(false);
   const [railOpen, setRailOpen] = useState(true);
@@ -124,7 +125,6 @@ export default function Canvas() {
   const open = useCallback((note: NoteItem, maximize = false) => {
     setIsNoteMaximized(maximize);
     setSheetClosing(false);
-    setSheetOpening(wasSheetOpen.current);
     setOpenNote(note);
   }, []);
 
@@ -138,12 +138,23 @@ export default function Canvas() {
   }, [notes, openNote, open]);
 
   useEffect(() => {
-    wasSheetOpen.current = !!openNote;
-  }, [openNote]);
+    wasSheetOpen.current = Boolean(openNote && !sheetClosing);
+  }, [openNote, sheetClosing]);
 
   useEffect(() => {
     if (state !== "loading") dismissBootScreen();
   }, [state]);
+
+  useEffect(() => {
+    void tauriApi.getDeviceProfile().then((p) => {
+      applyPerformanceProfile({
+        mode: p.mode,
+        detected: p.low_end_detected,
+        active: p.low_end_active,
+        windowOpaque: p.window_opaque,
+      });
+    });
+  }, []);
 
   // The canvas can be swapped for a blank page in the dock: confirm each (re)load so it is revealed.
   useEffect(() => {
@@ -241,7 +252,6 @@ export default function Canvas() {
   const closeSheet = useCallback(() => {
     setIsNoteMaximized(false);
     const id = openNote?.id;
-    setSheetOpening(false);
     setSheetClosing(false);
     setOpenNote(null);
     if (!id) return;
@@ -261,7 +271,6 @@ export default function Canvas() {
     (note: NoteItem) => {
       remove(note.id);
       setIsNoteMaximized(false);
-      setSheetOpening(false);
       setSheetClosing(false);
       setOpenNote(null);
       deletedRef.current = [...deletedRef.current, note];
@@ -414,9 +423,16 @@ export default function Canvas() {
   }, [notes, notify, shelves, state]);
   const isVertical = isVerticalScreen || window.innerWidth < 640;
   const isMaxClosing = sheetClosing && isNoteMaximized;
-  // Closing, the drawer keeps its size and floats over the canvas while the sheet slides out.
-  const drawerOpen = !!openFresh && sheetOpening;
-  const drawerFloating = sheetClosing && !isNoteMaximized;
+  const isClosingOverlay = Boolean(openFresh && sheetClosing && !isNoteMaximized);
+  const drawerDocked = Boolean(openFresh && !sheetClosing && !isNoteMaximized);
+
+  useCanvasFlip({
+    mainRef: canvasRef,
+    open: drawerDocked,
+    closing: isClosingOverlay,
+    disabled: isVertical || isNoteMaximized,
+    layoutKey: `${view.kind}:${railOpen}:${drawerWidth}:${isResizingSheet}`,
+  });
 
 
   const shelfMenuItems = (shelf: string): MenuItem[] => [
@@ -482,12 +498,13 @@ export default function Canvas() {
 
         <div className={cn("relative min-h-0 min-w-0 flex-1", isVertical ? "flex flex-col" : "flex")}>
           <main
+            ref={canvasRef}
             style={{
               contain: "layout paint",
               flex: isNoteMaximized && !isMaxClosing ? "0 0 0px" : "1 1 0%",
               opacity: isNoteMaximized && !isMaxClosing ? 0 : 1,
               pointerEvents: isNoteMaximized && !isMaxClosing ? "none" : "auto",
-              transition: "opacity 200ms ease-out",
+              transition: "opacity 280ms cubic-bezier(0.32, 0.72, 0, 1)",
             }}
             className="relative h-full min-h-0 w-full min-w-0 overflow-hidden"
           >
@@ -569,25 +586,48 @@ export default function Canvas() {
             )}
           </main>
 
-          {/* The editor drawer reserves its space, so the canvas stays visible and usable beside it.
-              Its size snaps (one layout pass) and only the sheet inside slides: animating the width
-              re-laid out the whole canvas every frame. */}
+          {/* Editor drawer reserves space once in Frame 0 while canvas glides in lockstep via GPU FLIP. */}
           <aside
             className={cn(
               "min-h-0 min-w-0 shrink-0 overflow-hidden",
               isMaxClosing
                 ? "pointer-events-none absolute inset-0 z-30"
-                : drawerFloating
-                  ? isVertical
-                    ? "pointer-events-none absolute inset-x-0 bottom-0 z-30"
-                    : "pointer-events-none absolute inset-y-0 right-0 z-30"
-                  : isNoteMaximized
-                    ? "relative h-full w-full flex-1"
-                    : "relative",
+                : isNoteMaximized
+                  ? "relative h-full w-full flex-1"
+                  : isClosingOverlay
+                    ? isVertical
+                      ? "pointer-events-none absolute left-0 right-0 bottom-0 z-30"
+                      : "pointer-events-none absolute top-0 bottom-0 right-0 z-30"
+                    : cn("relative", sheetClosing && "pointer-events-none"),
             )}
             style={{
-              width: isMaxClosing ? undefined : isNoteMaximized ? "100%" : isVertical ? (drawerFloating ? undefined : "100%") : drawerOpen ? drawerWidth : 0,
-              height: isMaxClosing ? undefined : isNoteMaximized ? "100%" : isVertical ? (drawerOpen ? "54vh" : 0) : drawerFloating ? undefined : "100%",
+              width: isMaxClosing
+                ? undefined
+                : isNoteMaximized
+                  ? "100%"
+                  : isClosingOverlay
+                    ? isVertical
+                      ? undefined
+                      : drawerWidth
+                    : isVertical
+                      ? "100%"
+                      : drawerDocked
+                        ? drawerWidth
+                        : 0,
+              height: isMaxClosing
+                ? undefined
+                : isNoteMaximized
+                  ? "100%"
+                  : isClosingOverlay
+                    ? isVertical
+                      ? "54vh"
+                      : undefined
+                    : isVertical
+                      ? drawerDocked
+                        ? "54vh"
+                        : 0
+                      : "100%",
+              transition: "none",
             }}
           >
             {openFresh && (
@@ -622,7 +662,6 @@ export default function Canvas() {
                 isMaximized={isNoteMaximized}
                 onToggleMaximize={() => setIsNoteMaximized((v) => !v)}
                 isBottomMode={isVertical}
-                onOpening={() => setSheetOpening(true)}
                 onClosing={() => setSheetClosing(true)}
                 onCommit={commitSheet}
                 onClose={closeSheet}

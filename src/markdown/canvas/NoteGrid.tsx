@@ -1,5 +1,5 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { NoteItem } from "../../api/tauriBridge";
 import { Callout } from "@/registry/default/callout/callout";
@@ -49,7 +49,7 @@ const byOrder = (a: NoteItem, b: NoteItem) => {
  * The canvas: each shelf as a ruled section of cards. A press opens a card; a drag moves it to
  * another shelf (Ctrl copies) or, dropped on a card, reorders it.
  */
-export function NoteGrid(props: NoteGridProps) {
+export const NoteGrid = React.memo(function NoteGrid(props: NoteGridProps) {
   const { notes, shelves, active, loading, collapsed, settledView = false, activeTag = null, onSelectTag } = props;
   const [dragNote, setDragNote] = useState<NoteItem | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -258,8 +258,11 @@ export function NoteGrid(props: NoteGridProps) {
   const title = settledView ? "Settled" : active ? cleanText(active) : "All notes";
 
   return (
-    <div className="relative h-full overflow-y-auto" style={{ scrollbarGutter: "stable", willChange: "scroll-position", contain: "layout paint", overscrollBehaviorY: "contain" }}>
-      <div className="mx-auto w-full max-w-[1180px] px-12 pb-40 pt-12">
+    <div
+      className="tm-scroll relative h-full overflow-y-auto"
+      style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}
+    >
+      <div data-slot="canvas-stage" className="mx-auto w-full max-w-[1180px] px-12 pb-40 pt-12">
         <header className="flex flex-wrap items-center justify-between gap-6">
           <div className="flex flex-wrap items-baseline gap-3">
             <h1 className="truncate text-[24px] font-semibold leading-tight">{activeTag ? `#${activeTag}` : title}</h1>
@@ -322,6 +325,7 @@ export function NoteGrid(props: NoteGridProps) {
                   shelf={group.shelf}
                   notes={group.notes}
                   index={index}
+                  eager={visible.length <= 80}
                   readOnly={settledView}
                   collapsed={!!collapsed[group.shelf]}
                   dropActive={over === group.shelf && dragNote?.category !== group.shelf}
@@ -364,4 +368,4 @@ export function NoteGrid(props: NoteGridProps) {
         )}
     </div>
   );
-}
+});

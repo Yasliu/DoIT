@@ -1,5 +1,5 @@
 /** The app's full version. */
-export const APP_VERSION = "1.2.5";
+export const APP_VERSION = "1.2.6";
 
 /** `1.2.4`, `v1.2.4` or `1.2.5-beta.1` as numbers; a pre-release tag is ignored. */
 function parts(version: string): number[] {

@@ -100,6 +100,19 @@ export interface QuadrantInfo {
   grow_y: "down" | "up";
 }
 
+export type PerformanceMode = "auto" | "low" | "high";
+
+export interface DeviceProfile {
+  total_ram_mb: number;
+  vram_mb: number | null;
+  cpu_threads: number;
+  low_end_detected: boolean;
+  low_end_active: boolean;
+  window_opaque: boolean;
+  mode: PerformanceMode;
+  reason: string | null;
+}
+
 export interface AppSettings {
   storage_path: string;
   hotkey_new_note: string;
@@ -142,6 +155,8 @@ export interface AppSettings {
   design?: "classic" | "modern" | "markdown";
   /** Gentle daily toast summary when tasks are due today or overdue. */
   due_reminders?: boolean;
+  /** Low-end GPU/VRAM optimization override: "auto", "low", or "high". */
+  performance_mode?: PerformanceMode;
 }
 
 export interface ActivityDayRecord {
@@ -556,6 +571,25 @@ export const tauriApi = {
       return await invoke<boolean>("is_ms_store_package");
     } catch {
       return false;
+    }
+  },
+
+  async getDeviceProfile(): Promise<DeviceProfile> {
+    const fallback: DeviceProfile = {
+      total_ram_mb: 0,
+      vram_mb: null,
+      cpu_threads: typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4,
+      low_end_detected: false,
+      low_end_active: false,
+      window_opaque: false,
+      mode: "auto",
+      reason: null,
+    };
+    if (!isTauri()) return fallback;
+    try {
+      return await invoke<DeviceProfile>("get_device_profile");
+    } catch {
+      return fallback;
     }
   },
 

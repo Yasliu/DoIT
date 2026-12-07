@@ -171,6 +171,9 @@ html[data-design="modern"] :is(h1, h2, h3) {
 html[data-design="modern"] p {
   text-wrap: pretty;
 }
+html[data-design="modern"] .card p {
+  text-wrap: wrap;
+}
 
 /* The decorative uppercase mono labels become plain small text; mono numbers become tabular sans.
    Real code (kbd, code, pre, inputs) keeps its monospace. */
@@ -208,6 +211,10 @@ html[data-design="modern"][data-platform="windows"]:not([data-maximized]) .chass
 }
 html[data-design="modern"][data-platform="linux"]:not([data-maximized]) .ui-sidebar {
   border-radius: calc(var(--r-xl) - 1px) 0 0 calc(var(--r-xl) - 1px);
+}
+html[data-design="modern"][data-opaque-window] .chassis,
+html[data-design="modern"][data-opaque-window] .ui-sidebar {
+  border-radius: 0;
 }
 html[data-design="modern"]:not([data-glass]) .chassis::after,
 html[data-design="modern"] .lightscape {
@@ -522,6 +529,10 @@ html[data-design="modern"] .card {
     border-color 150ms var(--ease-out),
     transform 180ms var(--ease-out);
 }
+html[data-design="modern"] .card::before {
+  display: none;
+  content: none;
+}
 @media (hover: hover) and (pointer: fine) {
   html[data-design="modern"] .card:not([data-dragging="true"]):hover {
     transform: translate3d(0, -1.5px, 0);
@@ -826,7 +837,7 @@ html[data-design="modern"] {
   border-right: 1px solid var(--l-sidebar-border);
   color: var(--l-sidebar-foreground);
   user-select: none;
-  /* The width snaps: animating it re-laid out the whole canvas beside it on every frame. */
+  transition: width 260ms var(--ease-drawer);
 }
 .ui-sidebar[data-open="false"] {
   width: 52px;
@@ -1330,6 +1341,7 @@ html[data-design="modern"] .ui-search-hint {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ui-sidebar,
   .ui-menu,
   .ui-dialog,
   .ui-scrim {
@@ -1339,47 +1351,27 @@ html[data-design="modern"] .ui-search-hint {
 
 /* ---------- cards, round two ---------- */
 
-/* Notes flow in columns at their natural height instead of a fixed bento grid with dead space. */
-html[data-design="modern"] [data-slot="shelf-grid"] {
-  display: block;
-  columns: 3 260px;
-  column-gap: 12px;
-  padding-top: 4px;
-}
-/* inline-block keeps each card whole and stops a column break from carrying its margin to the
-   top of the next column. */
-html[data-design="modern"] [data-slot="shelf-grid"] > * {
-  display: inline-block;
-  width: 100%;
-  margin: 0 0 12px;
-  vertical-align: top;
-  break-inside: avoid;
-}
-html[data-design="modern"] [data-slot="shelf-grid"] > .card {
-  display: inline-flex;
-}
-/* The sidebar already creates shelves. */
+/* Notes flow in true Grid/Flex masonry columns (managed in CategoryShelf) instead of CSS
+   multi-column layout, avoiding WebKit's RenderMultiColumnFlow column-imbalance & repaint bugs. */
 html[data-design="modern"] [data-slot="button-outline"] {
   display: none;
 }
-html[data-design="modern"] [data-slot="shelf-grid"] > [data-slot="empty-shelf"] {
-  column-span: all;
-  width: 100%;
-}
-/* Shelves off screen skip layout and paint: 400 notes went from 40 to 110 frames while hovering. */
+/* Shelf sections isolate layout and style; off-screen building is handled by useSeenOnce + SHELF_PAGE
+   without content-visibility:auto frame stalls on scroll. */
 html[data-design="modern"] section[data-shelf] {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 700px;
+  contain: layout style;
 }
-/* content-visibility:auto must go here: inside columns WebKit judges a card's visibility by its
-   place in the unsplit flow, so cards in the second and third columns went blank on repaint
-   (a hover was enough). */
 html[data-design="modern"] .card {
+  width: 100%;
   height: auto;
   min-height: 0 !important;
   min-width: 0;
   content-visibility: visible;
-  contain: style;
+  contain: layout style paint;
+}
+/* Solid canvas backing lets WebKitGTK promote an opaque composited scroll layer in non-Glass mode. */
+html[data-design="modern"]:not([data-glass]) .scroll {
+  background-color: var(--l-canvas);
 }
 /* No decorative edge bar or sideways date: the footer already says when it was edited. */
 html[data-design="modern"] .card .strip,
@@ -1651,8 +1643,10 @@ html[data-design="modern"][data-glass] .chassis::after {
   z-index: -1;
   opacity: 0.34;
   pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-  background-size: 140px 140px;
+  background-image: url("../../assets/grain.png");
+  background-size: 128px 128px;
+  transform: translateZ(0);
+  contain: strict;
 }
 /* The grain was drawn for dark glass; on light glass it stays faint. */
 html[data-design="modern"][data-glass][data-appearance="light"] .chassis::after {
@@ -2292,7 +2286,6 @@ html[data-design="modern"] .ui-target-popover {
   background-color: var(--l-surface-overlay, var(--l-surface));
   color: var(--l-text);
   box-shadow: var(--shadow-pop);
-  backdrop-filter: blur(18px);
 }
 html[data-design="modern"] .ui-due-option,
 html[data-design="modern"] .ui-target-option {
@@ -2537,4 +2530,21 @@ html[data-design="modern"] .ui-overview-tab[data-urgent="true"] {
 }
 html[data-design="modern"][data-appearance="dark"] .ui-overview-tab[data-urgent="true"] {
   color: var(--l-error-foreground, var(--l-error));
+}
+
+/* Low-end device mode: keep animations fluid while skipping expensive shadows and line-balancing. */
+html[data-design="modern"][data-perf="low"] {
+  --shadow-xs: none;
+  --shadow-raise: none;
+  --shadow-pop: 0 6px 18px rgb(0 0 0 / 0.28);
+}
+html[data-design="modern"][data-perf="low"] :is(h1, h2, h3, p) {
+  text-wrap: wrap;
+}
+html[data-design="modern"][data-perf="low"] .card:not([data-dragging="true"]):hover {
+  transform: none;
+  box-shadow: none;
+}
+html[data-design="modern"][data-perf="low"] .glass-sheet {
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.28) !important;
 }

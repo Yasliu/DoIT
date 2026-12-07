@@ -136,6 +136,7 @@ function createImage(src: string, alt: string): HTMLImageElement {
   img.className = "md-img";
   img.contentEditable = "false";
   img.draggable = false;
+  img.decoding = "async";
   img.alt = alt;
   img.src = src;
   return img;
@@ -3813,7 +3814,8 @@ export function previewMarkup(fullContent: ContentItem[]): { html: string; taskI
   const content = previewContent(fullContent);
   const html = markdownToHtml(contentToMarkdown(content))
     .replace(/ contenteditable="[^"]*"/g, "")
-    .replace(/ spellcheck="false"/g, "");
+    .replace(/ spellcheck="false"/g, "")
+    .replace(/<img\b(?![^>]*loading=)([^>]*?)(\s*\/?)>/g, '<img$1 loading="lazy" decoding="async"$2>');
 
   const taskIds: string[] = [];
   let fence: string | null = null;

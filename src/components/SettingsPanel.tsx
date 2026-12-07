@@ -23,11 +23,21 @@ import {
 } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
 import { CURRENT_VERSION } from "../App";
-import { AppSettings, DEFAULT_SETTINGS, tauriApi } from "../api/tauriBridge";
+import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, tauriApi } from "../api/tauriBridge";
 import { setMarkdownBaseDir } from "../lib/format";
 import { applyShortcutSettings, BLOCKS_STRUCTURE_SHORTCUT_ROWS, TEXT_MARKS_SHORTCUT_ROWS } from "../lib/shortcuts";
 import { ShortcutField } from "./ShortcutField";
+import { virtualCloudMountWarning } from "../lib/storagePath";
 import { cx } from "../lib/text";
+import {
+  applyPerformanceProfile,
+  formatDeviceProfileHint,
+  normalizePerformanceMode,
+  PERF_MODES,
+  PERF_MODE_LABELS,
+  resolveLowEnd,
+  type PerfMode,
+} from "../platform";
 import { NewDesignOptIn } from "../platform/DesignSwitch";
 
 interface SettingsPanelProps {
@@ -197,9 +207,11 @@ function AppUpdatesSection() {
 
 export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: SettingsPanelProps) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [profile, setProfile] = useState<DeviceProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
   const [pathInput, setPathInput] = useState("");
+  const [pathError, setPathError] = useState<string | null>(null);
   const [ingestStatus, setIngestStatus] = useState<{
     type: "success" | "error" | "info";
     message: string;
@@ -215,6 +227,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
       setPathInput(res.storage_path);
       setLoading(false);
     });
+    void tauriApi.getDeviceProfile().then(setProfile);
   }, []);
 
   const handleSelectTheme = (mode: "glass" | "monochrome") => {
@@ -225,9 +238,25 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
     void tauriApi.patchSettings({ theme_mode: mode });
   };
 
+  const perfMode = normalizePerformanceMode(settings.performance_mode);
+  const desiredLowEnd = resolveLowEnd(perfMode, profile?.low_end_detected ?? false);
+  const perfNeedsRestart = profile !== null && desiredLowEnd !== profile.low_end_active;
+
+  const handlePerfModeChange = (mode: PerfMode) => {
+    applyPerformanceProfile({ mode, detected: profile?.low_end_detected });
+    const updated = { ...settings, performance_mode: mode };
+    setSettings(updated);
+    void tauriApi.patchSettings({ performance_mode: mode });
+  };
+
+  const pathChanged = pathInput.trim() !== "" && pathInput.trim() !== settings.storage_path;
+  const pathBlockedReason = virtualCloudMountWarning(pathInput);
+  const pathWarning = pathError ?? pathBlockedReason;
+
   const handleBrowseFolder = async () => {
     const selected = await tauriApi.selectStorageDirectory();
     if (selected) {
+      setPathError(null);
       setPathInput(selected);
     }
   };
@@ -280,19 +309,24 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
     };
     const pathChanged = nextSettings.storage_path !== settings.storage_path;
     const hotkeys = Object.fromEntries(Object.entries(nextSettings).filter(([key]) => key.startsWith("hotkey_")));
-    const res = await tauriApi.patchSettings({
-      ...hotkeys,
-      storage_path: nextSettings.storage_path,
-      dock_on_close: nextSettings.dock_on_close,
-    });
-    applyShortcutSettings(res);
-    setSettings(res);
-    setMarkdownBaseDir(res.storage_path);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    try {
+      const res = await tauriApi.patchSettings({
+        ...hotkeys,
+        storage_path: nextSettings.storage_path,
+        dock_on_close: nextSettings.dock_on_close,
+      });
+      setPathError(null);
+      applyShortcutSettings(res);
+      setSettings(res);
+      setMarkdownBaseDir(res.storage_path);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
 
-    if (pathChanged) {
-      onStoragePathChanged();
+      if (pathChanged) {
+        onStoragePathChanged();
+      }
+    } catch (err: unknown) {
+      setPathError(typeof err === "string" ? err : err instanceof Error ? err.message : "Could not save settings.");
     }
   };
 
@@ -307,7 +341,7 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
   };
 
   return (
-    <div className="mx-auto w-full max-w-[840px] px-6 pb-28 pt-6 select-none animate-in fade-in duration-200">
+    <div data-slot="canvas-stage" className="mx-auto w-full max-w-[840px] px-6 pb-28 pt-6 select-none animate-in fade-in duration-200">
       {/* Top Header */}
       <div className="flex items-center justify-between pb-6 border-b border-white/[0.08]">
         <div className="flex items-center gap-3">
@@ -423,6 +457,64 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
           </div>
         </section>
 
+        <section className="glass rounded-[20px] p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] border border-white/10">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-white">
+                <HardDrive size={17} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[14px] font-semibold text-ink-1">
+                  Low-End Device Optimization
+                </h2>
+                <p className="mt-1 text-[12px] leading-relaxed text-ink-3">
+                  {perfNeedsRestart
+                    ? "Restart DoIT to apply the updated graphics backend."
+                    : profile
+                      ? formatDeviceProfileHint(profile)
+                      : "Reduces VRAM and compositor overhead on low-memory systems while preserving smooth animations."}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {perfNeedsRestart && (
+                <button
+                  type="button"
+                  onClick={() => void tauriApi.restartApp()}
+                  className="btn h-8 px-3 text-[12px]"
+                  data-variant="primary"
+                >
+                  Restart now
+                </button>
+              )}
+              <div
+                role="radiogroup"
+                aria-label="Low-end device mode"
+                className="flex rounded-xl border border-white/10 bg-white/[0.03] p-0.5"
+              >
+                {PERF_MODES.map((value) => {
+                  const active = value === perfMode;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => handlePerfModeChange(value)}
+                      className={cx(
+                        "h-7 rounded-[9px] px-3 text-[12px] font-medium transition-colors",
+                        active ? "bg-white/20 text-white" : "text-ink-3 hover:text-ink-1",
+                      )}
+                    >
+                      {PERF_MODE_LABELS[value]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
         <NewDesignOptIn />
 
         {/* SECTION 2: Local Markdown Repository */}
@@ -450,7 +542,10 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
               <input
                 type="text"
                 value={pathInput}
-                onChange={(e) => setPathInput(e.target.value)}
+                onChange={(e) => {
+                  setPathError(null);
+                  setPathInput(e.target.value);
+                }}
                 placeholder="Path to Markdown repository folder..."
                 className="flex-1 bg-transparent text-[12.5px] font-mono text-ink-1 outline-none placeholder:text-ink-4 min-w-0"
               />
@@ -464,11 +559,27 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
               <FolderSearch size={14} />
               <span>Browse</span>
             </button>
+            {pathChanged && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPathInput(settings.storage_path);
+                  setPathError(null);
+                }}
+                className="flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.08] px-3 text-[12px] text-ink-1 hover:bg-white/[0.14] transition-colors shrink-0"
+                title="Revert back to your current saved folder"
+              >
+                <span>Revert</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={async () => {
                 const def = await tauriApi.getDefaultStoragePath();
-                if (def) setPathInput(def);
+                if (def) {
+                  setPathError(null);
+                  setPathInput(def);
+                }
               }}
               className="flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-[12px] text-ink-3 hover:bg-white/[0.08] hover:text-white transition-colors shrink-0"
               title="Reset to default Documents/DoIT folder"
@@ -477,6 +588,26 @@ export function SettingsPanel({ onBack, onStoragePathChanged, onThemeChanged }: 
               <span>Default</span>
             </button>
           </div>
+          {pathWarning && (
+            <p className="mt-2.5 text-[12px] leading-relaxed text-red-400" role="alert">
+              {pathWarning}
+              {pathChanged && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-4 hover:text-white cursor-pointer"
+                    onClick={() => {
+                      setPathInput(settings.storage_path);
+                      setPathError(null);
+                    }}
+                  >
+                    Keep current folder
+                  </button>
+                </>
+              )}
+            </p>
+          )}
         </section>
 
         {/* SECTION 3: Window Lifecycle & Docking Mode */}

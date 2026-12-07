@@ -23,6 +23,7 @@ interface ShelfSectionProps {
   landedId: string | null;
   reorderTargetId?: string | null;
   index: number;
+  eager?: boolean;
   /** In the settled view, sections only list; they do not offer new notes. */
   readOnly?: boolean;
   onToggleCollapse: (shelf: string) => void;
@@ -41,7 +42,7 @@ let shelvesHaveRisen = false;
 
 /** One shelf on the canvas: a ruled heading, then its cards. Also a drop target for dragged notes. */
 function ShelfSectionComponent(props: ShelfSectionProps) {
-  const { shelf, notes, collapsed, dropActive, index } = props;
+  const { shelf, notes, collapsed, dropActive, index, eager = false } = props;
   useShelfMarks();
   const [rises] = useState(() => !shelvesHaveRisen);
   useEffect(() => {
@@ -54,8 +55,8 @@ function ShelfSectionComponent(props: ShelfSectionProps) {
   // Shelves past the first screen build their cards only as the user scrolls near them.
   const [sectionEl, setSectionEl] = useState<HTMLElement | null>(null);
   const near = useSeenOnce(sectionEl);
-  useStillAbove(sectionEl);
-  const render = index < EAGER_SHELVES || near;
+  useStillAbove(sectionEl, !eager && index >= EAGER_SHELVES);
+  const render = Boolean(eager) || index < EAGER_SHELVES || near;
 
   return (
     <section

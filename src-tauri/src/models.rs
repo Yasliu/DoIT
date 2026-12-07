@@ -176,6 +176,9 @@ pub struct AppSettings {
     /// Gentle daily summary toast/notification when tasks are due today or overdue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_reminders: Option<bool>,
+    /// Performance tier preference: `"auto"` (or None), `"low"` (force low-end optimizations), or `"high"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance_mode: Option<String>,
 }
 
 fn default_dock_on_close() -> bool {
@@ -275,6 +278,7 @@ impl Default for AppSettings {
             shelf_order: None,
             shelves: None,
             due_reminders: None,
+            performance_mode: None,
         }
     }
 }
