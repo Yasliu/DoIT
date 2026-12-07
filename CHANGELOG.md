@@ -1,5 +1,23 @@
 # DoIT Developer Architecture & Engineering Changelog
 
+## [2026-12-07] - Version 1.2.6: Low-End Device Optimization, 60 FPS FLIP Animations, Masonry Columns & GVFS Mount Guard
+
+### 27. Low-End Hardware Optimization, GPU FLIP Choreography & Linux Mount Safety (`src-tauri/src/`, `src/`)
+- **Hardware probing & Linux WebKitGTK tuning (`platform/mod.rs`, `platform/unix.rs`, `platform/windows.rs`, `window/webview.rs`, `commands/settings.rs`, `models.rs`)**:
+  - Added `DeviceProfile` (`classify_device`, `resolve_low_end`, `performance_mode` `"auto" | "low" | "high"`) probing Linux DRM sysfs VRAM + `/proc/meminfo` + CPU threads (and Win32 `GlobalMemoryStatusEx` on Windows).
+  - On low-end Linux systems, sets `WEBKIT_DISABLE_COMPOSITING_MODE=1` and `WEBKIT_SKIA_MSAA_SAMPLE_COUNT=0` before webview creation, uses an opaque canvas window when Glass is off, removes forced `WEBKIT_FORCE_COMPOSITING_MODE=1` and conflicting `EGL_PLATFORM=wayland` under X11, keeps JSC DFG JIT enabled on >= 4 GB RAM, and caches `system_fonts()` asynchronously.
+- **60 FPS GPU FLIP drawer choreography (`hooks/useCanvasFlip.ts`, `App.tsx`, `Canvas.tsx`, `NoteSheet.tsx`)**:
+  - Replaced per-frame `<aside>` width/height CSS transitions with a single layout pass plus GPU `translate3d` + `opacity` FLIP transitions across `[data-slot="canvas-stage"]` and `NoteSheet`, throttled drag resizing with `requestAnimationFrame`, and made system font loading lazy.
+- **Masonry, observers & CSS low-end rules (`CategoryShelf.tsx`, `BentoCanvas.tsx`, `NoteGrid.tsx`, `useStillAbove.ts`, `modern.css`, `globals.css`, `canvas.css`)**:
+  - Replaced CSS multi-column flow with explicit Grid/Flex column bucketing, memoized `BentoCanvas`/`NoteGrid`/`distributeColumns`, gated `useStillAbove`, added `Low-end device mode` to all 3 Settings screens, and guarded non-writable GVFS cloud mounts (`storage/mod.rs`, `lib/storagePath.ts`).
+
+## [2026-12-04] - Version 1.2.5: PDF Export, QOL Productivity Suite, Live Sync & Visual Polish
+
+### 26. A4 PDF Export, Overview, Tasks & Due Dates, Daily Notes, Tags, Trash, Templates & Sync (`src-tauri/src/`, `src/`)
+- **A4 PDF export (`commands/files.rs`, `platform/`)**: Added native A4 PDF export for open notes with headings, checklists, images, code blocks, and wide tables while leaving source Markdown files untouched.
+- **QOL suite**: Added Workspace Overview (`OverviewPanel`, `Overview`), quick tasks with `@due` dates and daily reminders, daily notes (`Ctrl+D`), cross-shelf `#tags`, 30-day Trash (`TrashPanel`, `Trash`), user templates, quiet updates, and external file sync with conflict copy handling.
+- **UI polish**: Updated `ILOVEMARKDOWN` shelf/button icons, refined contrast and copy, and tightened worst-case layout behavior.
+
 ## [2026-11-22] - Version 1.2.4: Dock Shortcut, Image Attachment & Lightbox Fixes, Windows 10/11 DWM & Quick-Note Reliability, Smooth Animations, Instant Emoji Picker & Settings Release Log
 
 ### 25. Dock Shortcut, Image Attachment & Caret Fixes, Windows 10 DWM & Foreground Optimization, Smooth Animations and Dock Search (`src-tauri/src/`, `src/`)

@@ -83,18 +83,36 @@ Drop any `.md` or `.txt` files into your note repository folder, hit **Sync Repo
   <img src="docs/shot-save.jpg" width="700" alt="The Save button for externally opened files">
 </p>
 
-## What's new in v1.2.4
+## What's new in v1.2.6
 
-- **Global dock & quick-note shortcuts + persistent dock note**: Added a global dock toggle shortcut (`Ctrl+Alt+J`), remembered the active note when collapsing the dock panel into the pill, and optimized Windows 10 & 11 DWM frame rendering and foreground focus
-- **Reliable image attachments, caret placement & zoomable lightbox**: Fixed image attachment and clipboard pasting across Linux and Windows, moved the caret directly below inserted images, and made images clickable and zoomable across both Canvas cards and the note editor
-- **Zero-lag emoji picker & centered pickers**: Pre-warmed the emoji picker portal DOM so opening it is instant, and kept category/shelf pickers centered across the window even when the sidebar is open
-- **Theme-aware shortcuts, Settings "What's new" button & experimental ILOVEMARKDOWN**: Shortcut boxes follow light, dark, and boxy themes, Settings includes a **What's new** button, and an opt-in monospace design (`ILOVEMARKDOWN`) is available under Settings → Experimental
-- **Fedora `.rpm` self-updater**: Official `.rpm` releases now install in-app updates automatically on Fedora
+- **Low-end device optimization & 60 FPS GPU FLIP choreography**: Automatically detects low-VRAM / low-RAM hardware (`Auto` / `On` / `Off` in Settings), cuts WebKitGTK VRAM/GTT usage on Linux, and replaces per-frame drawer width reflows with lockstep GPU `translate3d` open/close animations
+- **Masonry layout & scroll stability**: Replaced CSS multi-column flow with explicit Grid/Flex masonry columns across Modern shelves, eliminating column imbalance, scroll jumps, and post-close mis-sizing
+- **GVFS / cloud virtual mount guard & folder recovery**: Detects non-writable Linux GVFS/FUSE cloud mounts upfront with clear guidance and lets you revert cleanly to your previous folder
+- **Cross-design polish & contributor docs**: Updated `ILOVEMARKDOWN` shelf/button icons, refined copy and worst-case layout handling, and added [CONTRIBUTING.md](CONTRIBUTING.md)
 
 The full history lives in the release log below.
 
 <details>
 <summary><strong>Release log</strong> (click to expand)</summary>
+
+<details>
+<summary><strong>v1.2.6</strong> — December 7, 2026</summary>
+
+- Automatic low-end hardware optimization (`Auto` / `On` / `Off` in Settings across Modern, Classic, and `ILOVEMARKDOWN`): probes GPU VRAM, RAM, and CPU threads, disables WebKitGTK compositing overhead (`WEBKIT_DISABLE_COMPOSITING_MODE=1`, `WEBKIT_SKIA_MSAA_SAMPLE_COUNT=0`), uses an opaque canvas window when Glass is off on Linux, and flattens heavy paint effects while keeping animations smooth
+- 60 FPS GPU-composited FLIP open/close choreography (`useCanvasFlip`) in both Default/Modern and `ILOVEMARKDOWN`, rAF-throttled drawer resizing, and lazy session-cached system font loading
+- Explicit Grid/Flex masonry columns replacing CSS `columns` in Modern shelves, memoized canvases, and height-gated `ResizeObserver` anchoring
+- Linux GVFS virtual cloud mount guard in Settings & backend validation, plus contributor workflow docs in `CONTRIBUTING.md`
+
+</details>
+
+<details>
+<summary><strong>v1.2.5</strong> — December 4, 2026</summary>
+
+- **Export as PDF**: Save any open note as an A4 PDF from the editor menu with headings, checklists, images, code blocks, and wide tables while leaving the `.md` file untouched
+- **QOL productivity suite**: Workspace Overview dashboard, quick-add tasks with `@today`/`@tomorrow`/`@fri` due dates and reminders, daily notes (`Ctrl+D`), cross-shelf `#tags`, 30-day Trash with restore, templates, and live external file sync with conflict copy recovery
+- **UI & responsiveness**: Crisper icons across Default and `ILOVEMARKDOWN`, quiet background update checks, smoother canvas/editor scrolling, and cleaner dock choreography
+
+</details>
 
 <details>
 <summary><strong>v1.2.4</strong> — November 22, 2026</summary>
