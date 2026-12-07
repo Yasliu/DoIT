@@ -5,7 +5,8 @@
 //!
 //! - `init()`: runs first thing in `run()`, before Tauri or GTK start.
 //! - `TRAY_SKIPS_TASKBAR`: hide the dock-mode window from the taskbar/dock. Off where there may be
-//!   no tray icon, so the dock stays a way back to the app.
+//!   no tray icon, so the dock stays a way back to the app (GNOME leaves the dock windows out all
+//!   the same, see `skip_window_effects`).
 //! - `has_tray()`: whether a tray icon is visible right now, i.e. whether a hidden window can be
 //!   brought back from it.
 //! - `DOCK_WINDOW_RESIZABLE`: build the dock window resizable (needed where only resizable windows
@@ -24,6 +25,11 @@
 //!   (clamped to the screens every step, see `window::drag`) instead of the OS move loop.
 //! - `hide_quietly(window)`: hide a dock window without the desktop's hide effect (GNOME fades and
 //!   shrinks it, which left a ghost of the panel's last frame above the pill).
+//! - `skip_window_effects(window)`: let a dock window come and go without the desktop's own open
+//!   and close effects (GNOME zooms a window in from a sliver at its bottom edge, on top of the
+//!   panel's own growth out of the pill). Call right after building the window, before it shows.
+//!   The price under GNOME: docked, DoIT drops out of the dash and Alt+Tab; the pill on screen and
+//!   the app launcher stay the way back.
 //! - `keep_wm_from_moving(window)`: stop the window manager's own move gestures on the dock
 //!   window, which could carry it off-screen. Call once it is shown.
 //! - `map_invisibly(window)`: map a window that must not be seen yet, so its page can paint (a
@@ -142,7 +148,7 @@ pub use os::{
     canvas_should_be_opaque, config_dir, desktop_shortcuts_work, device_profile, dock_drag_by_app, documents_dir, focus_window,
     global_shortcuts_work, has_tray, init, install_rpm, is_store_package, hide_quietly, keep_wm_from_moving, monitor_of_window,
     prepare_webview, release_webview, make_visible, map_invisibly, print_html_to_pdf, set_desktop_shortcut,
-    set_webview_memory_level, set_window_bounds, system_fonts, trim_memory, work_area,
+    set_webview_memory_level, set_window_bounds, skip_window_effects, system_fonts, trim_memory, work_area,
     BROWSER_ARGS, DOCK_WINDOW_RESIZABLE, TRAY_SKIPS_TASKBAR,
 };
 

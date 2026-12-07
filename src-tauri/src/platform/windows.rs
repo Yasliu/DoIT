@@ -89,6 +89,10 @@ pub fn hide_quietly(window: &tauri::Window) {
     let _ = window.hide();
 }
 
+/// No open or close effect has been seen on the dock windows here. Should one show up,
+/// `DWMWA_TRANSITIONS_FORCEDISABLED` turns DWM's off for a window.
+pub fn skip_window_effects(_window: &tauri::Window) {}
+
 /// The notification area is always there.
 pub fn has_tray() -> bool {
     true

@@ -556,6 +556,9 @@ export function TrayCompanion() {
       className="flex h-screen w-screen items-end justify-end p-0 m-0 overflow-hidden bg-transparent select-none"
       style={{ background: "transparent", backgroundColor: "transparent" }}
     >
+      {/* Two clipping boxes reveal the panel as it opens and closes (see globals.css). */}
+      <div data-slot="dock-reveal" data-state={phase} className="h-full w-full" style={dockGrowth(quadrant)}>
+      <div data-slot="dock-reveal" data-state={phase} className="h-full w-full">
       <div
         ref={panelRef}
         data-slot="dock-panel"
@@ -578,7 +581,6 @@ export function TrayCompanion() {
         onContextMenu={handleContextMenu}
         className="box-border flex h-full w-full flex-col overflow-hidden whitespace-nowrap text-ink-1 rounded-2xl border border-white/10 select-none p-2.5 shadow-none scale-100"
         style={{
-          ...dockGrowth(quadrant),
           pointerEvents: phase === "in" || phase === "open" ? "auto" : "none",
           backgroundColor: "var(--theme-tray-bg)",
           backdropFilter: "var(--theme-tray-blur)",
@@ -1368,6 +1370,8 @@ export function TrayCompanion() {
           </div>
         </div>
       )}
+      </div>
+      </div>
       </div>
     </div>
   );

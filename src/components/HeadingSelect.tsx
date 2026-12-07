@@ -113,12 +113,12 @@ export function HeadingSelect({ editorRef, onSelect, compact = false, large = fa
         aria-haspopup="listbox"
         aria-expanded={open}
         className={cx(
-          "flex items-center rounded-md text-ink-3 transition-all duration-200 ease-out hover:bg-white/[0.08] hover:text-ink-1 disabled:opacity-30 cursor-pointer pointer-events-auto",
+          "flex items-center rounded-md text-ink-3 transition-colors duration-200 ease-out hover:bg-white/[0.08] hover:text-ink-1 disabled:opacity-30 cursor-pointer pointer-events-auto",
           large ? "h-8.5 px-2.5 text-[12.5px] gap-1.5" : (compact ? "h-6 px-1.5 text-[10.5px] gap-0.5" : "h-7 px-2 text-[11.5px] gap-1"),
           open && "bg-white/[0.08] text-ink-1",
         )}
       >
-        <span className="whitespace-nowrap transition-all duration-200 ease-out">
+        <span className="whitespace-nowrap">
           {compact ? current.shortLabel : current.label}
         </span>
         <ChevronDown size={large ? 11 : (compact ? 9 : 10)} className={cx("transition-transform duration-200 shrink-0", open && "rotate-180")} />

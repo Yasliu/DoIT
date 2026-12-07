@@ -50,6 +50,9 @@ pub fn open(app: &AppHandle, surface: Surface, visible: bool) -> Result<WebviewW
         .build()
         .map_err(|e| e.to_string())?;
     platform::prepare_webview(&window);
+    if surface == Surface::Dock {
+        platform::skip_window_effects(&window.as_ref().window());
+    }
     Ok(window)
 }
 

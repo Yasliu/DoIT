@@ -5,7 +5,7 @@ import type { NoteItem } from "../../api/tauriBridge";
 import { useGrowingList } from "../../hooks/useGrowingList";
 import { ShelfIcon } from "../ui/ShelfIcon";
 import { cleanText, relativeShort } from "../../lib/text";
-import { Field, Glyph } from "../ui";
+import { Field, Glyph, Typed } from "../ui";
 
 interface DockListProps {
   notes: NoteItem[];
@@ -57,7 +57,7 @@ export function DockList(props: DockListProps) {
       </div>
 
       {props.shelvesOpen && (
-        <div className="flex flex-wrap gap-x-[1ch] px-[2ch] pt-3" role="radiogroup" aria-label="Shelf">
+        <div className="tm-unfold flex flex-wrap gap-x-[1ch] px-[2ch] pt-3" role="radiogroup" aria-label="Shelf">
           {[null, ...shelves].map((name) => {
             const on = shelf === name || (name !== null && shelf?.toLowerCase() === name.toLowerCase());
             return (
@@ -72,7 +72,7 @@ export function DockList(props: DockListProps) {
 
       <div className="mt-3 min-h-0 flex-1 overflow-y-auto">
         {notes.length === 0 ? (
-          <p className="px-[2ch] py-6 text-graph-muted">{filter ? "No matches." : "No notes yet."}</p>
+          <p className="px-[2ch] py-6 text-graph-muted">{filter ? "No matches." : shelf ? "No notes yet." : <Typed text="No notes yet." />}</p>
         ) : (
           notes.slice(0, shown).map((note) => (
             <button

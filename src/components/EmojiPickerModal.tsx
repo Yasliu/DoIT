@@ -100,7 +100,7 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
       onClick={(e) => e.stopPropagation()}
     >
       {/* Search Bar */}
-      <div className="relative flex items-center h-8 rounded-xl bg-white/[0.04] px-2.5 border border-white/10 focus-within:border-white/25 transition-all">
+      <div className="relative flex items-center h-8 rounded-xl bg-white/[0.04] px-2.5 border border-white/10 focus-within:border-white/25 transition-colors">
         <Search size={13} className="text-white/40 mr-2 shrink-0" />
         <input
           ref={inputRef}
@@ -127,7 +127,7 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
           type="button"
           onClick={() => setActiveCategory("all")}
           className={cx(
-            "h-6 rounded-lg px-2 text-[10.5px] font-mono uppercase tracking-wider transition-all shrink-0 cursor-pointer",
+            "h-6 rounded-lg px-2 text-[10.5px] font-mono uppercase tracking-wider transition-colors shrink-0 cursor-pointer",
             activeCategory === "all"
               ? "bg-white/20 text-white font-medium border border-white/20"
               : "text-white/50 hover:bg-white/[0.08] hover:text-white border border-transparent"
@@ -141,7 +141,7 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
             type="button"
             onClick={() => setActiveCategory(cat.id)}
             className={cx(
-              "h-6 rounded-lg px-2 text-[10.5px] font-mono uppercase tracking-wider transition-all shrink-0 cursor-pointer",
+              "h-6 rounded-lg px-2 text-[10.5px] font-mono uppercase tracking-wider transition-colors shrink-0 cursor-pointer",
               activeCategory === cat.id
                 ? "bg-white/20 text-white font-medium border border-white/20"
                 : "text-white/50 hover:bg-white/[0.08] hover:text-white border border-transparent"
@@ -164,7 +164,7 @@ export function EmojiPickerModal({ isOpen, onClose, onSelect, anchorRect }: Emoj
                 onClose();
               }}
               title={`:${e.name}:`}
-              className="size-8 grid place-items-center rounded-lg text-[17px] hover:bg-white/[0.12] hover:scale-120 transition-all cursor-pointer"
+              className="size-8 grid place-items-center rounded-lg text-[17px] hover:bg-white/[0.12] hover:scale-120 transition-[background-color,scale] ease-[var(--ease-out)] cursor-pointer"
             >
               {e.emoji}
             </button>

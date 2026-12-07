@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 type Variant = "default" | "primary" | "danger" | "ghost";
@@ -147,6 +147,20 @@ export function Bar({ value, cells = 10, className }: { value: number; cells?: n
     <span className={cn("tm-bar", className)} aria-hidden="true">
       <span className="tm-fill">{"█".repeat(filled)}</span>
       <span className="tm-rest">{"░".repeat(cells - filled)}</span>
+    </span>
+  );
+}
+
+/**
+ * One line typed out as it appears, with a caret that blinks twice and goes. For moments seen
+ * rarely (an empty workspace), never where it would replay often, such as search results.
+ */
+export function Typed({ text, className }: { text: string; className?: string }) {
+  const chars = [...text].length;
+  const style = { "--n": chars, "--type-ms": `${Math.min(600, chars * 30)}ms` } as CSSProperties;
+  return (
+    <span className={cn("tm-typed", className)} style={style}>
+      <span>{text}</span>
     </span>
   );
 }

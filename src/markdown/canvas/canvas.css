@@ -67,8 +67,10 @@
     filter: grayscale(1) contrast(1.08);
     transition: filter 220ms var(--ease);
   }
-  .tm-card:hover img {
-    filter: none;
+  @media (hover: hover) and (pointer: fine) {
+    .tm-card:hover img {
+      filter: none;
+    }
   }
 
   /* Shelf sections isolate layout and style without content-visibility:auto scroll-entry stalls. */

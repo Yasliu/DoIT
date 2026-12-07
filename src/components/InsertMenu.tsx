@@ -238,7 +238,7 @@ export function InsertMenu(props: InsertMenuProps) {
         title="Insert blocks, lists & markdown formatting"
         data-active={open || hasMedia || undefined}
         className={cx(
-          "icon-btn cursor-pointer shrink-0 transition-all duration-150 ease-out",
+          "icon-btn cursor-pointer shrink-0 transition-colors duration-150 ease-out",
           large ? "!size-8.5" : compact ? "!size-6" : "!size-7",
           open && "!bg-white/20 !text-white",
         )}

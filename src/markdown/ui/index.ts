@@ -3,7 +3,7 @@
  * these and the registry's figures; nothing else draws a button, field, menu or dialog.
  */
 export { Frame } from "./Frame";
-export { Bar, Btn, Choices, Field, Glyph, Kbd, Row, Spin, Toggle, splitKeys } from "./controls";
+export { Bar, Btn, Choices, Field, Glyph, Kbd, Row, Spin, Toggle, Typed, splitKeys } from "./controls";
 export { Dialog } from "./Dialog";
 export { Confirm } from "./Confirm";
 export { DueDatePicker } from "./DueDatePicker";

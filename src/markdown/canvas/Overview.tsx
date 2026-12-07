@@ -6,7 +6,7 @@ import { formatDueDateLabel } from "../../lib/taskDates";
 import { cleanText, relativeShort } from "../../lib/text";
 import { computeWorkspaceOverview, formatShortDate, plainTaskLabel, type ActivityDay } from "../../lib/workspaceOverview";
 import { cn } from "@/lib/utils";
-import { Btn, DueDatePicker, Frame, Menu, type MenuItem } from "../ui";
+import { Btn, DueDatePicker, Frame, Menu, Typed, type MenuItem } from "../ui";
 
 interface OverviewProps {
   notes: NoteItem[];
@@ -517,7 +517,9 @@ export function Overview({
 
                 {data.recentNotes.length === 0 ? (
                   <div className="flex flex-1 flex-col items-start justify-center gap-4 py-4">
-                    <p className="text-[13px] text-graph-muted">No notes yet.</p>
+                    <p className="text-[13px] text-graph-muted">
+                      <Typed text="No notes yet." />
+                    </p>
                     <Btn onClick={onNewNote}>+ new note</Btn>
                   </div>
                 ) : (

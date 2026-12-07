@@ -738,7 +738,7 @@ export default function Canvas() {
         />
       )}
 
-      {toast && <Toast key={toast.id} message={toast.message} action={toast.action} onDismiss={dismissToast} />}
+      <Toast toast={toast} onDismiss={dismissToast} />
 
       {dialog === "search" && (
         <Spotlight

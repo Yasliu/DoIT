@@ -80,7 +80,7 @@ export function ReleaseLogModal({ onClose }: ReleaseLogModalProps) {
         <button
           type="button"
           onClick={onClose}
-          className="w-full h-9 rounded-xl bg-white text-black font-semibold text-[13px] hover:bg-white/90 active:scale-[0.99] transition-all cursor-pointer shadow-sm"
+          className="w-full h-9 rounded-xl bg-white text-black font-semibold text-[13px] hover:bg-white/90 active:scale-[0.99] transition-[background-color,scale] ease-[var(--ease-out)] cursor-pointer shadow-sm"
         >
           Got it
         </button>
