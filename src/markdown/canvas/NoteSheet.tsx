@@ -33,6 +33,8 @@ interface NoteSheetProps {
   instant?: boolean;
   /** Fired the moment the entry slide starts so the canvas can reserve the space together. */
   onOpening?: () => void;
+  /** Fired once the entry transition settles. */
+  onSettled?: () => void;
   /** Fired the moment the exit slide starts so the canvas can reclaim the space. */
   onClosing?: () => void;
   width?: number;
@@ -62,6 +64,7 @@ export function NoteSheet({
   onSettledChange,
   instant = false,
   onOpening,
+  onSettled,
   onClosing,
   width,
   onResizeWidth,
@@ -73,6 +76,8 @@ export function NoteSheet({
   const frame = useRef<HTMLDivElement | null>(null);
   const [phase, setPhase] = useState<"pre" | "in" | "settled" | "out">(instant ? "settled" : "pre");
   const phaseTimer = useRef(0);
+  const onSettledRef = useRef(onSettled);
+  onSettledRef.current = onSettled;
   const dirtyRef = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
@@ -209,6 +214,7 @@ export function NoteSheet({
     const start = () => {
       if (started) return;
       started = true;
+      void frame.current?.offsetWidth;
       setPhase("in");
       onOpening?.();
     };
@@ -219,6 +225,15 @@ export function NoteSheet({
       window.clearTimeout(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (phase !== "in") return;
+    const t = window.setTimeout(() => {
+      setPhase((cur) => (cur === "in" ? "settled" : cur));
+      onSettledRef.current?.();
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [phase]);
   useEffect(() => {
     frame.current?.focus({ preventScroll: true });
     if (!note.title) requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
@@ -263,7 +278,7 @@ export function NoteSheet({
     // (no transition) needs no intermediate frame.
     onClosing?.();
     setPhase("out");
-    phaseTimer.current = window.setTimeout(() => onClose(), 275);
+    phaseTimer.current = window.setTimeout(() => onClose(), 280);
   };
   closeRef.current = close;
 
@@ -287,7 +302,16 @@ export function NoteSheet({
     const startWidth = width || frame.current?.offsetWidth || 520;
     document.body.style.userSelect = "none";
     document.body.style.cursor = "col-resize";
+    let rafId = 0;
+    let pendingW = startWidth;
+    const cancelRaf = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
     const finish = () => {
+      cancelRaf();
       resizing.current = false;
       onResizeStateChange?.(false);
       document.body.style.userSelect = "";
@@ -305,7 +329,13 @@ export function NoteSheet({
         onToggleMaximize?.();
         return;
       }
-      onResizeWidth?.(clamp(raw));
+      pendingW = clamp(raw);
+      if (!rafId) {
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          if (resizing.current) onResizeWidth?.(pendingW);
+        });
+      }
     };
     const onUp = (u: MouseEvent) => {
       if (!resizing.current) return;
@@ -337,8 +367,6 @@ export function NoteSheet({
     setShelfMenu(null);
   };
 
-  const offscreen = isBottomMode ? "translate3d(0,104%,0)" : "translate3d(104%,0,0)";
-
   return (
     <>
       <div
@@ -354,21 +382,39 @@ export function NoteSheet({
         }}
         onDrop={editor.onDrop}
         onTransitionEnd={(e) => {
-          if (e.target === e.currentTarget && e.propertyName === "transform" && phase === "in") setPhase("settled");
+          if (e.target === e.currentTarget && e.propertyName === "transform" && phase === "in") {
+            setPhase("settled");
+            onSettledRef.current?.();
+          }
         }}
         style={{
           width: !isMaximized && !isBottomMode ? (width ? `${width}px` : "100%") : "100%",
           height: !isMaximized && isBottomMode ? "54vh" : "100%",
           padding: !isMaximized && !isBottomMode ? "20px 12px 12px 4px" : "20px 12px 12px 12px",
-          transform: phase === "out" ? offscreen : phase === "settled" || isMaximized || phase === "in" ? "none" : offscreen,
-          opacity: phase === "pre" ? 0 : 1,
-          transition:
-            phase === "out"
-              ? "transform 240ms var(--ease-drawer), opacity 200ms ease-out"
+          transform: isMaximized
+            ? phase === "pre"
+              ? "translate3d(0, 14px, 0) scale(0.985)"
+              : phase === "out"
+                ? "translate3d(0, 18px, 0) scale(0.985)"
+                : "none"
+            : phase === "pre" || phase === "out"
+              ? isBottomMode
+                ? "translate3d(0, 100%, 0)"
+                : "translate3d(100%, 0, 0)"
+              : "translate3d(0, 0, 0)",
+          opacity: phase === "pre" || phase === "out" ? 0 : 1,
+          transition: isMaximized
+            ? phase === "out"
+              ? "transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms ease-out"
               : phase === "in"
-                ? "transform 300ms var(--ease-drawer), opacity 200ms ease-out"
+                ? "transform 300ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms ease-out"
+                : "none"
+            : phase === "out"
+              ? "transform 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease-out"
+              : phase === "in"
+                ? "transform 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease-out"
                 : "none",
-          willChange: phase === "settled" ? "auto" : "transform",
+          willChange: phase === "settled" ? "auto" : "transform, opacity",
         }}
         className="relative z-30 h-full w-full outline-none"
       >

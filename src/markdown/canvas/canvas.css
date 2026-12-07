@@ -8,6 +8,9 @@
     grid-auto-rows: minmax(140px, auto);
     gap: 36px 28px;
   }
+  .tm-scroll {
+    background-color: var(--background);
+  }
   @container (min-width: 600px) {
     .tm-card[data-weight="feature"] {
       grid-column: span 2;
@@ -70,11 +73,9 @@
     }
   }
 
-  /* A shelf off screen skips layout and paint: the dashed frames are gradients, and a long canvas
-     of them is what made scrolling stutter. The remembered size keeps the scrollbar steady. */
+  /* Shelf sections isolate layout and style without content-visibility:auto scroll-entry stalls. */
   .tm-shelf {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 480px;
+    contain: layout style;
   }
   .tm-shelf[data-drop] {
     background-color: var(--select);
@@ -139,6 +140,10 @@
     border-style: solid;
     border-color: var(--graph-accent);
     background-color: var(--hover);
+  }
+  html[data-design="markdown"][data-perf="low"] .tm-card img {
+    filter: none;
+    transition: none;
   }
 }
 

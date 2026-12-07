@@ -9,21 +9,152 @@ use std::path::PathBuf;
 /// Leave WebKitGTK's DMA-BUF renderer on, even on NVIDIA where turning it off measured faster: the
 /// fallback path then repaints only the damaged region of our transparent window, so everything
 /// but the area under the pointer vanished.
+static DEVICE_PROFILE: std::sync::OnceLock<super::DeviceProfile> = std::sync::OnceLock::new();
+static SYSTEM_FONTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_memtotal_mb(meminfo: &str) -> u64 {
+    for line in meminfo.lines() {
+        let Some(rest) = line.strip_prefix("MemTotal:") else { continue };
+        let Some(kb_str) = rest.split_whitespace().next() else { continue };
+        if let Ok(kb) = kb_str.parse::<u64>() {
+            return kb / 1024;
+        }
+    }
+    0
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_vram_mb(raw: &str) -> Option<u64> {
+    let bytes: u64 = raw.trim().parse().ok()?;
+    Some(bytes / (1024 * 1024))
+}
+
+fn total_ram_mb() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") else { return 0 };
+        parse_memtotal_mb(&meminfo)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
+
+fn detect_vram_mb() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(entries) = std::fs::read_dir("/sys/class/drm") else { return None };
+        let mut best: Option<u64> = None;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else { continue };
+            // Only top-level cardN adapters have device/mem_info_vram_total (skip cardN-DP-1 connectors).
+            if !name_str.starts_with("card") || name_str.contains('-') {
+                continue;
+            }
+            let path = entry.path().join("device/mem_info_vram_total");
+            let Ok(raw) = std::fs::read_to_string(path) else { continue };
+            if let Some(mb) = parse_vram_mb(&raw).filter(|&v| v > 0) {
+                best = Some(best.map_or(mb, |cur| cur.max(mb)));
+            }
+        }
+        best
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+fn read_boot_settings() -> crate::models::AppSettings {
+    let Some(path) = config_dir().map(|d| d.join("settings.json")) else {
+        return crate::models::AppSettings::default();
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return crate::models::AppSettings::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn probe_device_profile() -> super::DeviceProfile {
+    let total_ram_mb = total_ram_mb();
+    let vram_mb = detect_vram_mb();
+    let cpu_threads = std::thread::available_parallelism().map(usize::from).unwrap_or(1);
+    let (low_end_detected, reason) = super::classify_device(total_ram_mb, vram_mb, cpu_threads);
+    let boot = read_boot_settings();
+    let mode = super::normalize_performance_mode(boot.performance_mode.as_deref()).to_string();
+    let low_end_active = super::resolve_low_end(Some(&mode), low_end_detected);
+    let is_markdown = boot.design.as_deref() == Some("markdown");
+    let glass_enabled = !is_markdown && boot.glass.unwrap_or_else(|| boot.palette.as_deref() == Some("glass"));
+    #[cfg(target_os = "linux")]
+    let window_opaque = low_end_active && !glass_enabled;
+    #[cfg(not(target_os = "linux"))]
+    let window_opaque = {
+        let _ = glass_enabled;
+        false
+    };
+
+    super::DeviceProfile {
+        total_ram_mb,
+        vram_mb,
+        cpu_threads,
+        low_end_detected,
+        low_end_active,
+        window_opaque,
+        mode,
+        reason: reason.map(str::to_string),
+    }
+}
+
+/// Hardware capabilities and resolved low-end optimization policy, captured once at startup.
+pub fn device_profile() -> super::DeviceProfile {
+    DEVICE_PROFILE.get_or_init(probe_device_profile).clone()
+}
+
+/// Whether the Linux canvas window should be created without an RGBA alpha visual to avoid
+/// GPU/GTT thrashing on low-VRAM drivers.
+pub fn canvas_should_be_opaque() -> bool {
+    device_profile().window_opaque
+}
+
 pub fn init() {
     #[cfg(target_os = "linux")]
     {
         let var = |name| std::env::var_os(name).is_some();
         if var("WAYLAND_DISPLAY") && var("DISPLAY") && !var("GDK_BACKEND") && !var("DOIT_NATIVE_WAYLAND") {
             // SAFETY: called first in `run()`, before Tauri, GTK or any other thread exists.
-            unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+            unsafe {
+                std::env::set_var("GDK_BACKEND", "x11");
+                if std::env::var("EGL_PLATFORM").as_deref() == Ok("wayland") {
+                    std::env::remove_var("EGL_PLATFORM");
+                }
+            }
         }
-        // WebKit's web process inherits these. A notes UI never runs long enough to pay for the
-        // optimising compiler (off: ~9 MB less per page), and one GC marker thread is plenty for a
-        // heap this small (6 fewer threads). Set here so the user's own values still win.
-        for (name, value) in [("JSC_useDFGJIT", "0"), ("JSC_numberOfGCMarkers", "1")] {
-            if !var(name) {
+        let profile = device_profile();
+        // Only disable JSC DFG JIT on genuinely RAM-constrained devices (< 4 GB); on 8-16 GB
+        // laptops the CPU has plenty of headroom and keeping DFG JIT avoids JS frame stalls.
+        if profile.total_ram_mb > 0 && profile.total_ram_mb < 4096 && !var("JSC_useDFGJIT") {
+            // SAFETY: as above, no other thread exists yet.
+            unsafe { std::env::set_var("JSC_useDFGJIT", "0") };
+        }
+        if !var("JSC_numberOfGCMarkers") {
+            // SAFETY: as above, no other thread exists yet.
+            unsafe { std::env::set_var("JSC_numberOfGCMarkers", "1") };
+        }
+        // Avoid WEBKIT_FORCE_COMPOSITING_MODE=1: forcing compositing allocates large 8x MSAA
+        // textures and hundreds of MB in GTT even for static content. On low-end devices, disable
+        // compositing upfront before webview creation; flipping HardwareAccelerationPolicy::Never
+        // after Tauri starts `load_uri()` drops wheel/touchpad scroll events in WebKitGTK 2.52.
+        if profile.low_end_active {
+            if !var("WEBKIT_DISABLE_COMPOSITING_MODE") && !var("WEBKIT_FORCE_COMPOSITING_MODE") {
                 // SAFETY: as above, no other thread exists yet.
-                unsafe { std::env::set_var(name, value) };
+                unsafe { std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1") };
+            }
+            if !var("WEBKIT_SKIA_MSAA_SAMPLE_COUNT") {
+                // SAFETY: as above, no other thread exists yet.
+                unsafe { std::env::set_var("WEBKIT_SKIA_MSAA_SAMPLE_COUNT", "0") };
             }
         }
     }
@@ -296,16 +427,36 @@ pub fn prepare_webview(window: &tauri::WebviewWindow) {
     #[cfg(target_os = "linux")]
     {
         let target = window.clone();
+        let is_canvas = window.label() == "main";
         let _ = window.with_webview(move |webview| {
             use std::cell::Cell;
             use std::rc::Rc;
             use gtk::glib::Propagation;
             use gtk::prelude::*;
-            use webkit2gtk::{CacheModel, WebContextExt, WebViewExt};
+            use webkit2gtk::{CacheModel, SettingsExt, WebContextExt, WebViewExt};
 
+            let profile = device_profile();
             let view = webview.inner();
             if let Some(context) = view.context() {
                 context.set_cache_model(CacheModel::DocumentViewer);
+            }
+            if is_canvas && profile.window_opaque {
+                let boot = read_boot_settings();
+                let is_light = match boot.appearance.as_deref() {
+                    Some("light") => true,
+                    Some("dark") => false,
+                    _ => gtk::Settings::default()
+                        .is_some_and(|s| !s.is_gtk_application_prefer_dark_theme() && !s.gtk_theme_name().is_some_and(|n| n.as_str().to_ascii_lowercase().contains("dark"))),
+                };
+                let rgba = if is_light {
+                    gtk::gdk::RGBA::new(0.98, 0.98, 0.98, 1.0)
+                } else {
+                    gtk::gdk::RGBA::new(0.086, 0.086, 0.102, 1.0)
+                };
+                view.set_background_color(&rgba);
+            }
+            if let Some(settings) = WebViewExt::settings(&view) {
+                settings.set_enable_smooth_scrolling(true);
             }
             if unsafe { view.data::<std::ffi::c_void>("doit-zoom-gesture") }.is_some() {
                 return;
@@ -665,18 +816,22 @@ pub fn install_rpm(bytes: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Font families from fontconfig, the same source WebKitGTK resolves CSS font names against.
+/// Font families from fontconfig, cached after the first scan.
 pub fn system_fonts() -> Vec<String> {
-    let Ok(output) = std::process::Command::new("fc-list").args(["--format", "%{family[0]}\\n", ":"]).output() else {
-        return Vec::new();
-    };
-    let families: std::collections::BTreeSet<String> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|f| !f.is_empty() && !f.starts_with('.'))
-        .map(String::from)
-        .collect();
-    families.into_iter().collect()
+    SYSTEM_FONTS
+        .get_or_init(|| {
+            let Ok(output) = std::process::Command::new("fc-list").args(["--format", "%{family[0]}\\n", ":"]).output() else {
+                return Vec::new();
+            };
+            let families: std::collections::BTreeSet<String> = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|f| !f.is_empty() && !f.starts_with('.'))
+                .map(String::from)
+                .collect();
+            families.into_iter().collect()
+        })
+        .clone()
 }
 
 /// The XDG Documents folder (localised, e.g. `~/Dokumente`), else `~/Documents`.
@@ -831,8 +986,17 @@ pub fn print_html_to_pdf(
 
 #[cfg(test)]
 mod tests {
-    use super::{gnome_binding, keybinding_list, keybinding_paths, xdg_user_dir};
+    use super::{gnome_binding, keybinding_list, keybinding_paths, parse_memtotal_mb, parse_vram_mb, xdg_user_dir};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn parses_proc_meminfo_and_drm_vram_bytes() {
+        let meminfo = "MemTotal:       16384000 kB\nMemFree:         2000000 kB\n";
+        assert_eq!(parse_memtotal_mb(meminfo), 16000);
+        assert_eq!(parse_memtotal_mb("MemFree: 123 kB\n"), 0);
+        assert_eq!(parse_vram_mb("536870912\n"), Some(512));
+        assert_eq!(parse_vram_mb("not-a-number"), None);
+    }
 
     #[test]
     fn reads_the_localised_documents_folder_and_ignores_a_disabled_one() {

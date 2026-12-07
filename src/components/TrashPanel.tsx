@@ -29,7 +29,7 @@ export function TrashPanel({
   const [confirmEmpty, setConfirmEmpty] = useState(false);
 
   return (
-    <div className="ui-overview mx-auto w-full max-w-[900px] px-6 pb-24">
+    <div data-slot="canvas-stage" className="ui-overview mx-auto w-full max-w-[900px] px-6 pb-24">
       <header className="ui-page-header ui-overview-header sticky top-0 z-20 -mx-6 flex h-14 items-center gap-2 px-6">
         <button type="button" onClick={onBack} className="ghost -ml-2" aria-label="Back to notes">
           <ArrowLeft size={16} />

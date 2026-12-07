@@ -1,6 +1,6 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SHELF_NAME_MAX } from "../api/tauriBridge";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckIcon as Check,
@@ -13,7 +13,7 @@ import type { NoteItem } from "../api/tauriBridge";
 import { computeWorkspaceTags, noteHasTag } from "../lib/tags";
 import { cx, longDate, noteMatches, relativeShort } from "../lib/text";
 import { CategoryShelf } from "./CategoryShelf";
-import { text } from "../platform";
+import { isModern, text } from "../platform";
 
 interface BentoCanvasProps {
   notes: NoteItem[];
@@ -65,7 +65,7 @@ const byOrder = (a: NoteItem, b: NoteItem) => {
   return b.last_edited - a.last_edited;
 };
 
-export function BentoCanvas({
+export const BentoCanvas = React.memo(function BentoCanvas({
   notes,
   shelves,
   active,
@@ -97,6 +97,26 @@ export function BentoCanvas({
   const [pressed, setPressed] = useState<string | null>(null);
   const [landed, setLanded] = useState<string | null>(null);
   const [reorderOver, setReorderOver] = useState<string | null>(null);
+  const shelfListRef = useRef<HTMLDivElement | null>(null);
+  const [modernCols, setModernCols] = useState(3);
+
+  useLayoutEffect(() => {
+    if (!isModern) return;
+    const el = shelfListRef.current;
+    if (!el) return;
+    const colsForWidth = (w: number) => (w >= 804 ? 3 : w >= 532 ? 2 : 1);
+    const update = () => {
+      const w = el.clientWidth;
+      if (w > 0) {
+        const next = colsForWidth(w);
+        setModernCols((prev) => (next !== prev ? next : prev));
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const overRef = useRef<string | null>(null);
   const reorderOverRef = useRef<string | null>(null);
@@ -349,9 +369,9 @@ export function BentoCanvas({
         "scroll relative h-full overflow-y-scroll",
         locked && "select-none pointer-events-none",
       )}
-      style={{ scrollbarGutter: "stable", willChange: "scroll-position", contain: "layout paint", overscrollBehaviorY: "contain" }}
+      style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}
     >
-      <div className="mx-auto w-full max-w-[1000px] px-4 sm:px-6 pb-44 pt-5">
+      <div data-slot="canvas-stage" className="mx-auto w-full max-w-[1000px] px-4 sm:px-6 pb-44 pt-5">
         <header className="flex flex-wrap items-start justify-between gap-4 sm:gap-8">
           <div className="min-w-0">
             <div className="micro">{today}</div>
@@ -500,7 +520,7 @@ export function BentoCanvas({
           </div>
         )}
 
-        <div className="mt-8 space-y-5">
+        <div ref={shelfListRef} className="mt-8 space-y-5">
           {loading ? (
             <div className="space-y-7">
               {[0, 1].map((row) => (
@@ -561,7 +581,9 @@ export function BentoCanvas({
                   shelf={group.shelf}
                   notes={group.notes}
                   shelves={shelves}
+                  columns={isModern ? modernCols : undefined}
                   index={index}
+                  eager={visible.length <= 80}
                   collapsed={!!collapsed[group.shelf]}
                   dropActive={over === group.shelf && drag?.note.category !== group.shelf}
                   draggingId={own(drag?.note.id)}
@@ -608,4 +630,4 @@ export function BentoCanvas({
         )}
     </div>
   );
-}
+});

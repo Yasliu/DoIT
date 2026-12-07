@@ -230,8 +230,10 @@
   z-index: -1;
   opacity: 0.34;
   pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-  background-size: 140px 140px;
+  background-image: url("../assets/grain.png");
+  background-size: 128px 128px;
+  transform: translateZ(0);
+  contain: strict;
 }
 
 @layer components {
@@ -988,8 +990,6 @@ html[data-theme="monochrome"] .lightscape {
   border: 1px solid rgba(255, 255, 255, 0.12);
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
-  transform: translateZ(0);
-  backface-visibility: hidden;
   cursor: pointer;
 }
 .md-img:hover {
@@ -1038,7 +1038,6 @@ html[data-theme="monochrome"] .lightscape {
   padding-bottom: 4px;
   margin-top: -3px;
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
 }
 .md-preview .md-sub {
   font-size: 0.84em;
@@ -1589,3 +1588,20 @@ html[data-theme="monochrome"] .lightscape {
   html:not([data-design="modern"]) .ui-overview-tab[data-urgent="true"] {
     color: #fca5a5;
   }
+
+html:not([data-design="modern"])[data-perf="low"] :is(.chassis, .glass, .glass-sheet, .glass-soft, .card) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:not([data-design="modern"])[data-perf="low"] .card {
+  box-shadow: inset 0 0 0 1px var(--theme-border);
+  content-visibility: visible;
+}
+html:not([data-design="modern"])[data-perf="low"] .card:not([data-dragging="true"]):hover {
+  transform: none;
+}
+html:not([data-design="modern"])[data-perf="low"] .glass-sheet {
+  box-shadow:
+    inset 0 0 0 1px var(--theme-border),
+    0 8px 24px rgba(0, 0, 0, 0.45) !important;
+}

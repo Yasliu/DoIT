@@ -5,13 +5,13 @@ import {
   TrashIcon as Trash2,
 } from "@phosphor-icons/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { NoteItem } from "../api/tauriBridge";
 import { EAGER_SHELVES, SHELF_PAGE, pageOf, placeholderHeight } from "../lib/shelfPage";
 import { useSeenOnce } from "../hooks/useSeenOnce";
 import { useShelvesRise } from "../hooks/useShelvesRise";
 import { useStillAbove } from "../hooks/useStillAbove";
-import { accentFor, cleanText, cx } from "../lib/text";
+import { accentFor, cleanText, cx, densityOf } from "../lib/text";
 import { CATEGORY_ICONS, getCategoryIconName } from "../lib/categoryIcons";
 import { pick, text } from "../platform";
 import { NoteTile } from "./NoteTile";
@@ -20,6 +20,8 @@ interface CategoryShelfProps {
   shelf: string;
   notes: NoteItem[];
   shelves: string[];
+  /** Explicit masonry column count in Modern mode (avoids WebKit multi-column bugs). */
+  columns?: number;
   collapsed: boolean;
   dropActive: boolean;
   draggingId: string | null;
@@ -27,6 +29,7 @@ interface CategoryShelfProps {
   landedId: string | null;
   reorderTargetId?: string | null;
   index: number;
+  eager?: boolean;
   onToggleCollapse: (shelf: string) => void;
   onNewNote: (shelf: string) => void;
   onDeleteCategory?: (shelf: string) => void;
@@ -40,10 +43,26 @@ interface CategoryShelfProps {
   onSelectTag?: (tag: string) => void;
 }
 
+/** Balances notes left-to-right into `colCount` masonry buckets by estimated card height. */
+function distributeColumns(notes: readonly NoteItem[], colCount: number): NoteItem[][] {
+  const buckets: NoteItem[][] = Array.from({ length: colCount }, () => []);
+  const heights = new Array<number>(colCount).fill(0);
+  for (const note of notes) {
+    let shortest = 0;
+    for (let i = 1; i < colCount; i++) {
+      if (heights[i] < heights[shortest]) shortest = i;
+    }
+    buckets[shortest].push(note);
+    heights[shortest] += densityOf(note).minHeight + 12;
+  }
+  return buckets;
+}
+
 function CategoryShelfComponent({
   shelf,
   notes,
   shelves,
+  columns,
   collapsed,
   dropActive,
   draggingId,
@@ -51,6 +70,7 @@ function CategoryShelfComponent({
   landedId,
   reorderTargetId,
   index,
+  eager = false,
   onToggleCollapse,
   onNewNote,
   onDeleteCategory,
@@ -71,8 +91,12 @@ function CategoryShelfComponent({
   // Shelves past the first screen build their cards only as the user scrolls near them.
   const [sectionEl, setSectionEl] = useState<HTMLElement | null>(null);
   const near = useSeenOnce(sectionEl);
-  useStillAbove(sectionEl);
-  const render = index < EAGER_SHELVES || near;
+  useStillAbove(sectionEl, !eager && index >= EAGER_SHELVES);
+  const render = Boolean(eager) || index < EAGER_SHELVES || near;
+  const columnBuckets = useMemo(
+    () => (columns ? distributeColumns(page, columns) : null),
+    [page, columns],
+  );
 
   useEffect(() => {
     const handleUpdate = () => setIconsVersion((v) => v + 1);
@@ -211,48 +235,125 @@ function CategoryShelfComponent({
           transition: "grid-template-rows 200ms cubic-bezier(0.23,1,0.32,1)",
         }}
       >
-        <div className="min-h-0 overflow-hidden @container">
-          <div data-slot="shelf-grid" className="grid grid-cols-12 grid-flow-row-dense gap-3.5 auto-rows-[minmax(130px,auto)] pb-1 pt-3.5">
-            {notes.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => onNewNote(shelf)}
-                data-slot="empty-shelf"
-                className={cx(
-                  "col-span-12 rounded-[18px] px-5 py-7 text-left transition-colors duration-200",
-                  "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)] hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]",
-                  dropActive && "bg-white/[0.04]",
-                )}
-              >
-                <p className="text-[12.5px] text-ink-3">
-                  {dropActive ? "Release to move this note here." : text.emptyShelf}
-                </p>
-                <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
-                  {text.emptyShelfAction}
-                </p>
-              </button>
+        <div className="min-h-0 overflow-hidden">
+          {columns !== undefined ? (
+            notes.length === 0 ? (
+              <div data-slot="shelf-grid" data-masonry="true" className="pb-1 pt-2">
+                <button
+                  type="button"
+                  onClick={() => onNewNote(shelf)}
+                  data-slot="empty-shelf"
+                  className={cx(
+                    "w-full rounded-[18px] px-5 py-7 text-left transition-colors duration-200",
+                    "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)] hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]",
+                    dropActive && "bg-white/[0.04]",
+                  )}
+                >
+                  <p className="text-[12.5px] text-ink-3">
+                    {dropActive ? "Release to move this note here." : text.emptyShelf}
+                  </p>
+                  <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
+                    {text.emptyShelfAction}
+                  </p>
+                </button>
+              </div>
             ) : !render ? (
-              <div className="col-span-12" style={{ height: placeholderHeight(page.length) }} aria-hidden="true" />
+              <div data-slot="shelf-grid" data-masonry="true" className="pb-1 pt-2">
+                <div style={{ height: placeholderHeight(page.length) }} aria-hidden="true" />
+              </div>
+            ) : columns <= 1 ? (
+              <div data-slot="shelf-grid" data-masonry="true" className="flex flex-col gap-3 pb-1 pt-2">
+                {page.map((note) => (
+                  <NoteTile
+                    key={note.id}
+                    note={note}
+                    shelves={shelves}
+                    pressed={pressedId === note.id}
+                    dragging={draggingId === note.id}
+                    landed={landedId === note.id}
+                    reorderTarget={reorderTargetId === note.id}
+                    onOpen={onOpen}
+                    onArm={onArm}
+                    onToggleItem={onToggleItem}
+                    onContextMenu={onContextMenu}
+                    onToggleSettled={onToggleSettled}
+                    onSelectTag={onSelectTag}
+                  />
+                ))}
+              </div>
             ) : (
-              page.map((note) => (
-                <NoteTile
-                  key={note.id}
-                  note={note}
-                  shelves={shelves}
-                  pressed={pressedId === note.id}
-                  dragging={draggingId === note.id}
-                  landed={landedId === note.id}
-                  reorderTarget={reorderTargetId === note.id}
-                  onOpen={onOpen}
-                  onArm={onArm}
-                  onToggleItem={onToggleItem}
-                  onContextMenu={onContextMenu}
-                  onToggleSettled={onToggleSettled}
-                  onSelectTag={onSelectTag}
-                />
-              ))
-            )}
-          </div>
+              <div
+                data-slot="shelf-grid"
+                data-masonry="true"
+                className="grid items-start gap-3 pb-1 pt-2"
+                style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+              >
+                {(columnBuckets ?? []).map((colNotes, colIdx) => (
+                  <div key={colIdx} className="flex min-w-0 flex-col gap-3">
+                    {colNotes.map((note) => (
+                      <NoteTile
+                        key={note.id}
+                        note={note}
+                        shelves={shelves}
+                        pressed={pressedId === note.id}
+                        dragging={draggingId === note.id}
+                        landed={landedId === note.id}
+                        reorderTarget={reorderTargetId === note.id}
+                        onOpen={onOpen}
+                        onArm={onArm}
+                        onToggleItem={onToggleItem}
+                        onContextMenu={onContextMenu}
+                        onToggleSettled={onToggleSettled}
+                        onSelectTag={onSelectTag}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <div data-slot="shelf-grid" className="grid grid-cols-12 grid-flow-row-dense gap-3.5 auto-rows-[minmax(130px,auto)] pb-1 pt-3.5">
+              {notes.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onNewNote(shelf)}
+                  data-slot="empty-shelf"
+                  className={cx(
+                    "col-span-12 rounded-[18px] px-5 py-7 text-left transition-colors duration-200",
+                    "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)] hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]",
+                    dropActive && "bg-white/[0.04]",
+                  )}
+                >
+                  <p className="text-[12.5px] text-ink-3">
+                    {dropActive ? "Release to move this note here." : text.emptyShelf}
+                  </p>
+                  <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
+                    {text.emptyShelfAction}
+                  </p>
+                </button>
+              ) : !render ? (
+                <div className="col-span-12" style={{ height: placeholderHeight(page.length) }} aria-hidden="true" />
+              ) : (
+                page.map((note) => (
+                  <NoteTile
+                    key={note.id}
+                    note={note}
+                    shelves={shelves}
+                    pressed={pressedId === note.id}
+                    dragging={draggingId === note.id}
+                    landed={landedId === note.id}
+                    reorderTarget={reorderTargetId === note.id}
+                    onOpen={onOpen}
+                    onArm={onArm}
+                    onToggleItem={onToggleItem}
+                    onContextMenu={onContextMenu}
+                    onToggleSettled={onToggleSettled}
+                    onSelectTag={onSelectTag}
+                  />
+                ))
+              )}
+            </div>
+          )}
           {hidden > 0 && (
             <button type="button" onClick={() => setShown((n) => n + SHELF_PAGE)} className="ghost mt-2 !h-8 text-[12px]">
               Show {Math.min(hidden, SHELF_PAGE)} more of {hidden.toLocaleString()}

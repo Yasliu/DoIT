@@ -79,8 +79,15 @@ pub fn allow_note_images(app: &AppHandle, storage: &StorageManager) {
 }
 
 #[tauri::command]
-pub fn get_system_fonts() -> Vec<String> {
-    crate::platform::system_fonts()
+pub async fn get_system_fonts() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(crate::platform::system_fonts)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn get_device_profile() -> crate::platform::DeviceProfile {
+    crate::platform::device_profile()
 }
 
 #[tauri::command]

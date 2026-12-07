@@ -154,6 +154,7 @@ pub fn run() {
             commands::settings::get_default_storage_path,
             commands::settings::update_settings,
             commands::settings::get_system_fonts,
+            commands::settings::get_device_profile,
             commands::settings::is_ms_store_package,
             commands::settings::set_quick_note_shortcut,
             commands::settings::set_dock_shortcut,

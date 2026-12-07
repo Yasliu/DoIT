@@ -38,6 +38,17 @@ function install() {
       case "list_templates":
       case "get_system_fonts":
         return [];
+      case "get_device_profile":
+        return {
+          total_ram_mb: 16384,
+          vram_mb: params.get("perf") === "low" ? 512 : 4096,
+          cpu_threads: 12,
+          low_end_detected: params.get("perf") === "low",
+          low_end_active: params.get("perf") === "low",
+          window_opaque: false,
+          mode: "auto",
+          reason: params.get("perf") === "low" ? "vram" : null,
+        };
       case "save_note":
         return (args as { note?: unknown } | undefined)?.note ?? null;
       case "get_settings":

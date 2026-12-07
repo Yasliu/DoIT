@@ -10,7 +10,7 @@ const { api } = vi.hoisted(() => ({
     downloadUpdate: vi.fn(),
     installUpdate: vi.fn(),
     downloadedUpdate: vi.fn(async (): Promise<string | null> => null),
-    getSettings: vi.fn(async () => ({ last_seen_version: "1.2.5" })),
+    getSettings: vi.fn(async () => ({ last_seen_version: "1.2.6" })),
     patchSettings: vi.fn(async () => undefined),
   },
 }));
@@ -18,7 +18,7 @@ vi.mock("../api/tauriBridge", () => ({ tauriApi: api }));
 
 it("downloads on the first press, restarts on the next, and retries only the step that failed", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const found = { rid: 7, version: "1.2.6", notes: "- Faster search" };
+  const found = { rid: 7, version: "1.2.7", notes: "- Faster search" };
   api.checkForUpdate.mockResolvedValue({ kind: "available", update: found });
   let progress!: (percent: number | null) => void;
   let finishDownload!: () => void;
@@ -40,7 +40,7 @@ it("downloads on the first press, restarts on the next, and retries only the ste
 
   // Settings' "Check for updates": the result shows on the icon, not in a toast.
   await act(async () => void window.dispatchEvent(new CustomEvent("doit:check-updates")));
-  expect(update.state).toEqual({ status: "available", version: "1.2.6", notes: "- Faster search" });
+  expect(update.state).toEqual({ status: "available", version: "1.2.7", notes: "- Faster search" });
   expect(notify).not.toHaveBeenCalled();
 
   await act(async () => update.act());
@@ -49,7 +49,7 @@ it("downloads on the first press, restarts on the next, and retries only the ste
   act(() => progress(42));
   expect(update.state).toMatchObject({ status: "downloading", percent: 42 });
   await act(async () => finishDownload());
-  expect(update.state).toMatchObject({ status: "ready", version: "1.2.6" });
+  expect(update.state).toMatchObject({ status: "ready", version: "1.2.7" });
   expect(api.installUpdate).not.toHaveBeenCalled();
 
   await act(async () => update.act());
@@ -66,9 +66,9 @@ it("downloads on the first press, restarts on the next, and retries only the ste
 
 it("offers the restart straight away when an earlier page already downloaded the update", async () => {
   // The canvas page is rebuilt after time in the dock; the backend still holds its download.
-  const found = { rid: 8, version: "1.2.6", notes: "" };
+  const found = { rid: 8, version: "1.2.7", notes: "" };
   api.checkForUpdate.mockResolvedValue({ kind: "available", update: found });
-  api.downloadedUpdate.mockResolvedValue("1.2.6");
+  api.downloadedUpdate.mockResolvedValue("1.2.7");
   api.downloadUpdate.mockClear();
   api.installUpdate.mockReset().mockReturnValue(new Promise(() => {}));
 
@@ -80,7 +80,7 @@ it("offers the restart straight away when an earlier page already downloaded the
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(<Probe />));
   await act(async () => void window.dispatchEvent(new CustomEvent("doit:check-updates")));
-  expect(update.state).toMatchObject({ status: "ready", version: "1.2.6" });
+  expect(update.state).toMatchObject({ status: "ready", version: "1.2.7" });
 
   await act(async () => update.act());
   expect(api.downloadUpdate).not.toHaveBeenCalled();

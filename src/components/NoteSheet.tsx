@@ -53,6 +53,8 @@ import { dailyNoteTitle, extractCarryOverTasks, findLatestPriorDailyNote, isDail
 import { contentToMarkdown } from "../lib/format";
 import { accentFor, cleanText, cx, fullStamp, uid } from "../lib/text";
 
+let cachedSystemFonts: string[] | null = null;
+
 interface NoteSheetProps {
   note: NoteItem;
   allNotes?: NoteItem[];
@@ -76,6 +78,8 @@ interface NoteSheetProps {
   onClosing?: () => void;
   /** fired on the exact frame the entry slide begins, so the dashboard can start easing in lockstep */
   onOpening?: () => void;
+  /** fired once the entry transition settles */
+  onSettled?: () => void;
   width?: number;
   onResizeWidth?: (w: number) => void;
   onResizeStateChange?: (resizing: boolean) => void;
@@ -110,6 +114,7 @@ export function NoteSheet({
   instant = false,
   onClosing,
   onOpening,
+  onSettled,
   width,
   onResizeWidth,
   onResizeStateChange,
@@ -132,7 +137,9 @@ export function NoteSheet({
   const [draft, setDraft] = useState<NoteItem>(note);
   const draftRef = useRef(draft);
   const [fontOpen, setFontOpen] = useState(false);
-  const [systemFonts, setSystemFonts] = useState<string[]>([]);
+  const [systemFonts, setSystemFonts] = useState<string[]>(() => cachedSystemFonts ?? []);
+  const onSettledRef = useRef(onSettled);
+  onSettledRef.current = onSettled;
   const [fontSearch, setFontSearch] = useState("");
   const filteredSystemFonts = useMemo(() => {
     if (!fontSearch.trim()) return systemFonts;
@@ -211,17 +218,19 @@ export function NoteSheet({
   const isTight = !isMaximized && room !== "roomy";
   const isVeryTight = !isMaximized && room === "cramped";
 
-  // Load system fonts deferred to not block initial slide-in
+  // Load system fonts lazily only when the font dropdown opens, and cache for the session.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void tauriApi.getSystemFonts().then((fonts) => {
-        if (fonts && fonts.length > 0) {
-          setSystemFonts(fonts);
-        }
-      });
-    }, 200);
-    return () => window.clearTimeout(timer);
-  }, []);
+    if (!fontOpen || (cachedSystemFonts && cachedSystemFonts.length > 0)) return;
+    let cancelled = false;
+    void tauriApi.getSystemFonts().then((fonts) => {
+      if (cancelled || !fonts || fonts.length === 0) return;
+      cachedSystemFonts = fonts;
+      setSystemFonts(fonts);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fontOpen]);
 
   // Viewport detection hooks to ensure dropdowns never get clipped by window/panel boundaries
   // The toolbar scrolls horizontally (overflow clips absolute children), so the menu is anchored to the
@@ -271,6 +280,15 @@ export function NoteSheet({
     document.body.style.userSelect = "none";
     document.body.style.cursor = "col-resize";
 
+    let rafId = 0;
+    let pendingW = startWidth.current;
+    const cancelRaf = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
     const onMouseMove = (moveEvent: MouseEvent) => {
       if (!isResizing.current) return;
       const deltaX = startX.current - moveEvent.clientX;
@@ -279,6 +297,7 @@ export function NoteSheet({
 
       // Dragged past threshold snaps straight into maximize mode
       if (rawW >= window.innerWidth * 0.70 || rawW >= window.innerWidth - 300) {
+        cancelRaf();
         isResizing.current = false;
         onResizeStateChange?.(false);
         document.body.style.userSelect = "";
@@ -291,12 +310,18 @@ export function NoteSheet({
 
       // Preserve canvas breathing room so dashboard cards never get crushed
       const maxW = Math.max(minW, window.innerWidth - 64 - 480);
-      const nextW = Math.round(Math.min(Math.max(rawW, minW), maxW));
-      onResizeWidth?.(nextW);
+      pendingW = Math.round(Math.min(Math.max(rawW, minW), maxW));
+      if (!rafId) {
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          if (isResizing.current) onResizeWidth?.(pendingW);
+        });
+      }
     };
 
     const onMouseUp = (upEvent: MouseEvent) => {
       if (!isResizing.current) return;
+      cancelRaf();
       isResizing.current = false;
       onResizeStateChange?.(false);
       document.body.style.userSelect = "";
@@ -415,6 +440,7 @@ export function NoteSheet({
     const start = () => {
       if (started) return;
       started = true;
+      void frame.current?.offsetWidth;
       setPhase("in");
       onOpening?.();
     };
@@ -425,6 +451,15 @@ export function NoteSheet({
       window.clearTimeout(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (phase !== "in") return;
+    const t = window.setTimeout(() => {
+      setPhase((cur) => (cur === "in" ? "settled" : cur));
+      onSettledRef.current?.();
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [phase]);
   useEffect(() => {
     const el = frame.current;
     el?.focus({ preventScroll: true });
@@ -506,7 +541,7 @@ export function NoteSheet({
     // (no transition) needs no intermediate frame. The drawer floats free on the same render.
     setPhase("out");
     onClosing?.();
-    phaseTimer.current = window.setTimeout(() => onClose(), 275);
+    phaseTimer.current = window.setTimeout(() => onClose(), 280);
   };
   closeRef.current = close;
 
@@ -574,32 +609,39 @@ export function NoteSheet({
         }}
         onDrop={editor.onDrop}
         onTransitionEnd={(e) => {
-          if (e.target === e.currentTarget && e.propertyName === "transform" && phase === "in") setPhase("settled");
+          if (e.target === e.currentTarget && e.propertyName === "transform" && phase === "in") {
+            setPhase("settled");
+            onSettledRef.current?.();
+          }
         }}
         style={{
-          // A fixed width, so the text never rewraps while the drawer opens or closes.
+          // Fixed width/height so text never rewraps while the drawer slides open/closed.
           width: width && !isMaximized && !isBottomMode ? `${width}px` : "100%",
-          height: "100%",
-          transform:
-            phase === "out"
+          height: !isMaximized && isBottomMode ? "54vh" : "100%",
+          transform: isMaximized
+            ? phase === "pre"
+              ? "translate3d(0, 14px, 0) scale(0.985)"
+              : phase === "out"
+                ? "translate3d(0, 18px, 0) scale(0.985)"
+                : "none"
+            : phase === "pre" || phase === "out"
               ? isBottomMode
-                ? "translate3d(0,104%,0)"
-                : "translate3d(104%,0,0)"
-              : phase === "settled" || isMaximized
-                ? "none"
-                : phase === "in"
-                  ? "translate3d(0,0,0)"
-                  : isBottomMode
-                    ? "translate3d(0,104%,0)"
-                    : "translate3d(104%,0,0)",
-          opacity: phase === "pre" ? 0 : 1,
-          transition:
-            phase === "out"
-              ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out"
+                ? "translate3d(0, 100%, 0)"
+                : "translate3d(100%, 0, 0)"
+              : "translate3d(0, 0, 0)",
+          opacity: phase === "pre" || phase === "out" ? 0 : 1,
+          transition: isMaximized
+            ? phase === "out"
+              ? "transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms ease-out"
               : phase === "in"
-                ? "transform 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out"
+                ? "transform 300ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms ease-out"
+                : "none"
+            : phase === "out"
+              ? "transform 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease-out"
+              : phase === "in"
+                ? "transform 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease-out"
                 : "none",
-          willChange: phase === "settled" ? "auto" : "transform"
+          willChange: phase === "settled" ? "auto" : "transform, opacity",
         }}
         className="relative z-30 flex flex-col h-full w-full overflow-visible rounded-[22px] glass-sheet outline-none border border-white/10 shadow-[0_30px_90px_rgba(0,0,0,0.6)]"
       >

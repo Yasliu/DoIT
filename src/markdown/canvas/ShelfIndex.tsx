@@ -119,7 +119,7 @@ export const ShelfIndex = memo(function ShelfIndex(props: ShelfIndexProps) {
   return (
     <aside
       aria-label="Shelves"
-      className={cn("tm-rule-r flex h-full shrink-0 flex-col overflow-hidden pb-4 pt-2", open ? "w-[240px]" : "w-[52px]")}
+      className={cn("tm-rule-r flex h-full shrink-0 flex-col overflow-hidden pb-4 pt-2 transition-[width] duration-[260ms] ease-[var(--ease-drawer)] motion-reduce:transition-none", open ? "w-[240px]" : "w-[52px]")}
     >
       <button
         type="button"

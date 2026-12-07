@@ -22,6 +22,7 @@ import { TitleBar } from "./components/TitleBar";
 import { TrashPanel } from "./components/TrashPanel";
 import { ReleaseLogModal } from "./components/ReleaseLogModal";
 import { useAppUpdate, type Notify } from "./hooks/useAppUpdate";
+import { useCanvasFlip } from "./hooks/useCanvasFlip";
 import { useStableHandlers } from "./hooks/useStableHandlers";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { dismissBootScreen } from "./lib/bootScreen";
@@ -31,7 +32,7 @@ import { dailyNoteTitle, type NoteTemplate } from "./lib/templates";
 import { computeWorkspaceOverview } from "./lib/workspaceOverview";
 import { APP_VERSION } from "./lib/version";
 import { accentFor, cleanText, cx } from "./lib/text";
-import { applyThemeSettings, isLinux, isModern } from "./platform";
+import { applyPerformanceProfile, applyThemeSettings, isLinux, isModern } from "./platform";
 import { ModernSettings } from "./platform/modern/ModernSettings";
 import { ModernShelfDialog } from "./platform/modern/ModernShelfDialog";
 import { ModernSidebar } from "./platform/modern/ModernSidebar";
@@ -99,7 +100,7 @@ export default function App() {
   const [openNote, setOpenNote] = useState<OpenNote | null>(null);
   const [isNoteMaximized, setIsNoteMaximized] = useState(false);
   const [isVerticalScreen, setIsVerticalScreen] = useState(() => window.innerHeight > window.innerWidth);
-  const [, setIsResizingSheet] = useState(false);
+  const [isResizingSheet, setIsResizingSheet] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState<number>(getStoredDrawerWidth);
 
   // The page can mount before GTK has given the window its real size, which left the editor drawer
@@ -171,12 +172,26 @@ export default function App() {
     }
     const match = notes.find((note) => note.id === wanted);
     deepLinkUsed.current = true;
-    if (match) setOpenNote({ note: match, origin: originFromCanvas() });
+    if (match) {
+      setSheetClosing(false);
+      setOpenNote({ note: match, origin: originFromCanvas() });
+    }
   }, [notes, openNote, originFromCanvas]);
 
   useEffect(() => {
-    wasSheetOpen.current = !!openNote;
-  }, [openNote]);
+    wasSheetOpen.current = Boolean(openNote && !sheetClosing);
+  }, [openNote, sheetClosing]);
+
+  useEffect(() => {
+    void tauriApi.getDeviceProfile().then((p) => {
+      applyPerformanceProfile({
+        mode: p.mode,
+        detected: p.low_end_detected,
+        active: p.low_end_active,
+        windowOpaque: p.window_opaque,
+      });
+    });
+  }, []);
 
   useEffect(() => {
     if (state !== "loading") dismissBootScreen();
@@ -571,6 +586,19 @@ export default function App() {
     },
   });
 
+  const isVerticalMode = isVerticalScreen || window.innerWidth < 640;
+  const isMaxClosing = sheetClosing && isNoteMaximized;
+  const isClosingOverlay = Boolean(openFresh && openNote && sheetClosing && !isNoteMaximized);
+  const drawerDocked = Boolean(openFresh && openNote && !sheetClosing && !isNoteMaximized);
+
+  useCanvasFlip({
+    mainRef: canvasRef,
+    open: drawerDocked,
+    closing: isClosingOverlay,
+    disabled: isVerticalMode || isNoteMaximized,
+    layoutKey: `${isSettings ? "settings" : showOverview ? "overview" : showTrash ? "trash" : showSettled ? "settled" : "desk"}:${railOpen}:${drawerWidth}:${isResizingSheet}`,
+  });
+
   return (
     <div data-theme={themeMode} className="chassis flex h-full w-full overflow-hidden">
       {!mini && isModern && (
@@ -676,12 +704,7 @@ export default function App() {
           updateStatus={update.state.status}
         />
 
-        {(() => {
-          const isVerticalMode = isVerticalScreen || window.innerWidth < 640;
-          const isMaxClosing = sheetClosing && isNoteMaximized;
-
-          return (
-            <div className={cx("relative min-h-0 flex-1 px-3 pb-3", isVerticalMode ? "flex flex-col" : "flex")}>
+        <div className={cx("relative min-h-0 flex-1 px-3 pb-3", isVerticalMode ? "flex flex-col" : "flex")}>
               <main
                 ref={canvasRef}
                 style={{
@@ -691,14 +714,14 @@ export default function App() {
                   minWidth: 0,
                   opacity: isNoteMaximized && !isMaxClosing ? 0 : 1,
                   pointerEvents: isNoteMaximized && !isMaxClosing ? "none" : "auto",
-                  transition: "opacity 200ms ease-out",
+                  transition: "opacity 280ms cubic-bezier(0.32, 0.72, 0, 1)",
                 }}
                 className="relative min-w-0 min-h-0 overflow-hidden w-full h-full"
               >
                 <div aria-hidden="true" className="lightscape" />
                 <div className="relative z-10 h-full">
                 {isSettings ? (
-                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable" }}>
+                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}>
                     {isModern ? (
                       <ModernSettings onBack={() => setIsSettings(false)} onStoragePathChanged={() => void workspace.reload()} />
                     ) : (
@@ -720,7 +743,7 @@ export default function App() {
                     </button>
                   </div>
                 ) : showOverview ? (
-                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable" }}>
+                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}>
                     <OverviewPanel
                       notes={notes}
                       shelves={shelves}
@@ -760,7 +783,7 @@ export default function App() {
                     />
                   </div>
                 ) : showTrash ? (
-                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable" }}>
+                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}>
                     <TrashPanel
                       items={workspace.trashItems}
                       onBack={() => setShowTrash(false)}
@@ -813,48 +836,50 @@ export default function App() {
                 </div>
               </main>
 
-              {/* Editor drawer: reserves space so the dashboard stays visible + interactive. Its size
-                  snaps (one layout pass) and only the sheet inside slides; animating the width
-                  re-laid out the whole canvas every frame. While closing it floats over the canvas,
-                  which has already taken the room back. */}
+              {/* Editor drawer: reserves space once in Frame 0 while canvas glides in lockstep via GPU FLIP. */}
               <aside
                 data-slot="sheet-dock"
                 className={cx(
                   isMaxClosing
                     ? "absolute top-0 bottom-3 left-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
-                    : sheetClosing
-                      ? isVerticalMode
-                        ? "absolute bottom-3 left-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
-                        : "absolute top-0 bottom-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
-                      : isNoteMaximized
-                        ? "relative min-h-0 min-w-0 overflow-hidden shrink-0 flex-1 w-full h-full"
-                        : "relative min-h-0 min-w-0 overflow-hidden shrink-0",
+                    : isNoteMaximized
+                      ? "relative min-h-0 min-w-0 overflow-hidden shrink-0 flex-1 w-full h-full"
+                      : isClosingOverlay
+                        ? isVerticalMode
+                          ? "absolute left-3 right-3 bottom-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
+                          : "absolute top-0 bottom-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
+                        : cx("relative min-h-0 min-w-0 overflow-hidden shrink-0", sheetClosing && "pointer-events-none"),
                 )}
                 style={{
                   width: isMaxClosing
                     ? undefined
                     : isNoteMaximized
                       ? "100%"
-                      : isVerticalMode
-                        ? sheetClosing
+                      : isClosingOverlay
+                        ? isVerticalMode
                           ? undefined
-                          : "100%"
-                        : openFresh && openNote
-                          ? drawerWidth
-                          : 0,
+                          : drawerWidth
+                        : isVerticalMode
+                          ? "100%"
+                          : drawerDocked
+                            ? drawerWidth
+                            : 0,
                   height: isMaxClosing
                     ? undefined
                     : isNoteMaximized
                       ? "100%"
-                      : isVerticalMode
-                        ? openFresh && openNote
+                      : isClosingOverlay
+                        ? isVerticalMode
                           ? "54vh"
-                          : 0
-                        : sheetClosing
-                          ? undefined
+                          : undefined
+                        : isVerticalMode
+                          ? drawerDocked
+                            ? "54vh"
+                            : 0
                           : "100%",
-                  marginLeft: !isVerticalMode && !isNoteMaximized && !sheetClosing && openFresh && openNote ? 12 : 0,
-                  marginTop: isVerticalMode && !isNoteMaximized && !sheetClosing && openFresh && openNote ? 12 : 0,
+                  marginLeft: !isVerticalMode && !isNoteMaximized && !isMaxClosing && !isClosingOverlay && drawerDocked ? 12 : 0,
+                  marginTop: isVerticalMode && !isNoteMaximized && !isMaxClosing && !isClosingOverlay && drawerDocked ? 12 : 0,
+                  transition: "none",
                 }}
               >
                 {openFresh && openNote && (
@@ -901,9 +926,7 @@ export default function App() {
                   />
                 )}
               </aside>
-            </div>
-          );
-        })()}
+        </div>
       </div>
 
       {contextMenu && isModern && (

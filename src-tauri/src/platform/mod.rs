@@ -54,6 +54,54 @@
 //! - `documents_dir()`: the user's Documents folder (default parent of the notes folder).
 //! - `system_fonts()`: installed font family names, sorted and deduplicated.
 //! - `print_html_to_pdf(app, html, output_path)`: renders a standalone HTML document to an A4 PDF file.
+//! - `device_profile()`: probed hardware profile and low-end optimization state.
+//! - `canvas_should_be_opaque()`: whether the main canvas window disables alpha transparency to save VRAM.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceProfile {
+    pub total_ram_mb: u64,
+    pub vram_mb: Option<u64>,
+    pub cpu_threads: usize,
+    pub low_end_detected: bool,
+    pub low_end_active: bool,
+    pub window_opaque: bool,
+    pub mode: String,
+    pub reason: Option<String>,
+}
+
+pub fn normalize_performance_mode(mode: Option<&str>) -> &'static str {
+    let Some(raw) = mode else {
+        return "auto";
+    };
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "low" | "on" | "true" => "low",
+        "high" | "off" | "false" => "high",
+        _ => "auto",
+    }
+}
+
+pub fn classify_device(total_ram_mb: u64, vram_mb: Option<u64>, cpu_threads: usize) -> (bool, Option<&'static str>) {
+    if vram_mb.is_some_and(|v| v > 0 && v <= 1024) {
+        return (true, Some("vram"));
+    }
+    if total_ram_mb > 0 && total_ram_mb <= 4096 {
+        return (true, Some("ram"));
+    }
+    if cpu_threads > 0 && cpu_threads <= 2 {
+        return (true, Some("cpu"));
+    }
+    (false, None)
+}
+
+pub fn resolve_low_end(mode: Option<&str>, detected: bool) -> bool {
+    match normalize_performance_mode(mode) {
+        "low" => true,
+        "high" => false,
+        _ => detected,
+    }
+}
 
 #[cfg(windows)]
 mod windows;
@@ -97,8 +145,36 @@ pub type PillInputHandler = Box<dyn Fn(PillInput) + Send + Sync>;
 
 pub use os::{
     attach_pill, present_pill, ensure_always_on_top,
-    config_dir, desktop_shortcuts_work, dock_drag_by_app, documents_dir, focus_window, global_shortcuts_work, has_tray, init, install_rpm, is_store_package, hide_quietly, keep_wm_from_moving, monitor_of_window, prepare_webview, release_webview,
-    make_visible, map_invisibly, print_html_to_pdf, set_desktop_shortcut, set_webview_memory_level, set_window_bounds, skip_window_effects,
-    system_fonts, trim_memory, work_area,
+    canvas_should_be_opaque, config_dir, desktop_shortcuts_work, device_profile, dock_drag_by_app, documents_dir, focus_window,
+    global_shortcuts_work, has_tray, init, install_rpm, is_store_package, hide_quietly, keep_wm_from_moving, monitor_of_window,
+    prepare_webview, release_webview, make_visible, map_invisibly, print_html_to_pdf, set_desktop_shortcut,
+    set_webview_memory_level, set_window_bounds, skip_window_effects, system_fonts, trim_memory, work_area,
     BROWSER_ARGS, DOCK_WINDOW_RESIZABLE, TRAY_SKIPS_TASKBAR,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::{classify_device, normalize_performance_mode, resolve_low_end};
+
+    #[test]
+    fn classifies_low_vram_low_ram_and_dual_core_devices() {
+        assert_eq!(classify_device(16384, Some(512), 12), (true, Some("vram")));
+        assert_eq!(classify_device(16384, Some(1024), 8), (true, Some("vram")));
+        assert_eq!(classify_device(4096, Some(4096), 8), (true, Some("ram")));
+        assert_eq!(classify_device(8192, None, 2), (true, Some("cpu")));
+        assert_eq!(classify_device(16384, Some(4096), 12), (false, None));
+        assert_eq!(classify_device(16384, None, 8), (false, None));
+        assert_eq!(classify_device(16384, Some(0), 8), (false, None));
+    }
+
+    #[test]
+    fn resolves_user_override_over_detection() {
+        assert_eq!(normalize_performance_mode(None), "auto");
+        assert_eq!(normalize_performance_mode(Some("LOW")), "low");
+        assert_eq!(normalize_performance_mode(Some("high")), "high");
+        assert!(resolve_low_end(None, true));
+        assert!(!resolve_low_end(None, false));
+        assert!(resolve_low_end(Some("low"), false));
+        assert!(!resolve_low_end(Some("high"), true));
+    }
+}
