@@ -14,6 +14,7 @@ import { computeWorkspaceTags, noteHasTag } from "../lib/tags";
 import { cx, longDate, noteMatches, relativeShort } from "../lib/text";
 import { CategoryShelf } from "./CategoryShelf";
 import { LayoutToggle, type CanvasLayout } from "./LayoutToggle";
+import { TagFilter } from "./TagFilter";
 import { isModern, text } from "../platform";
 
 interface BentoCanvasProps {
@@ -458,59 +459,24 @@ export const BentoCanvas = React.memo(function BentoCanvas({
                 <span>{text.newCategory}</span>
               </button>
             )}
-
-            {!settledView && onLayoutChange && (
-              <LayoutToggle value="shelf" onChange={onLayoutChange} />
-            )}
-
-            {!settledView && (
-              <button type="button" onClick={() => onNewNote()} className="btn" data-variant="primary">
-                <Plus size={14} />
-                <span>New note</span>
-              </button>
-            )}
           </div>
         </header>
 
-        {!settledView && topTags.length > 0 && onSelectTag && (
-          <div className="mt-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by tag">
-            <button
-              type="button"
-              onClick={() => onSelectTag(null)}
-              data-active={!activeTag || undefined}
-              className="ui-tag-chip"
-            >
-              All
-            </button>
-            {topTags.map((item) => {
-              const isSelected = activeTag === item.tag;
-              return (
-                <button
-                  key={item.tag}
-                  type="button"
-                  onClick={() => onSelectTag(item.tag)}
-                  data-active={isSelected || undefined}
-                  className="ui-tag-chip"
-                >
-                  <span>#{item.tag}</span>
-                  <span className="text-[10.5px] opacity-70 tabular-nums">{item.count}</span>
-                </button>
-              );
-            })}
-            {activeTag && (
-              <span className="ml-1 inline-flex items-center gap-2 text-[11.5px] text-ink-3">
-                <span>
-                  {totalVisible} {totalVisible === 1 ? "note" : "notes"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onSelectTag(null)}
-                  className="underline decoration-dotted underline-offset-2 hover:text-ink-1 cursor-pointer"
-                >
-                  Clear
-                </button>
-              </span>
-            )}
+        {/* The toolbar: the tag filter on the left, the layout and New note on the right. */}
+        {!settledView && (
+          <div data-slot="canvas-toolbar" className="mt-5 flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1">
+              {topTags.length > 0 && onSelectTag && (
+                <TagFilter tags={workspaceTags} active={activeTag ?? null} onSelect={onSelectTag} />
+              )}
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {onLayoutChange && <LayoutToggle value="shelf" onChange={onLayoutChange} />}
+              <button type="button" onClick={() => onNewNote()} className="btn" data-slot="header-action">
+                <Plus size={14} />
+                <span>New note</span>
+              </button>
+            </div>
           </div>
         )}
 

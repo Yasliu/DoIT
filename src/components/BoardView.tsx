@@ -27,6 +27,7 @@ import { computeWorkspaceTags } from "../lib/tags";
 import { accentFor, cleanText, longDate } from "../lib/text";
 import { LayoutToggle } from "./LayoutToggle";
 import { NoteTile } from "./NoteTile";
+import { TagFilter } from "./TagFilter";
 
 export interface BoardViewProps {
   notes: NoteItem[];
@@ -69,7 +70,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
     () => groupBoardNotes(props.notes, props.shelves, props.active, props.activeTag),
     [props.notes, props.shelves, props.active, props.activeTag],
   );
-  const tags = useMemo(() => computeWorkspaceTags(props.notes, false).slice(0, 12), [props.notes]);
+  const tags = useMemo(() => computeWorkspaceTags(props.notes, false), [props.notes]);
 
   const [drag, setDrag] = useState<DragMeta | null>(null);
   const [pressed, setPressed] = useState<string | null>(null);
@@ -252,51 +253,31 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
         data-slot="canvas-stage"
         className="mx-auto flex h-full w-full max-w-[1280px] min-h-0 flex-col px-4 pt-5 sm:px-6"
       >
-        <header className="flex flex-wrap items-start justify-between gap-4 sm:gap-8">
-          <div className="min-w-0">
-            <div className="micro">{longDate(Date.now())}</div>
-            <h1 data-slot="page-title" className="mt-2.5 text-[32px] font-medium leading-[1.04] tracking-[-0.04em] text-ink-1">
-              {props.activeTag ? `#${props.activeTag}` : (props.active ?? "All notes")}
-            </h1>
-            <p data-slot="page-meta" className="mt-2.5 max-w-[52ch] text-[12.5px] leading-relaxed text-ink-3">
-              {props.loading
-                ? "Opening your notes…"
-                : `${by.todo.length} to do · ${by.doing.length} doing · ${by.done.length} done`}
-            </p>
+        <header className="min-w-0">
+          <div className="micro">{longDate(Date.now())}</div>
+          <h1 data-slot="page-title" className="mt-2.5 text-[32px] font-medium leading-[1.04] tracking-[-0.04em] text-ink-1">
+            {props.activeTag ? `#${props.activeTag}` : (props.active ?? "All notes")}
+          </h1>
+          <p data-slot="page-meta" className="mt-2.5 max-w-[52ch] text-[12.5px] leading-relaxed text-ink-3">
+            {props.loading
+              ? "Opening your notes…"
+              : `${by.todo.length} to do · ${by.doing.length} doing · ${by.done.length} done`}
+          </p>
+        </header>
+
+        {/* The toolbar: the tag filter on the left, the layout and New note on the right. */}
+        <div data-slot="canvas-toolbar" className="mt-5 flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1">
+            {tags.length > 0 && <TagFilter tags={tags} active={props.activeTag} onSelect={props.onSelectTag} />}
           </div>
-          <div className="mt-1 flex flex-wrap shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <LayoutToggle value="board" onChange={props.onLayoutChange} />
-            <button type="button" onClick={() => props.onNewNote()} className="btn" data-variant="primary">
+            <button type="button" onClick={() => props.onNewNote()} className="btn" data-slot="header-action">
               <PlusIcon size={14} />
               <span>New note</span>
             </button>
           </div>
-        </header>
-
-        {tags.length > 0 && (
-          <div className="mt-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by tag">
-            <button
-              type="button"
-              onClick={() => props.onSelectTag(null)}
-              data-active={!props.activeTag || undefined}
-              className="ui-tag-chip"
-            >
-              All
-            </button>
-            {tags.map((t) => (
-              <button
-                key={t.tag}
-                type="button"
-                onClick={() => props.onSelectTag(t.tag)}
-                data-active={props.activeTag === t.tag || undefined}
-                className="ui-tag-chip"
-              >
-                <span>#{t.tag}</span>
-                <span className="text-[10.5px] tabular-nums opacity-70">{t.count}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        </div>
 
         <div ref={rowRef} data-board-scroll="x" className="board-a-row scroll" data-visible={visible.length}>
           {BOARD_LANES.map((laneDef) => (

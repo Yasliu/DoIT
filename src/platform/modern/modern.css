@@ -868,6 +868,101 @@ html[data-design="modern"] .md-task-done :is(.md-tag, .md-due, .md-prio) {
   background-color: transparent;
   color: inherit;
 }
+
+/* ---------- segmented pill ---------- */
+
+/* One rounded tray holding its options, the selected one raised onto the surface with a hairline
+   ring: the tag filter and the By shelf / Board switch. When its options don't fit, the tray
+   scrolls inside itself and fades the edge it cuts. The ring is inset so the tray's clip keeps it. */
+html[data-design="modern"] .ui-pill {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--r-lg);
+  background-color: color-mix(in oklab, var(--l-text) 6%, var(--l-canvas));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+html[data-design="modern"] .ui-pill[data-fade-end] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+html[data-design="modern"] .ui-pill[data-fade-start] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+}
+html[data-design="modern"] .ui-pill[data-fade-start][data-fade-end] {
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+html[data-design="modern"] .ui-pill-option {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 200px;
+  padding: 0 10px;
+  border-radius: var(--r-lg);
+  color: var(--l-text-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 150ms var(--ease-out);
+}
+html[data-design="modern"] :is(.ui-pill-option:hover, .ui-pill-option[aria-checked="true"]) {
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-pill-thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--l-surface);
+  box-shadow: inset 0 0 0 1px var(--l-border) !important;
+}
+html[data-design="modern"][data-appearance="dark"] .ui-pill-thumb {
+  background-color: var(--l-surface-raised);
+}
+html[data-design="modern"] .ui-pill-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+html[data-design="modern"] .ui-pill-count {
+  position: relative;
+  color: var(--color-ink-4);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The canvas header's New note: a quiet raised control beside the pills, not an accent block. */
+html[data-design="modern"] .btn[data-slot="header-action"] {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background-color: var(--l-surface);
+  box-shadow:
+    0 0 0 1px var(--l-border),
+    0 1px 2px rgb(0 0 0 / 0.06) !important;
+  color: var(--l-text-muted);
+  font-size: 13.5px;
+  letter-spacing: -0.01em;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+html[data-design="modern"] .btn[data-slot="header-action"]:hover {
+  background-color: color-mix(in oklab, var(--l-text) 3%, var(--l-surface));
+  color: var(--l-text);
+}
+html[data-design="modern"][data-appearance="dark"] .btn[data-slot="header-action"] {
+  background-color: var(--l-surface-raised);
+}
 html[data-design="modern"] :is(.md-tbl th, .md-tbl td) {
   border-color: var(--l-border);
 }
@@ -2725,7 +2820,7 @@ html[data-design="modern"] .board-a-row {
   gap: 0;
   flex: 1 1 0;
   min-height: 0;
-  margin-top: 24px;
+  margin-top: 16px;
   border-top: 1px solid var(--l-border);
   overflow-x: auto;
   overflow-y: hidden;
