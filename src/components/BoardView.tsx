@@ -10,6 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { useDragEdgeScroll } from "../hooks/useDragEdgeScroll";
+import { DRAG_LAYER, elementBeneathDragLayer, usePointerSession } from "../hooks/usePointerSession";
 import { useStableHandlers } from "../hooks/useStableHandlers";
 import {
   BOARD_LANES,
@@ -78,6 +79,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef({ land: 0, beat: 0 });
   const edgeScroll = useDragEdgeScroll();
+  const pointer = usePointerSession();
 
   const latest = useRef(props);
   latest.current = props;
@@ -132,17 +134,14 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
       }
 
       const readTarget = (x: number, y: number) => {
-        const under = document.elementFromPoint(x, y);
+        const under = elementBeneathDragLayer(x, y);
         const lane = ((under?.closest("[data-lane]") as HTMLElement | null)?.dataset.lane ?? null) as BoardLane | null;
         const shelfEl = under?.closest("[data-shelf]") as HTMLElement | null;
         return { lane, shelfEl, shelf: shelfEl?.dataset.shelf ?? null };
       };
 
       const detach = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onCancel);
-        document.body.style.cursor = "";
+        pointer.end(session);
         edgeScroll.stop();
         sidebarTarget?.removeAttribute("data-drop-over");
         try {
@@ -174,7 +173,6 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
           lastOver = lane;
           lastShelf = shelf;
           setDrag({ note, from, dx, w, over: lane, shelf });
-          document.body.style.cursor = "grabbing";
         } else {
           dragPos.current = { x: e.clientX, y: e.clientY };
           if (ghostRef.current) {
@@ -227,11 +225,10 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
         setPressed(null);
       };
 
-      window.addEventListener("pointermove", onMove, { passive: true });
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onCancel);
+      const session = { move: onMove, up: onUp, cancel: onCancel };
+      pointer.begin(session);
     },
-    [edgeScroll],
+    [edgeScroll, pointer],
   );
 
   const handlers = useStableHandlers({
@@ -324,26 +321,29 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
 
       {drag &&
         createPortal(
-          <div
-            ref={ghostRef}
-            className="pointer-events-none fixed left-0 top-0 z-[9999]"
-            style={{
-              width: drag.w,
-              transform: `translate3d(${dragPos.current.x - drag.dx}px, ${dragPos.current.y - 27}px, 0)`,
-              willChange: "transform",
-            }}
-          >
-            <div className="board-ghost" data-refused={(drag.note.format === "txt" && drag.over && drag.over !== "todo") || undefined}>
-              <div className="truncate text-[14px] font-medium tracking-[-0.01em] text-ink-1">
-                {cleanText(drag.note.title) || "Untitled"}
-              </div>
-              <div className="mt-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-4">
-                {drag.note.format === "txt" && drag.over && drag.over !== "todo"
-                  ? "Text notes stay in To do"
-                  : `${laneName(drag.from)} → ${drag.shelf ? `shelf ${drag.shelf}` : drag.over ? laneName(drag.over) : "…"}`}
+          <>
+            <div {...DRAG_LAYER} className="fixed inset-0 z-[9998] cursor-grabbing" onWheel={edgeScroll.wheel} />
+            <div
+              ref={ghostRef}
+              className="pointer-events-none fixed left-0 top-0 z-[9999]"
+              style={{
+                width: drag.w,
+                transform: `translate3d(${dragPos.current.x - drag.dx}px, ${dragPos.current.y - 27}px, 0)`,
+                willChange: "transform",
+              }}
+            >
+              <div className="board-ghost" data-refused={(drag.note.format === "txt" && drag.over && drag.over !== "todo") || undefined}>
+                <div className="truncate text-[14px] font-medium tracking-[-0.01em] text-ink-1">
+                  {cleanText(drag.note.title) || "Untitled"}
+                </div>
+                <div className="mt-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-4">
+                  {drag.note.format === "txt" && drag.over && drag.over !== "todo"
+                    ? "Text notes stay in To do"
+                    : `${laneName(drag.from)} → ${drag.shelf ? `shelf ${drag.shelf}` : drag.over ? laneName(drag.over) : "…"}`}
+                </div>
               </div>
             </div>
-          </div>,
+          </>,
           document.body,
         )}
     </div>

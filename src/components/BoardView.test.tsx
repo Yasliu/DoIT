@@ -1,0 +1,95 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
+import type { NoteItem } from "../api/tauriBridge";
+import { BoardView as MarkdownBoardView } from "../markdown/canvas/BoardView";
+import { BoardView } from "./BoardView";
+
+const note = (id: string, lane?: string): NoteItem => ({
+  id,
+  title: `Note ${id}`,
+  content: [],
+  category: "Work",
+  last_edited: 1000,
+  grid_coordinates: { x: 0, y: 0, w: 320, h: 220 },
+  ...(lane ? { lane } : {}),
+});
+
+const pointer = (type: string, x: number) =>
+  new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    button: 0,
+    buttons: type === "pointerup" ? 0 : 1,
+    clientX: x,
+    clientY: 10,
+  });
+
+describe.each([
+  ["modern", BoardView],
+  ["ILOVEMARKDOWN", MarkdownBoardView],
+])("the %s Board's drag", (_design, View) => {
+  // WebKitGTK restyles the whole page when a window pointer listener comes or goes, or when an
+  // inherited style changes on <body>: a drop at 312 cards took 167 ms instead of 37 ms.
+  it("moves the note to the lane it is dropped on, adding no window listener and no <body> cursor", () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const noop = () => {};
+    const onMoveLane = vi.fn();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    act(() =>
+      root.render(
+        <View
+          notes={[note("a"), note("b", "doing")]}
+          shelves={["Work"]}
+          active={null}
+          activeTag={null}
+          loading={false}
+          openId={null}
+          onLayoutChange={noop}
+          onSelectTag={noop}
+          onOpen={noop}
+          onToggleItem={noop}
+          onContextMenu={noop}
+          onToggleSettled={noop}
+          onNewNote={noop}
+          onSettleAll={noop}
+          onMoveLane={onMoveLane}
+          onKeyMoveLane={noop}
+          onMoveShelf={noop}
+          onRefuseText={noop}
+        />,
+      ),
+    );
+    const card = host.querySelector('[data-lane="todo"] [data-note-id="a"]')!;
+    const doing = host.querySelector<HTMLElement>('[data-lane="doing"]')!;
+    // happy-dom does no hit testing: the pointer is always over Doing.
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [doing] });
+    const added = vi.spyOn(window, "addEventListener");
+    const removed = vi.spyOn(window, "removeEventListener");
+    const pointerCalls = (spy: typeof added) => spy.mock.calls.filter(([type]) => type.startsWith("pointer"));
+
+    act(() => void card.dispatchEvent(pointer("pointerdown", 10)));
+    act(() => void window.dispatchEvent(pointer("pointermove", 40)));
+    act(() => void window.dispatchEvent(pointer("pointermove", 60)));
+    expect(doing.hasAttribute("data-drop-over")).toBe(true);
+    expect(document.body.style.cursor).toBe("");
+    expect(document.documentElement.style.cursor).toBe("");
+    expect(document.querySelector("[data-drag-layer]")).not.toBeNull();
+    act(() => void window.dispatchEvent(pointer("pointerup", 60)));
+
+    expect(onMoveLane.mock.calls[0].slice(0, 2)).toEqual([expect.objectContaining({ id: "a" }), "doing"]);
+    expect(pointerCalls(added)).toEqual([]);
+    expect(pointerCalls(removed)).toEqual([]);
+    // The cursor layer covers the window; left behind, it would swallow every click.
+    expect(document.querySelector("[data-drag-layer]")).toBeNull();
+
+    added.mockRestore();
+    removed.mockRestore();
+    delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+    act(() => root.unmount());
+    host.remove();
+  });
+});

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import type { NoteItem } from "../../api/tauriBridge";
 import { useDragEdgeScroll } from "../../hooks/useDragEdgeScroll";
+import { DRAG_LAYER, elementBeneathDragLayer, usePointerSession } from "../../hooks/usePointerSession";
 import { useStableHandlers } from "../../hooks/useStableHandlers";
 import {
   BOARD_LANES,
@@ -69,6 +70,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
   const rowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef({ land: 0, beat: 0 });
   const edgeScroll = useDragEdgeScroll();
+  const pointer = usePointerSession();
 
   const latest = useRef(props);
   latest.current = props;
@@ -123,17 +125,14 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
       }
 
       const readTarget = (x: number, y: number) => {
-        const under = document.elementFromPoint(x, y);
+        const under = elementBeneathDragLayer(x, y);
         const lane = ((under?.closest("[data-lane]") as HTMLElement | null)?.dataset.lane ?? null) as BoardLane | null;
         const shelfEl = under?.closest("[data-shelf]") as HTMLElement | null;
         return { lane, shelfEl, shelf: shelfEl?.dataset.shelf ?? null };
       };
 
       const detach = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onCancel);
-        document.body.style.cursor = "";
+        pointer.end(session);
         edgeScroll.stop();
         sidebarTarget?.removeAttribute("data-drop-over");
         try {
@@ -163,7 +162,6 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
           lastOver = lane;
           lastShelf = shelf;
           setDrag({ note, from, over: lane, shelf });
-          document.body.style.cursor = "grabbing";
         } else {
           dragPos.current = { x: e.clientX, y: e.clientY };
           if (ghostRef.current) {
@@ -216,11 +214,10 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
         setPressed(null);
       };
 
-      window.addEventListener("pointermove", onMove, { passive: true });
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onCancel);
+      const session = { move: onMove, up: onUp, cancel: onCancel };
+      pointer.begin(session);
     },
-    [edgeScroll],
+    [edgeScroll, pointer],
   );
 
   const handlers = useStableHandlers({
@@ -330,25 +327,28 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
 
       {drag &&
         createPortal(
-          <div
-            ref={ghostRef}
-            className="pointer-events-none fixed left-0 top-0 z-[9999]"
-            style={{
-              transform: `translate3d(${dragPos.current.x + 14}px, ${dragPos.current.y + 10}px, 0)`,
-              willChange: "transform",
-            }}
-          >
-            <div className="tm-layer graph-frame max-w-[300px] px-[2ch] py-2">
-              <div className="truncate font-semibold">{cleanText(drag.note.title) || "untitled"}</div>
-              <div className="mt-1 text-[12px] text-graph-accent">
-                {drag.note.format === "txt" && drag.over && drag.over !== "todo"
-                  ? "text notes stay in to do"
-                  : `${laneName(drag.from).toLowerCase()} → ${
-                      drag.shelf ? `shelf ${cleanText(drag.shelf)}` : drag.over ? laneName(drag.over).toLowerCase() : "…"
-                    }`}
+          <>
+            <div {...DRAG_LAYER} className="fixed inset-0 z-[9998] cursor-grabbing" onWheel={edgeScroll.wheel} />
+            <div
+              ref={ghostRef}
+              className="pointer-events-none fixed left-0 top-0 z-[9999]"
+              style={{
+                transform: `translate3d(${dragPos.current.x + 14}px, ${dragPos.current.y + 10}px, 0)`,
+                willChange: "transform",
+              }}
+            >
+              <div className="tm-layer graph-frame max-w-[300px] px-[2ch] py-2">
+                <div className="truncate font-semibold">{cleanText(drag.note.title) || "untitled"}</div>
+                <div className="mt-1 text-[12px] text-graph-accent">
+                  {drag.note.format === "txt" && drag.over && drag.over !== "todo"
+                    ? "text notes stay in to do"
+                    : `${laneName(drag.from).toLowerCase()} → ${
+                        drag.shelf ? `shelf ${cleanText(drag.shelf)}` : drag.over ? laneName(drag.over).toLowerCase() : "…"
+                      }`}
+                </div>
               </div>
             </div>
-          </div>,
+          </>,
           document.body,
         )}
     </div>

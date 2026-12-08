@@ -4,7 +4,8 @@ const EDGE_PX = 64;
 
 /**
  * Design-neutral drag edge-scroller: nudges any `[data-board-scroll="x" | "y"]` container whose
- * edge the pointer hovers near during a drag. Does zero work while idle.
+ * edge the pointer hovers near during a drag, and scrolls the one under a wheel. Does zero work
+ * while idle.
  */
 export function useDragEdgeScroll() {
   const pointer = useRef<{ x: number; y: number } | null>(null);
@@ -47,7 +48,18 @@ export function useDragEdgeScroll() {
     }
   }, []);
 
+  /** A wheel turned during a drag lands on the drag's cursor layer: scroll what is under it. */
+  const wheel = useCallback((event: { clientX: number; clientY: number; deltaX: number; deltaY: number; shiftKey: boolean }) => {
+    const sideways = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+    for (const el of document.querySelectorAll<HTMLElement>("[data-board-scroll]")) {
+      const r = el.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) continue;
+      if (el.dataset.boardScroll === "x") el.scrollLeft += sideways;
+      else if (!event.shiftKey) el.scrollTop += event.deltaY;
+    }
+  }, []);
+
   useEffect(() => stop, [stop]);
 
-  return { updatePointer, stop };
+  return { updatePointer, stop, wheel };
 }
