@@ -2574,11 +2574,200 @@ html[data-design="modern"][data-appearance="dark"] .ui-overview-tab[data-urgent=
   color: var(--l-error-foreground, var(--l-error));
 }
 
+/* ---------- Board layout & lane menu ---------- */
+html[data-design="modern"] .board-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px;
+}
+html[data-design="modern"] .board-lane-icon {
+  color: var(--l-text-muted);
+  flex-shrink: 0;
+}
+html[data-design="modern"] .board-lane-icon[data-lane-icon="doing"] {
+  color: var(--l-accent);
+}
+html[data-design="modern"] .board-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 22px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-xl);
+  text-align: left;
+  transition: background-color 150ms var(--ease-out);
+}
+html[data-design="modern"] .board-empty:hover {
+  background-color: var(--hover);
+}
+html[data-design="modern"] [data-lane] {
+  position: relative;
+  transition:
+    background-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+}
+html[data-design="modern"] [data-lane][data-drop-over] {
+  background-color: color-mix(in oklab, var(--l-accent) 8%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--l-accent) 55%, transparent);
+}
+html[data-design="modern"] [data-lane][data-refused] {
+  background-color: color-mix(in oklab, var(--l-text) 4%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+html[data-design="modern"] [data-lane][data-refused] > :not(.board-refused-label) {
+  opacity: 0.35;
+}
+html[data-design="modern"] .board-refused-label {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 16px;
+  border-radius: inherit;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--l-text);
+  pointer-events: none;
+}
+html[data-design="modern"] .board-refused-label span:last-child {
+  color: var(--l-text-muted);
+  font-size: 11.5px;
+}
+html[data-design="modern"] .board-ghost {
+  padding: 12px 16px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line-strong);
+  background: var(--l-surface-overlay);
+  box-shadow: var(--shadow-pop);
+  transform: rotate(1.2deg) scale(1.02);
+}
+html[data-design="modern"] .board-ghost[data-refused] {
+  border-style: dashed;
+  opacity: 0.85;
+  transform: none;
+}
+html[data-design="modern"] .board-a-row {
+  display: flex;
+  gap: 12px;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 24px;
+  padding-bottom: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+}
+html[data-design="modern"] .board-a-lane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 300px;
+  max-width: 440px;
+  min-height: 0;
+  padding: 6px 8px 0;
+  border-radius: calc(var(--r-xl) + 4px);
+  background-color: color-mix(in oklab, var(--l-text) 2.5%, transparent);
+  scroll-snap-align: start;
+  contain: layout style;
+}
+html[data-design="modern"] .board-a-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 6px 2px 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  contain: layout paint;
+}
+html[data-design="modern"] .board-a-shelf {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .board-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+html[data-design="modern"] .board-menu-caption {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .board-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px 0 8px;
+}
+html[data-design="modern"] .board-menu-seg {
+  display: flex;
+  flex: 1;
+  padding: 2px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--l-canvas);
+}
+html[data-design="modern"] .board-menu-seg-btn {
+  flex: 1;
+  height: 26px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .board-menu-seg-btn:hover,
+html[data-design="modern"] .board-menu-seg-btn:focus-visible {
+  color: var(--l-text);
+  background: var(--hover);
+  outline: none;
+}
+html[data-design="modern"] .board-menu-seg-btn[data-on] {
+  color: var(--l-text);
+  background: var(--l-surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-xs);
+}
+html[data-design="modern"] .board-menu-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+html[data-design="modern"] .board-menu-hint {
+  padding: 2px 8px 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--l-text-muted);
+}
+
 /* Low-end device mode: keep animations fluid while skipping expensive shadows and line-balancing. */
 html[data-design="modern"][data-perf="low"] {
   --shadow-xs: none;
   --shadow-raise: none;
   --shadow-pop: 0 6px 18px rgb(0 0 0 / 0.28);
+}
+html[data-design="modern"][data-perf="low"] .board-a-lane {
+  background-color: var(--l-surface-raised);
+}
+html[data-design="modern"][data-perf="low"] [data-lane] {
+  transition: none;
+}
+html[data-design="modern"][data-perf="low"] .board-ghost {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
 }
 html[data-design="modern"][data-perf="low"] :is(h1, h2, h3, p) {
   text-wrap: wrap;

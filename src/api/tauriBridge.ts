@@ -35,6 +35,8 @@ export interface NoteItem {
   is_pinned?: boolean;
   /** Put away: hidden from the canvas and the shelves, still found by search. */
   is_settled?: boolean;
+  /** Board lane written in frontmatter ("doing" | "done" | unknown value; undefined is To do). */
+  lane?: string;
   /** source file format; "txt" notes show a Convert to Markdown action */
   format?: "md" | "txt" | string;
   /** absolute path of an external file opened in place (edited only via the Save button) */
@@ -157,6 +159,8 @@ export interface AppSettings {
   due_reminders?: boolean;
   /** Low-end GPU/VRAM optimization override: "auto", "low", or "high". */
   performance_mode?: PerformanceMode;
+  /** Canvas layout mode: "shelf" (default) or "board". */
+  canvas_layout?: "shelf" | "board";
 }
 
 export interface ActivityDayRecord {
@@ -379,6 +383,22 @@ export const tauriApi = {
     if (!note) return null;
     note.category = category;
     note.last_edited = Date.now();
+    writeLocal(NOTES_KEY, notes);
+    return note;
+  },
+
+  async updateNoteLane(id: string, lane: string | null): Promise<NoteItem | null> {
+    if (isTauri()) {
+      return await invoke<NoteItem>("update_note_lane", { id, lane });
+    }
+    const notes = readLocal<NoteItem[]>(NOTES_KEY, DEFAULT_NOTES);
+    const note = notes.find((n) => n.id === id);
+    if (!note) return null;
+    if (note.format === "txt" && lane && lane !== "todo") {
+      throw new Error("Text notes stay in To do.");
+    }
+    if (!lane || lane === "todo") delete note.lane;
+    else note.lane = lane;
     writeLocal(NOTES_KEY, notes);
     return note;
   },

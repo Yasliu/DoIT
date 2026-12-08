@@ -30,6 +30,7 @@ interface NoteGridProps {
   settledView?: boolean;
   activeTag?: string | null;
   onSelectTag?: (tag: string | null) => void;
+  onLayoutChange?: (layout: "shelf" | "board") => void;
 }
 
 const byOrder = (a: NoteItem, b: NoteItem) => {
@@ -273,9 +274,33 @@ export const NoteGrid = React.memo(function NoteGrid(props: NoteGridProps) {
             )}
           </div>
           {!settledView && (
-            <Btn variant="primary" onClick={() => props.onNewNote(active ?? undefined)} title="New note (Ctrl+N)">
-              + new note
-            </Btn>
+            <div className="flex flex-wrap items-center gap-3">
+              {props.onLayoutChange && (
+                <div role="radiogroup" aria-label="View" className="inline-flex border border-[var(--graph-frame)] text-[12px]">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={true}
+                    onClick={() => props.onLayoutChange?.("shelf")}
+                    className="bg-invert px-2.5 py-1 font-medium text-background"
+                  >
+                    by shelf
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={false}
+                    onClick={() => props.onLayoutChange?.("board")}
+                    className="px-2.5 py-1 text-graph-muted transition-colors hover:bg-hover hover:text-foreground"
+                  >
+                    board
+                  </button>
+                </div>
+              )}
+              <Btn variant="primary" onClick={() => props.onNewNote(active ?? undefined)} title="New note (Ctrl+N)">
+                + new note
+              </Btn>
+            </div>
           )}
         </header>
 

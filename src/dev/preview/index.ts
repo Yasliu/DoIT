@@ -17,7 +17,20 @@ function install() {
   localStorage.removeItem("doit.settings");
   // `?glass=1` starts with the default design's Glass look on (a setting, so it goes where the bridge
   // keeps settings in a browser).
-  if (params.get("glass") === "1") localStorage.setItem("doit.settings", JSON.stringify({ glass: true }));
+  const palette = params.get("palette");
+  const appearance = params.get("appearance");
+  const initialBoard = params.get("board") === "1";
+  if (params.get("glass") === "1" || palette || appearance || initialBoard) {
+    localStorage.setItem(
+      "doit.settings",
+      JSON.stringify({
+        ...(params.get("glass") === "1" ? { glass: true } : {}),
+        ...(palette ? { palette } : {}),
+        ...(appearance ? { appearance } : {}),
+        ...(initialBoard ? { canvas_layout: "board" } : {}),
+      }),
+    );
+  }
 
   const data = dataset(name);
   mockWindows("main");
@@ -51,6 +64,18 @@ function install() {
         };
       case "save_note":
         return (args as { note?: unknown } | undefined)?.note ?? null;
+      case "update_note_lane": {
+        const { id, lane } = (args as { id?: string; lane?: string | null } | undefined) ?? {};
+        const target = data.notes.find((n) => n.id === id);
+        if (!target) throw new Error("Note not found");
+        if (target.format === "txt" && lane && lane !== "todo") {
+          throw new Error("Text notes stay in To do.");
+        }
+        const next = { ...target };
+        if (!lane || lane === "todo") delete next.lane;
+        else next.lane = lane;
+        return next;
+      }
       case "get_settings":
       case "update_settings":
         // The bridge falls back to its defaults in browser storage.

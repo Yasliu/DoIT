@@ -9,7 +9,7 @@ export interface Dataset {
   activity: ActivityLog;
 }
 
-export const DATASETS = ["demo", "worst", "empty", "one", "huge", "priority"] as const;
+export const DATASETS = ["demo", "worst", "empty", "one", "huge", "priority", "board"] as const;
 export type DatasetName = (typeof DATASETS)[number];
 
 const MIN = 60_000;
@@ -198,6 +198,7 @@ function huge(): Dataset {
       s,
       [task(`Follow up ${i + 1} ${due(Math.floor(rand() * 40) - 10)} #${t1}`), task(`Draft reply #${t2}`, rand() > 0.5), task("Share the summary")],
       Math.floor(rand() * 200) * DAY + i * MIN,
+      i % 9 === 0 ? { lane: "doing" } : i % 5 === 0 ? { lane: "done" } : {},
     );
   });
   const trash = Array.from({ length: 200 }, (_, i) => trashItem(`ht${i}`, `Deleted note ${i + 1}`, shelves[i % 40].name, "Agenda · Decisions", (i % 29) * DAY + HOUR));
@@ -256,7 +257,27 @@ function priority(): Dataset {
   };
 }
 
+function board(): Dataset {
+  const txt: Partial<NoteItem> = { format: "txt" };
+  return {
+    shelves: [shelf("Work"), shelf("Side project"), shelf("Home"), shelf("Uncategorized")],
+    notes: [
+      note("b1", "Launch checklist", "Work", [task("Write release notes", true), task("Record the demo", true), task(`Update screenshots ${due(1)} #release`), task("Tag v1.3")], 20 * MIN, { lane: "doing" }),
+      note("b2", "Hiring loop: backend", "Work", [task(`Send the take-home ${due(0)} !high`), line("Panel: Mina, Tanvir.")], 2 * HOUR, { lane: "doing" }),
+      note("b3", "Standup", "Work", [line("Yesterday: fixed the ordered-list bug."), line("Today: the Board layout.")], 30 * MIN),
+      note("b4", "Q3 planning", "Work", [line("Themes: speed, sync, the Board."), task("Collect estimates #planning")], 5 * HOUR),
+      note("b5", "Shopping list", "Home", [line("batteries (AA)"), line("light bulbs"), line("a new kettle")], 7 * HOUR, txt),
+      note("b6", "Release notes v1.2.6", "Work", [task("Low-end mode", true), task("FLIP animations", true), task("GVFS guard", true)], 3 * DAY, { lane: "done" }),
+      note("b7", "Bug bash", "Work", [task("Sheet resize on 125%", true), task("Dock pill flicker", true)], 4 * DAY, { lane: "done" }),
+      note("b8", "Beta feedback", "Side project", [task("Group by shelf"), task("Reply to everyone #beta")], 2 * DAY, { lane: "blocked" }),
+      note("b9", "Landing page copy", "Side project", [line("Plain notes, on a grid, in files you own."), task("Pricing FAQ")], 1 * HOUR, { lane: "doing" }),
+    ],
+    trash: [],
+    activity: activityFor(30, (i) => (i % 4 === 0 ? 0 : 2 + (i % 3))),
+  };
+}
+
 export function dataset(name: DatasetName): Dataset {
   lineSeq = 0;
-  return { demo, worst, empty, one, huge, priority }[name]();
+  return { demo, worst, empty, one, huge, priority, board }[name]();
 }

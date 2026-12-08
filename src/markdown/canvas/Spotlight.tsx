@@ -20,6 +20,8 @@ interface SpotlightProps {
   onOverview: () => void;
   onSettings: () => void;
   onDock: () => void;
+  canvasLayout?: "shelf" | "board";
+  onToggleLayout?: () => void;
 }
 
 /** Markdown markers stripped from a line before it is shown as a snippet. */
@@ -115,6 +117,16 @@ export function Spotlight(props: SpotlightProps) {
       ...(props.onToday ? [{ key: "today", label: "today's note", lead: "@", keys: "Ctrl+D", run: props.onToday }] : []),
       { key: "new-note", label: "new note", lead: "+", keys: "Ctrl+N", run: props.onNewNote },
       { key: "new-shelf", label: "new shelf", lead: "■", run: props.onNewShelf },
+      ...(props.onToggleLayout
+        ? [
+            {
+              key: "layout",
+              label: props.canvasLayout === "board" ? "by shelf" : "board",
+              lead: props.canvasLayout === "board" ? "≡" : "▥",
+              run: props.onToggleLayout,
+            },
+          ]
+        : []),
       { key: "overview", label: "overview", lead: "Σ", run: props.onOverview },
       ...(props.onOpenTrash ? [{ key: "trash", label: "trash", lead: "⌫", run: props.onOpenTrash }] : []),
       { key: "dock", label: "shrink to the dock", lead: "↘", keys: "Ctrl+J", run: props.onDock },

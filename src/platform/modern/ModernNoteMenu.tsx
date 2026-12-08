@@ -10,6 +10,8 @@ import {
   TrashIcon as Trash2,
   ArrowUUpLeftIcon as Undo2,
 } from "@phosphor-icons/react";
+import { BOARD_LANES, type BoardLane } from "../../lib/boardLanes";
+import { cx } from "../../lib/text";
 
 interface ModernNoteMenuProps {
   x: number;
@@ -23,19 +25,41 @@ interface ModernNoteMenuProps {
   onCopy?: () => void;
   onCopyText?: () => void;
   onDelete: () => void;
+  /** Present only while the Board is visible for non-settled vault notes. */
+  lane?: BoardLane;
+  unknownLane?: string | null;
+  isTextNote?: boolean;
+  onSelectLane?: (lane: BoardLane) => void;
 }
 
 const WIDTH = 210;
+const BOARD_WIDTH = 240;
 const ITEM_HEIGHT = 32;
 /** The menu's padding and border, and the line above Delete. */
 const MENU_CHROME = 19;
 
 /** Right-click on a note: open, settle, file or delete it. */
-export function ModernNoteMenu({ x, y, settled, onClose, onOpen, onOpenFull, onToggleSettled, onMove, onCopy, onCopyText, onDelete }: ModernNoteMenuProps) {
+export function ModernNoteMenu({
+  x,
+  y,
+  settled,
+  onClose,
+  onOpen,
+  onOpenFull,
+  onToggleSettled,
+  onMove,
+  onCopy,
+  onCopyText,
+  onDelete,
+  lane,
+  unknownLane,
+  isTextNote = false,
+  onSelectLane,
+}: ModernNoteMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    menuRef.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    menuRef.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         // Only the menu closes, not the sheet or dock panel behind it.
@@ -44,7 +68,7 @@ export function ModernNoteMenu({ x, y, settled, onClose, onOpen, onOpenFull, onT
       }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
-      const items = [...(menuRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+      const items = [...(menuRef.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
       const at = items.indexOf(document.activeElement as HTMLElement);
       items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
     };
@@ -56,14 +80,54 @@ export function ModernNoteMenu({ x, y, settled, onClose, onOpen, onOpenFull, onT
     onClose();
     fn();
   };
-  const left = Math.max(8, Math.min(x, window.innerWidth - WIDTH - 8));
-  const items = 3 + [onOpenFull, onToggleSettled, onCopy, onCopyText].filter(Boolean).length;
+  const showLane = Boolean(onSelectLane && lane);
+  const menuWidth = showLane ? BOARD_WIDTH : WIDTH;
+  const laneRows = showLane ? (isTextNote ? 3 : 2) : 0;
+  const left = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
+  const items = 3 + laneRows + [onOpenFull, onToggleSettled, onCopy, onCopyText].filter(Boolean).length;
   const top = Math.max(8, Math.min(y, window.innerHeight - items * ITEM_HEIGHT - MENU_CHROME - 8));
 
   return createPortal(
     <>
       <div className="fixed inset-0 z-[90]" onMouseDown={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())} />
-      <div ref={menuRef} role="menu" className="ui-menu" style={{ position: "fixed", left, top, width: WIDTH, zIndex: 95, transformOrigin: "top left" }}>
+      <div ref={menuRef} role="menu" className="ui-menu" style={{ position: "fixed", left, top, width: menuWidth, zIndex: 95, transformOrigin: "top left" }}>
+        {showLane && onSelectLane && lane && (
+          <div role="group" aria-label="Lane" className="board-menu-group">
+            {unknownLane && !isTextNote && (
+              <div className="board-menu-caption">Lane · “{unknownLane}” in the file</div>
+            )}
+            <div className="board-menu-row">
+              <span className="board-menu-caption !p-0">Lane</span>
+              <div className="board-menu-seg">
+                {BOARD_LANES.map((l) => {
+                  const active = l.id === lane;
+                  return (
+                    <button
+                      key={l.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      aria-disabled={isTextNote || undefined}
+                      data-on={active || undefined}
+                      className={cx("board-menu-seg-btn", isTextNote && "board-menu-disabled")}
+                      onClick={() => {
+                        if (isTextNote) return;
+                        onClose();
+                        if (!active) onSelectLane(l.id);
+                      }}
+                    >
+                      {l.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {isTextNote && (
+              <p className="board-menu-hint">Text notes stay in To do. Switch it to Markdown to move it.</p>
+            )}
+            <div className="mx-2 my-1 h-px bg-[var(--l-border)]" />
+          </div>
+        )}
         <button type="button" role="menuitem" className="ui-menu-item" onClick={run(onOpen)}>
           <PanelRightOpen size={15} />
           Open

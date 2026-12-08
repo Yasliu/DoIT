@@ -10,12 +10,14 @@ import { contentToMarkdown, setMarkdownBaseDir } from "../../lib/format";
 import { applyShortcutSettings, canvasShortcut } from "../../lib/shortcuts";
 import { computeWorkspaceTags } from "../../lib/tags";
 import { toLocalDateKey } from "../../lib/taskDates";
+import { adjacentLane, canMoveToLane, laneOf, unknownWrittenLane, type BoardLane } from "../../lib/boardLanes";
 import { dailyNoteTitle, type NoteTemplate } from "../../lib/templates";
 import { computeWorkspaceOverview } from "../../lib/workspaceOverview";
 import { cleanText } from "../../lib/text";
 import { applyPerformanceProfile, applyThemeSettings, isLinux } from "../../platform";
 import { cn } from "@/lib/utils";
 import { Btn, Menu, Toast, type MenuItem } from "../ui";
+import { BoardView } from "./BoardView";
 import { NewNoteDialog } from "./NewNoteDialog";
 import { NoteGrid } from "./NoteGrid";
 import { noteMenuItems } from "./noteMenu";
@@ -82,6 +84,8 @@ export default function Canvas() {
   const wasSheetOpen = useRef(false);
   const [railOpen, setRailOpen] = useState(true);
   const [toast, setToast] = useState<Toasted | null>(null);
+  const [canvasLayout, setCanvasLayout] = useState<"shelf" | "board">("shelf");
+  const pendingLaneRef = useRef<BoardLane | null>(null);
   const toastTimer = useRef(0);
   const deepLinkUsed = useRef(false);
 
@@ -102,7 +106,15 @@ export default function Canvas() {
       setMarkdownBaseDir(s.storage_path);
       applyShortcutSettings(s);
       applyThemeSettings(s);
+      if (s.canvas_layout === "board" || s.canvas_layout === "shelf") {
+        setCanvasLayout(s.canvas_layout);
+      }
     });
+  }, []);
+
+  const updateCanvasLayout = useCallback((next: "shelf" | "board") => {
+    setCanvasLayout(next);
+    void tauriApi.patchSettings({ canvas_layout: next });
   }, []);
 
   const dismissToast = useCallback(() => {
@@ -204,7 +216,7 @@ export default function Canvas() {
   }, []);
 
   const newNote = useCallback(
-    (shelf?: string, template?: NoteTemplate) => {
+    (shelf?: string, template?: NoteTemplate, lane?: BoardLane) => {
       const target = shelf ?? active ?? shelves.find((s) => s.toLowerCase() !== "uncategorized") ?? shelves[0] ?? "Uncategorized";
       const created = template
         ? workspace.createFromTemplate(
@@ -212,7 +224,10 @@ export default function Canvas() {
             template.content,
             template.id === "daily-plan" ? dailyNoteTitle() : "",
           )
-        : create(target);
+        : create(target, false, lane);
+      if (template && lane && lane !== "todo") {
+        void workspace.moveLane(created.id, lane);
+      }
       setActiveTag(null);
       open(created);
       if (shelf) showShelf(shelf);
@@ -241,10 +256,15 @@ export default function Canvas() {
 
   /** Without a shelf, ask which one; a given shelf creates the note straight away. */
   const requestNewNote = useCallback(
-    (shelf?: string) => {
+    (shelf?: string, lane?: BoardLane) => {
       if (view.kind !== "shelf") showShelf(active);
-      if (!shelf) setDialog("new-note");
-      else newNote(shelf);
+      if (!shelf) {
+        pendingLaneRef.current = lane ?? null;
+        setDialog("new-note");
+      } else {
+        pendingLaneRef.current = null;
+        newNote(shelf, undefined, lane);
+      }
     },
     [newNote, view.kind, active],
   );
@@ -298,6 +318,64 @@ export default function Canvas() {
     [patch, notify],
   );
   const toggleSettled = useCallback((note: NoteItem) => applySettled({ ...note, is_settled: !note.is_settled }), [applySettled]);
+
+  const refuseTextLane = useCallback(
+    (note: NoteItem) => {
+      notify(`“${cleanText(note.title) || "untitled"}” is a text note, so it stays in to do.`, {
+        label: "open",
+        run: () => open(note),
+      });
+    },
+    [notify, open],
+  );
+
+  const moveNoteToLane = useCallback(
+    (note: NoteItem, lane: BoardLane, opts?: { announce?: boolean; focusAfter?: boolean }) => {
+      if (!canMoveToLane(note, lane)) {
+        if (note.format === "txt" && lane !== "todo") refuseTextLane(note);
+        return;
+      }
+      void workspace.moveLane(note.id, lane === "todo" ? null : lane);
+      if (opts?.announce) {
+        const msg =
+          lane === "doing" ? "Moved to doing." : lane === "done" ? "Moved to done." : "Back in to do.";
+        notify(msg);
+      }
+      if (opts?.focusAfter) {
+        requestAnimationFrame(() => {
+          const el = document.querySelector<HTMLElement>(`[data-note-id="${note.id}"]`);
+          el?.focus({ preventScroll: false });
+        });
+      }
+    },
+    [notify, refuseTextLane, workspace],
+  );
+
+  const keyMoveLane = useCallback(
+    (note: NoteItem, delta: -1 | 1) => {
+      const target = adjacentLane(laneOf(note), delta);
+      if (!target) return;
+      moveNoteToLane(note, target, { announce: true, focusAfter: true });
+    },
+    [moveNoteToLane],
+  );
+
+  const settleAllFromDone = useCallback(
+    (doneNotes: NoteItem[]) => {
+      if (doneNotes.length === 0) return;
+      doneNotes.forEach((n) => patch({ ...n, is_settled: true }, true));
+      notify(
+        doneNotes.length === 1
+          ? "Settled 1 note from done. Search still finds it."
+          : `Settled ${doneNotes.length} notes from done. Search still finds them.`,
+        {
+          label: "undo",
+          run: () => doneNotes.forEach((n) => patch({ ...n, is_settled: false }, true)),
+        },
+      );
+    },
+    [notify, patch],
+  );
 
   const toggleItem = useCallback(
     (note: NoteItem, itemId: string) =>
@@ -398,6 +476,46 @@ export default function Canvas() {
     workspace.setActiveNoteId(openFresh?.id ?? null);
   }, [openFresh?.id, workspace]);
 
+  const trackedOpenFormat = useRef<{ id: string; format: string; lane?: string } | null>(null);
+  useEffect(() => {
+    if (!openFresh) {
+      trackedOpenFormat.current = null;
+      return;
+    }
+    const prev = trackedOpenFormat.current;
+    const curFormat = openFresh.format ?? "md";
+    if (prev && prev.id === openFresh.id && prev.format !== "txt" && curFormat === "txt") {
+      const prevNorm = prev.lane?.trim().toLowerCase();
+      if (prevNorm === "doing" || prevNorm === "done") {
+        const savedLane = prev.lane;
+        const noteId = openFresh.id;
+        if (openFresh.lane) {
+          void workspace.moveLane(noteId, null);
+        }
+        notify("Back in to do: text notes have no lane.", {
+          label: "undo",
+          run: () => {
+            const cur = notes.find((n) => n.id === noteId) ?? openFresh;
+            const restored: NoteItem = {
+              ...cur,
+              format: "md",
+              lane: savedLane,
+              last_edited: Date.now(),
+            };
+            patch(restored, true);
+            workspace.bumpSyncVersion(noteId);
+            setOpenNote((p) => (p && p.id === noteId ? restored : p));
+          },
+        });
+      }
+    }
+    trackedOpenFormat.current = {
+      id: openFresh.id,
+      format: curFormat,
+      lane: curFormat === "txt" ? undefined : openFresh.lane,
+    };
+  }, [notes, notify, openFresh, patch, workspace]);
+
   useEffect(() => {
     if (state !== "ready" || dueReminderChecked.current) return;
     dueReminderChecked.current = true;
@@ -431,7 +549,7 @@ export default function Canvas() {
     open: drawerDocked,
     closing: isClosingOverlay,
     disabled: isVertical || isNoteMaximized,
-    layoutKey: `${view.kind}:${railOpen}:${drawerWidth}:${isResizingSheet}`,
+    layoutKey: `${view.kind}:${canvasLayout}:${railOpen}:${drawerWidth}:${isResizingSheet}`,
   });
 
 
@@ -457,6 +575,15 @@ export default function Canvas() {
     const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
     setShelfMenu({ x: event.clientX || r.left, y: event.clientY || r.bottom, shelf });
   };
+
+  const openNoteMenu = useCallback((event: React.MouseEvent, note: NoteItem) => {
+    if (event.clientX === 0 && event.clientY === 0) {
+      const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      setNoteMenu({ x: r.left + 16, y: r.top + 32, note });
+      return;
+    }
+    setNoteMenu({ x: event.clientX, y: event.clientY, note });
+  }, []);
 
   // Stable, so the memoized index doesn't render again for every key typed in a note.
   const indexHandlers = useStableHandlers({
@@ -559,6 +686,34 @@ export default function Canvas() {
                   try again
                 </Btn>
               </div>
+            ) : view.kind === "shelf" && canvasLayout === "board" ? (
+              <BoardView
+                notes={deskNotes}
+                shelves={shelves}
+                active={activeTag ? null : active}
+                activeTag={activeTag}
+                loading={state === "loading"}
+                openId={openFresh?.id ?? null}
+                onLayoutChange={updateCanvasLayout}
+                onSelectTag={toggleTagFilter}
+                onOpen={(note, _rect, maximize) => open(note, maximize)}
+                onToggleItem={toggleItem}
+                onContextMenu={openNoteMenu}
+                onToggleSettled={toggleSettled}
+                onNewNote={(lane) => requestNewNote(active ?? undefined, lane)}
+                onSettleAll={settleAllFromDone}
+                onMoveLane={(note, lane) => moveNoteToLane(note, lane)}
+                onKeyMoveLane={keyMoveLane}
+                onMoveShelf={(note, shelf, copy) => {
+                  if (copy) {
+                    workspace.copyNote(note, shelf);
+                    notify(`Copied to ${shelf}.`);
+                  } else {
+                    void moveCategory(note.id, shelf);
+                  }
+                }}
+                onRefuseText={refuseTextLane}
+              />
             ) : (
               <NoteGrid
                 notes={view.kind === "settled" ? settledNotes : deskNotes}
@@ -567,6 +722,7 @@ export default function Canvas() {
                 settledView={view.kind === "settled"}
                 activeTag={activeTag}
                 onSelectTag={toggleTagFilter}
+                onLayoutChange={view.kind === "settled" ? undefined : updateCanvasLayout}
                 onToggleSettled={toggleSettled}
                 loading={state === "loading"}
                 collapsed={view.kind === "settled" ? NOTHING_COLLAPSED : collapsed}
@@ -581,7 +737,7 @@ export default function Canvas() {
                 }}
                 onShelfMenu={openShelfMenu}
                 onReorderNotes={(shelf, activeId, overId) => reorderNote(shelf, activeId, overId)}
-                onContextMenu={(event, note) => setNoteMenu({ x: event.clientX, y: event.clientY, note })}
+                onContextMenu={openNoteMenu}
               />
             )}
           </main>
@@ -677,10 +833,26 @@ export default function Canvas() {
         <Menu
           at={{ x: noteMenu.x, y: noteMenu.y }}
           onClose={() => setNoteMenu(null)}
+          footer={
+            view.kind === "shelf" && canvasLayout === "board" && !noteMenu.note.is_settled && noteMenu.note.format === "txt" ? (
+              <div className="tm-rule-t mt-1 px-[1.5ch] pt-2 text-[11px] leading-snug text-graph-muted">
+                Text notes stay in to do. Switch it to md to move it.
+              </div>
+            ) : undefined
+          }
           items={noteMenuItems({
             settled: !!noteMenu.note.is_settled,
             onOpen: () => open(noteMenu.note),
             onOpenFull: () => open(noteMenu.note, true),
+            boardLane:
+              view.kind === "shelf" && canvasLayout === "board" && !noteMenu.note.is_settled
+                ? {
+                    current: laneOf(noteMenu.note),
+                    isText: noteMenu.note.format === "txt",
+                    unknown: unknownWrittenLane(noteMenu.note),
+                    onPick: (lane) => moveNoteToLane(noteMenu.note, lane, { announce: true, focusAfter: true }),
+                  }
+                : undefined,
             onToggleSettled: noteMenu.note.source_path ? undefined : () => toggleSettled(noteMenu.note),
             onMove: () => setShelfAction({ kind: "move", note: noteMenu.note }),
             onCopy: () => setShelfAction({ kind: "copy", note: noteMenu.note }),
@@ -764,6 +936,11 @@ export default function Canvas() {
           onOverview={() => setView({ kind: "overview" })}
           onSettings={() => setView({ kind: "settings" })}
           onDock={toDock}
+          canvasLayout={canvasLayout}
+          onToggleLayout={() => {
+            if (view.kind !== "shelf") showShelf(null);
+            updateCanvasLayout(canvasLayout === "board" ? "shelf" : "board");
+          }}
         />
       )}
       {dialog === "new-note" && (
@@ -772,15 +949,23 @@ export default function Canvas() {
           current={active}
           userTemplates={workspace.userTemplates}
           onDeleteTemplate={(id) => void workspace.deleteUserTemplate(id)}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            pendingLaneRef.current = null;
+            setDialog(null);
+          }}
           onCreate={(shelf, created, template) => {
+            const lane = pendingLaneRef.current ?? undefined;
+            pendingLaneRef.current = null;
             setDialog(null);
             void (async () => {
               if (created) await createCategory(shelf);
-              newNote(shelf, template);
+              newNote(shelf, template, lane);
             })();
           }}
-          onImportFile={(shelf, created) => void importFileInto(shelf, created)}
+          onImportFile={(shelf, created) => {
+            pendingLaneRef.current = null;
+            void importFileInto(shelf, created);
+          }}
         />
       )}
       {dialog === "new-shelf" && (

@@ -32,6 +32,18 @@ pub fn update_note_category(
 }
 
 #[tauri::command]
+pub fn update_note_lane(
+    id: String,
+    lane: Option<String>,
+    storage: State<'_, StorageManager>,
+    app: AppHandle,
+) -> Result<NoteItem, String> {
+    let updated = storage.update_lane(&id, lane)?;
+    let _ = app.emit("note-saved", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
 pub fn update_note_coordinates(
     id: String,
     coords: GridCoordinates,

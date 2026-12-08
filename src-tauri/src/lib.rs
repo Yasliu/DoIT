@@ -129,6 +129,7 @@ pub fn run() {
             commands::notes::get_notes,
             commands::notes::save_note,
             commands::notes::update_note_category,
+            commands::notes::update_note_lane,
             commands::notes::update_note_coordinates,
             commands::notes::delete_note,
             commands::notes::get_shelves,

@@ -72,6 +72,9 @@ pub struct NoteItem {
     /// Put away: hidden from the canvas and the shelves, still found by search.
     #[serde(default)]
     pub is_settled: Option<bool>,
+    /// Board lane written in frontmatter ("doing" | "done" | preserved unknown value; None is To do).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
     /// Source file format: "md" (default) or "txt"
     #[serde(default)]
     pub format: Option<String>,
@@ -179,6 +182,9 @@ pub struct AppSettings {
     /// Performance tier preference: `"auto"` (or None), `"low"` (force low-end optimizations), or `"high"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub performance_mode: Option<String>,
+    /// Canvas arrangement: `"shelf"` (default when None) or `"board"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_layout: Option<String>,
 }
 
 fn default_dock_on_close() -> bool {
@@ -279,6 +285,7 @@ impl Default for AppSettings {
             shelves: None,
             due_reminders: None,
             performance_mode: None,
+            canvas_layout: None,
         }
     }
 }
@@ -526,6 +533,13 @@ impl NoteItem {
         if self.is_settled == Some(true) {
             md.push_str("is_settled: true\n");
         }
+        if let Some(ref lane) = self.lane {
+            let lane_clean = clean_yaml_scalar(lane);
+            let trimmed = lane_clean.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("todo") {
+                md.push_str(&format!("lane: \"{}\"\n", trimmed.replace('\n', " ")));
+            }
+        }
         if !self.media_urls.is_empty() {
             let combined = self.media_urls.join("|||");
             md.push_str(&format!("media_urls: \"{}\"\n", combined));
@@ -682,6 +696,11 @@ impl NoteItem {
             is_collapsed: Some(false),
             is_pinned: Some(flag("is_pinned")),
             is_settled: Some(flag("is_settled") || settled_by_name),
+            lane: if ext == "md" {
+                fm.get("lane").map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+            } else {
+                None
+            },
             format: Some(ext.to_string()),
             source_path: None,
             external_header: None,
@@ -882,6 +901,7 @@ mod tests {
             is_collapsed: Some(false),
             is_pinned: Some(false),
             is_settled: None,
+            lane: None,
             format: None,
             source_path: None,
             external_header: None,
@@ -903,6 +923,26 @@ mod tests {
         assert_eq!(note.title, "Standard Jekyll Post");
         assert_eq!(note.content[0].text, "Hello world from standard markdown");
         assert_eq!(note.format.as_deref(), Some("md"));
+    }
+
+    #[test]
+    fn board_lane_roundtrips_omits_todo_and_preserves_unknown_values() {
+        let doing = "---\ntitle: Feature\nlane: \"Doing\"\n---\nBody\n";
+        let n1 = NoteItem::from_file(doing, "feature", "md", 10);
+        assert_eq!(n1.lane.as_deref(), Some("Doing"));
+        assert!(n1.to_markdown(0).contains("lane: \"Doing\"\n"));
+
+        let blocked = "---\ntitle: Waiting\nlane: blocked\n---\nBody\n";
+        let n2 = NoteItem::from_file(blocked, "waiting", "md", 10);
+        assert_eq!(n2.lane.as_deref(), Some("blocked"));
+        assert!(n2.to_markdown(0).contains("lane: \"blocked\"\n"));
+
+        let mut todo_note = n2.clone();
+        todo_note.lane = None;
+        assert!(!todo_note.to_markdown(0).contains("lane:"));
+
+        let txt_note = NoteItem::from_file("just text", "plain", "txt", 10);
+        assert_eq!(txt_note.lane, None);
     }
 
     #[test]

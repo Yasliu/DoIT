@@ -28,6 +28,8 @@ interface NoteTileProps {
   /** Settles the note, or brings a settled one back. */
   onToggleSettled?: (note: NoteItem) => void;
   onSelectTag?: (tag: string) => void;
+  /** Board view: Alt+ArrowLeft / Alt+ArrowRight moves a focused note across lanes. */
+  onMoveLane?: (note: NoteItem, delta: -1 | 1) => void;
 }
 
 function NoteTileComponent({
@@ -43,6 +45,7 @@ function NoteTileComponent({
   onContextMenu,
   onToggleSettled,
   onSelectTag,
+  onMoveLane,
 }: NoteTileProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const density = densityOf(note);
@@ -73,6 +76,13 @@ function NoteTileComponent({
         onContextMenu?.(event, note);
       }}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (onMoveLane && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+          event.preventDefault();
+          event.stopPropagation();
+          onMoveLane(note, event.key === "ArrowLeft" ? -1 : 1);
+          return;
+        }
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onOpen(note, event.currentTarget.getBoundingClientRect());

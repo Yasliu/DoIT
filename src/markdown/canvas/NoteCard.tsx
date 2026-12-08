@@ -26,6 +26,8 @@ interface NoteCardProps {
   /** Settles the note, or brings a settled one back. */
   onToggleSettled?: (note: NoteItem) => void;
   onSelectTag?: (tag: string) => void;
+  /** Board view: Alt+ArrowLeft / Alt+ArrowRight moves a focused note across lanes. */
+  onMoveLane?: (note: NoteItem, delta: -1 | 1) => void;
 }
 
 /**
@@ -41,7 +43,7 @@ function imagesOf(note: NoteItem): string[] {
 }
 
 /** A note on the canvas: its title on the frame's edge, the rendered note inside, tasks as a bar. */
-function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onOpen, onArm, onToggleItem, onContextMenu, onToggleSettled, onSelectTag }: NoteCardProps) {
+function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onOpen, onArm, onToggleItem, onContextMenu, onToggleSettled, onSelectTag, onMoveLane }: NoteCardProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewEl, setPreviewEl] = useState<HTMLElement | null>(null);
   useFigureMounts(previewEl);
@@ -90,6 +92,12 @@ function NoteCardComponent({ note, pressed, dragging, landed, reorderTarget, onO
       }}
       onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
         if (event.target !== event.currentTarget) return;
+        if (onMoveLane && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+          event.preventDefault();
+          event.stopPropagation();
+          onMoveLane(note, event.key === "ArrowLeft" ? -1 : 1);
+          return;
+        }
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onOpen(note, event.currentTarget.getBoundingClientRect());

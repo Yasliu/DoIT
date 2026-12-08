@@ -512,6 +512,9 @@ impl StorageManager {
         if let Some(ref f) = note.font_family {
             note.font_family = Some(crate::models::clean_yaml_scalar(f));
         }
+        if note.file_extension() == "txt" {
+            note.lane = None;
+        }
 
         let mut lock = self.notes.write().map_err(|e| e.to_string())?;
 
@@ -584,6 +587,41 @@ impl StorageManager {
         }
     }
 
+    /// Moves a note to another Board lane without touching `last_edited`.
+    pub fn update_lane(&self, id: &str, lane: Option<String>) -> Result<NoteItem, String> {
+        let normalized = match lane.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => None,
+            Some(v) if v.eq_ignore_ascii_case("todo") => None,
+            Some(v) if v.eq_ignore_ascii_case("doing") => Some("doing".to_string()),
+            Some(v) if v.eq_ignore_ascii_case("done") => Some("done".to_string()),
+            Some(other) => return Err(format!("Unknown lane: {other}")),
+        };
+        enum Lookup {
+            External(NoteItem),
+            Updated(NoteItem),
+            TxtRefused,
+            Missing,
+        }
+        let outcome = {
+            let mut lock = self.notes.write().map_err(|e| e.to_string())?;
+            match lock.iter_mut().find(|n| n.id == id) {
+                None => Lookup::Missing,
+                Some(existing) if existing.source_path.is_some() => Lookup::External(existing.clone()),
+                Some(existing) if existing.file_extension() == "txt" && normalized.is_some() => Lookup::TxtRefused,
+                Some(existing) => {
+                    existing.lane = normalized;
+                    Lookup::Updated(existing.clone())
+                }
+            }
+        };
+        match outcome {
+            Lookup::External(note) => Ok(note),
+            Lookup::Updated(note) => self.upsert_note(note),
+            Lookup::TxtRefused => Err("Text notes stay in To do.".to_string()),
+            Lookup::Missing => Err("Note not found".to_string()),
+        }
+    }
+
     pub fn update_coordinates(
         &self,
         id: &str,
@@ -653,6 +691,7 @@ impl StorageManager {
             is_collapsed: None,
             is_pinned: None,
             is_settled: None,
+            lane: None,
             format: None,
             source_path: None,
             external_header: None,
@@ -1013,6 +1052,7 @@ fn notes_semantically_equal(a: &NoteItem, b: &NoteItem) -> bool {
         && a.category == b.category
         && a.is_settled.unwrap_or(false) == b.is_settled.unwrap_or(false)
         && a.is_pinned.unwrap_or(false) == b.is_pinned.unwrap_or(false)
+        && a.lane == b.lane
         && a.format == b.format
         && a.font_family == b.font_family
         && a.content.len() == b.content.len()
@@ -1344,6 +1384,45 @@ mod tests {
         );
         assert!(manager.update_settings(patch).is_err());
         assert_eq!(manager.get_settings().unwrap().storage_path, original);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_lane_preserves_last_edited_clears_todo_refuses_txt_and_syncs_external_changes() {
+        let (manager, dir) = manager_in_temp_dir("lane-ops");
+        let notes_dir = dir.join("notes");
+        let ts = 1790812800000i64; // 2026-10-01
+        let expected_date = crate::models::format_date(ts);
+        let md_path = notes_dir.join(format!("Work - Feature - {expected_date} - 0.md"));
+        let txt_path = notes_dir.join(format!("Work - Plain - {expected_date} - 0.txt"));
+        std::fs::write(&md_path, format!("---\nid: \"m1\"\ntitle: \"Feature\"\ncategory: \"Work\"\nlast_edited: {ts}\n---\n\nbody\n")).unwrap();
+        std::fs::write(&txt_path, "plain text").unwrap();
+
+        let _ = manager.sync_external_changes(&[md_path.clone(), txt_path.clone()], &[]);
+        let moved = manager.update_lane("m1", Some("doing".into())).unwrap();
+        assert_eq!(moved.lane.as_deref(), Some("doing"));
+        assert_eq!(moved.last_edited, ts);
+        manager.flush_writes();
+        let disk = std::fs::read_to_string(&md_path).unwrap();
+        assert!(disk.contains("lane: \"doing\"\n"));
+
+        // Moving to To do clears `lane:` from frontmatter without touching `last_edited`.
+        let back = manager.update_lane("m1", Some("todo".into())).unwrap();
+        assert_eq!(back.lane, None);
+        assert_eq!(back.last_edited, ts);
+        manager.flush_writes();
+        assert!(!std::fs::read_to_string(&md_path).unwrap().contains("lane:"));
+
+        // External edit changing only `lane:` is detected by sync_external_changes.
+        std::fs::write(&md_path, format!("---\nid: \"m1\"\ntitle: \"Feature\"\ncategory: \"Work\"\nlast_edited: {ts}\nlane: \"done\"\n---\n\nbody\n")).unwrap();
+        let synced = manager.sync_external_changes(&[md_path], &[]);
+        assert_eq!(synced.updated.len(), 1);
+        assert_eq!(synced.updated[0].lane.as_deref(), Some("done"));
+
+        // `.txt` notes cannot move out of To do.
+        let txt_id = manager.get_all_notes().unwrap().into_iter().find(|n| n.format.as_deref() == Some("txt")).unwrap().id;
+        assert!(manager.update_lane(&txt_id, Some("doing".into())).is_err());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

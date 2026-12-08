@@ -331,7 +331,7 @@ export function useWorkspace() {
   );
 
   const create = useCallback(
-    (category?: string, isTodo = false) => {
+    (category?: string, isTodo = false, lane?: string) => {
       const createdAt = Date.now();
       const note: NoteItem = {
         id: uid("note"),
@@ -343,6 +343,7 @@ export function useWorkspace() {
         font_family: "Instrument Sans",
         is_bold: false,
         is_italic: false,
+        ...(lane && lane !== "todo" ? { lane } : {}),
       };
 
       setNotes((prev) => [note, ...prev]);
@@ -408,6 +409,25 @@ export function useWorkspace() {
     [load],
   );
 
+  const moveLane = useCallback(
+    async (id: string, lane: string | null) => {
+      const stored = !lane || lane === "todo" ? undefined : lane;
+      setNotes((prev) =>
+        prev.map((note) => (note.id === id ? { ...note, lane: stored } : note)),
+      );
+      try {
+        const saved = await tauriApi.updateNoteLane(id, lane);
+        if (saved) {
+          setNotes((prev) => prev.map((note) => (note.id === id ? saved : note)));
+        }
+      } catch (err) {
+        console.error("lane move failed, resyncing", err);
+        void load();
+      }
+    },
+    [load],
+  );
+
   const deleteCategory = useCallback(async (category: string) => {
     if (category.toLowerCase() === "uncategorized") return;
     const lower = category.toLowerCase();
@@ -450,7 +470,7 @@ export function useWorkspace() {
     reloadShelves();
   }, [reloadShelves]);
 
-  /** A copy of `note` on `shelf`, saved as a note of its own. */
+  /** A copy of `note` on `shelf`, saved as a note of its own (always starts in To do). */
   const copyNote = useCallback(
     (note: NoteItem, shelf: string): NoteItem => {
       const copy: NoteItem = {
@@ -459,6 +479,7 @@ export function useWorkspace() {
         category: shelf,
         last_edited: Date.now(),
         grid_coordinates: { x: 0, y: 0, w: 0, h: 0 },
+        lane: undefined,
         source_path: undefined,
         external_header: undefined,
       };
@@ -852,6 +873,7 @@ export function useWorkspace() {
     remove,
     restore,
     moveCategory,
+    moveLane,
     deleteCategory,
     createCategory,
     renameCategory,

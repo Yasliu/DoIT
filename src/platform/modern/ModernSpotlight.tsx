@@ -5,6 +5,7 @@ import {
   FileTextIcon as FileText,
   FolderPlusIcon as FolderPlus,
   HashIcon as Hash,
+  KanbanIcon as Kanban,
   SquaresFourIcon as LayoutGrid,
   SquareHalfBottomIcon as PanelBottomOpen,
   GearIcon as Settings,
@@ -32,6 +33,8 @@ interface ModernSpotlightProps {
   onOverview?: () => void;
   onSettings: () => void;
   onDock: () => void;
+  canvasLayout?: "shelf" | "board";
+  onToggleLayout?: () => void;
 }
 
 /** Markdown markers stripped from a line before it is shown as a snippet. */
@@ -144,6 +147,16 @@ export function ModernSpotlight(props: ModernSpotlightProps) {
         ...(props.onToday ? [{ key: "today", label: "Today's note", icon: <CalendarDays size={16} />, meta: "Ctrl D", run: props.onToday }] : []),
         { key: "new-note", label: "New note", icon: <SquarePen size={16} />, meta: "Ctrl N", run: props.onNewNote },
         { key: "new-shelf", label: "New shelf", icon: <FolderPlus size={16} />, run: props.onNewShelf },
+        ...(props.onToggleLayout
+          ? [
+              {
+                key: "layout",
+                label: props.canvasLayout === "board" ? "View by shelf" : "View as Board",
+                icon: props.canvasLayout === "board" ? <LayoutGrid size={16} /> : <Kanban size={16} />,
+                run: props.onToggleLayout,
+              },
+            ]
+          : []),
         ...(props.onOverview ? [{ key: "overview", label: "Overview", icon: <BarChart3 size={16} />, run: props.onOverview }] : []),
         ...(props.onOpenTrash ? [{ key: "trash", label: "Trash", icon: <Trash2 size={16} />, run: props.onOpenTrash }] : []),
         { key: "dock", label: "Switch to Docking Mode", icon: <PanelBottomOpen size={16} />, meta: "Ctrl J", run: props.onDock },

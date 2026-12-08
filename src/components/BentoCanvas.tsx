@@ -13,6 +13,7 @@ import type { NoteItem } from "../api/tauriBridge";
 import { computeWorkspaceTags, noteHasTag } from "../lib/tags";
 import { cx, longDate, noteMatches, relativeShort } from "../lib/text";
 import { CategoryShelf } from "./CategoryShelf";
+import { LayoutToggle, type CanvasLayout } from "./LayoutToggle";
 import { isModern, text } from "../platform";
 
 interface BentoCanvasProps {
@@ -41,6 +42,7 @@ interface BentoCanvasProps {
   settledView?: boolean;
   activeTag?: string | null;
   onSelectTag?: (tag: string | null) => void;
+  onLayoutChange?: (layout: CanvasLayout) => void;
 }
 
 interface DragState {
@@ -89,6 +91,7 @@ export const BentoCanvas = React.memo(function BentoCanvas({
   settledView = false,
   activeTag = null,
   onSelectTag,
+  onLayoutChange,
 }: BentoCanvasProps) {
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCatName, setNewCatName] = useState("");
@@ -454,6 +457,10 @@ export const BentoCanvas = React.memo(function BentoCanvas({
                 <FolderPlus size={13.5} />
                 <span>{text.newCategory}</span>
               </button>
+            )}
+
+            {!settledView && onLayoutChange && (
+              <LayoutToggle value="shelf" onChange={onLayoutChange} />
             )}
 
             {!settledView && (
