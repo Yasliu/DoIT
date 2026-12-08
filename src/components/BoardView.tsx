@@ -249,10 +249,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
 
   return (
     <div className="relative h-full">
-      <div
-        data-slot="canvas-stage"
-        className="mx-auto flex h-full w-full max-w-[1280px] min-h-0 flex-col px-4 pt-5 sm:px-6"
-      >
+      <div data-slot="canvas-stage" data-board="" className="flex h-full w-full min-h-0 flex-col pt-5">
         <header className="min-w-0">
           <div className="micro">{longDate(Date.now())}</div>
           <h1 data-slot="page-title" className="mt-2.5 text-[32px] font-medium leading-[1.04] tracking-[-0.04em] text-ink-1">

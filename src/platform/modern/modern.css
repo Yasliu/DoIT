@@ -226,9 +226,11 @@ html[data-design="modern"] .chassis {
 }
 /* Linux draws the frame of its undecorated window; Windows 11 rounds and borders it itself, and a
    second frame inside would double up. Rounded by painting, never by clipping: overflow:hidden with
-   a radius makes WebKit mask every layer under it each frame, which halved the scrolling frame rate. */
+   a radius makes WebKit mask every layer under it each frame, which halved the scrolling frame rate.
+   The canvas and the open note run to the bottom and right edges, so only the top corners round
+   (as GTK3 windows do); a rounded bottom corner would need that clip. */
 html[data-design="modern"][data-platform="linux"]:not([data-maximized]) .chassis {
-  border-radius: var(--r-xl);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
   border: 1px solid var(--line-strong);
   overflow: visible;
 }
@@ -236,7 +238,7 @@ html[data-design="modern"][data-platform="windows"]:not([data-maximized]) .chass
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 html[data-design="modern"][data-platform="linux"]:not([data-maximized]) .ui-sidebar {
-  border-radius: calc(var(--r-xl) - 1px) 0 0 calc(var(--r-xl) - 1px);
+  border-radius: calc(var(--r-xl) - 1px) 0 0 0;
 }
 html[data-design="modern"][data-opaque-window] .chassis,
 html[data-design="modern"][data-opaque-window] .ui-sidebar {
@@ -655,11 +657,21 @@ html[data-design="modern"] .done-line {
 
 /* ---------- note sheet ---------- */
 
+/* The open note is a flush panel at the window's edge, set off from the canvas by one hairline:
+   on its left beside the canvas, on its top below it, none when maximized. */
 html[data-design="modern"] [data-slot="note-sheet"] {
-  border-radius: var(--r-2xl);
+  border-radius: 0;
   background-color: var(--l-surface);
-  border: 1px solid var(--edge-float);
-  box-shadow: var(--shadow-pop);
+  border: 0;
+}
+html[data-design="modern"] [data-slot="sheet-dock"] [data-slot="note-sheet"].glass-sheet {
+  box-shadow: none !important;
+}
+html[data-design="modern"] [data-slot="sheet-dock"][data-mode="side"] [data-slot="note-sheet"] {
+  border-left: 1px solid var(--l-border);
+}
+html[data-design="modern"] [data-slot="sheet-dock"][data-mode="below"] [data-slot="note-sheet"] {
+  border-top: 1px solid var(--l-border);
 }
 html[data-design="modern"] .sheet-scrim {
   background-color: rgb(0 0 0 / 0.32);
@@ -2811,6 +2823,21 @@ html[data-design="modern"] .drag-ghost[data-refused] {
     animation: none;
   }
 }
+/* The Board spans the canvas edge to edge: the header keeps the stage's side padding, and the lane
+   row reaches through it to the sidebar and the window's right edge. The first lane pads its own
+   start so its cards line up with the title. */
+html[data-design="modern"] [data-slot="canvas-stage"][data-board] {
+  --stage-pad: 24px;
+  padding-inline: var(--stage-pad);
+}
+@media (max-width: 639px) {
+  html[data-design="modern"] [data-slot="canvas-stage"][data-board] {
+    --stage-pad: 16px;
+  }
+}
+html[data-design="modern"] .board-a-lane:first-child :is(.board-lane-head, .board-a-body) {
+  padding-left: var(--stage-pad, 16px);
+}
 /* Flat columns under one top rule, divided by hairlines that run from the rule to the bottom of the
    view and stay put while a lane scrolls. The rule sits on the row, so it doesn't scroll sideways.
    No sibling combinators: the low-end rules ban a bare `*` after `+` or `~`, so the divider goes on
@@ -2821,6 +2848,7 @@ html[data-design="modern"] .board-a-row {
   flex: 1 1 0;
   min-height: 0;
   margin-top: 16px;
+  margin-inline: calc(-1 * var(--stage-pad, 0px));
   border-top: 1px solid var(--l-border);
   overflow-x: auto;
   overflow-y: hidden;

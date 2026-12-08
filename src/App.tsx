@@ -810,7 +810,8 @@ export default function App() {
           updateStatus={update.state.status}
         />
 
-        <div className={cx("relative min-h-0 flex-1 px-3 pb-3", isVerticalMode ? "flex flex-col" : "flex")}>
+        {/* The canvas and the open note run to the window's edges; a hairline divides them. */}
+        <div className={cx("relative min-h-0 flex-1", isVerticalMode ? "flex flex-col" : "flex")}>
               <main
                 ref={canvasRef}
                 style={{
@@ -988,15 +989,16 @@ export default function App() {
               {/* Editor drawer: reserves space once in Frame 0 while canvas glides in lockstep via GPU FLIP. */}
               <aside
                 data-slot="sheet-dock"
+                data-mode={isNoteMaximized || isMaxClosing ? "max" : isVerticalMode ? "below" : "side"}
                 className={cx(
                   isMaxClosing
-                    ? "absolute top-0 bottom-3 left-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
+                    ? "absolute inset-0 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
                     : isNoteMaximized
                       ? "relative min-h-0 min-w-0 overflow-hidden shrink-0 flex-1 w-full h-full"
                       : isClosingOverlay
                         ? isVerticalMode
-                          ? "absolute left-3 right-3 bottom-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
-                          : "absolute top-0 bottom-3 right-3 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
+                          ? "absolute left-0 right-0 bottom-0 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
+                          : "absolute top-0 bottom-0 right-0 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
                         : cx("relative min-h-0 min-w-0 overflow-hidden shrink-0", sheetClosing && "pointer-events-none"),
                 )}
                 style={{
@@ -1026,8 +1028,6 @@ export default function App() {
                             ? "54vh"
                             : 0
                           : "100%",
-                  marginLeft: !isVerticalMode && !isNoteMaximized && !isMaxClosing && !isClosingOverlay && drawerDocked ? 12 : 0,
-                  marginTop: isVerticalMode && !isNoteMaximized && !isMaxClosing && !isClosingOverlay && drawerDocked ? 12 : 0,
                   transition: "none",
                 }}
               >
