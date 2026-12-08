@@ -342,7 +342,7 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
                     "due": {
                         "type": "string",
                         "enum": ["overdue", "today", "upcoming", "later", "none", "any"],
-                        "description": "Filter by due bucket."
+                        "description": "Filter by due group: overdue, today, upcoming (the next 7 days), later, none, or any."
                     },
                     "shelf": { "type": "string", "description": "Filter by shelf name." },
                     "note_id": { "type": "string", "description": "Filter to one note id." },
@@ -366,7 +366,7 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
             json!({
                 "name": "create_note",
                 "title": "Create note",
-                "description": "Creates a Markdown note on an existing shelf (or Uncategorized when omitted), expanding natural date words on task lines.",
+                "description": "Creates a Markdown note on an existing shelf (or Uncategorized when omitted), expanding date words on task lines.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -430,7 +430,7 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
             json!({
                 "name": "set_lane",
                 "title": "Set Board lane",
-                "description": "Moves an unsettled Markdown note to a Board lane (todo, doing, or done) without modifying last_edited.",
+                "description": "Moves a note to a Board lane: todo, doing, or done. A note stays in Done until the user settles it in DoIT. Text notes have no lane and stay in To do. Moving a note never ticks its tasks and doesn't change when it was last edited.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -791,6 +791,19 @@ mod tests {
         }
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(tool(&ctx, false, "list_notes", json!({}))["total"], 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tool_descriptions_use_the_glossary_and_say_what_set_lane_leaves_alone() {
+        let (ctx, dir) = temp_ctx("descriptions");
+        let tools = call(&ctx, false, "tools/list", json!({}))["result"]["tools"].clone();
+        let text = tools.to_string().to_lowercase();
+        assert!(!text.contains("bucket") && !text.contains("natural"));
+        let set_lane = tools.as_array().unwrap().iter().find(|t| t["name"] == "set_lane").unwrap()["description"].as_str().unwrap();
+        for fact in ["stays in Done until the user settles it", "stay in To do", "never ticks"] {
+            assert!(set_lane.contains(fact), "{fact}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
