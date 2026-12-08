@@ -273,7 +273,8 @@ export default function App() {
 
   const updateCanvasLayout = useCallback((next: CanvasLayout) => {
     setCanvasLayout(next);
-    void tauriApi.patchSettings({ canvas_layout: next });
+    // By shelf is the default, stored as no key at all.
+    void tauriApi.patchSettings({ canvas_layout: next === "board" ? "board" : null });
   }, []);
 
   const newNote = useCallback(

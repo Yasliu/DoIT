@@ -115,7 +115,8 @@ export default function Canvas() {
 
   const updateCanvasLayout = useCallback((next: "shelf" | "board") => {
     setCanvasLayout(next);
-    void tauriApi.patchSettings({ canvas_layout: next });
+    // By shelf is the default, stored as no key at all.
+    void tauriApi.patchSettings({ canvas_layout: next === "board" ? "board" : null });
   }, []);
 
   const dismissToast = useCallback(() => {

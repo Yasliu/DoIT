@@ -176,8 +176,8 @@ export interface AppSettings {
   due_reminders?: boolean;
   /** Low-end GPU/VRAM optimization override: "auto", "low", or "high". */
   performance_mode?: PerformanceMode;
-  /** Canvas layout mode: "shelf" (default) or "board". */
-  canvas_layout?: "shelf" | "board";
+  /** The canvas shows the Board when "board"; By shelf, the default, has no key ("shelf" is read too). */
+  canvas_layout?: "shelf" | "board" | null;
 }
 
 export interface ActivityDayRecord {
