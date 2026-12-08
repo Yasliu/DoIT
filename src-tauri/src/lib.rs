@@ -6,6 +6,7 @@ pub mod platform;
 pub mod storage;
 pub mod updates;
 pub mod window;
+pub mod writing;
 
 use actions::Action;
 use commands::files::{file_from_args, LaunchFile};
@@ -41,6 +42,7 @@ pub fn run() {
 
     let storage_manager = StorageManager::new();
     let activity_store = ActivityStore::load_or_default(ActivityStore::default_path());
+    let writing_service = writing::WritingService::new(writing::WritingService::default_vocab_path());
 
     let argv = std::env::args().collect::<Vec<_>>();
     let launch_file = file_from_args(&argv);
@@ -71,6 +73,7 @@ pub fn run() {
         }))
         .manage(storage_manager)
         .manage(activity_store)
+        .manage(writing_service)
         .manage(LaunchFile(std::sync::Mutex::new(launch_file)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -193,7 +196,11 @@ pub fn run() {
             commands::workspace::empty_trash,
             commands::workspace::list_templates,
             commands::workspace::save_template,
-            commands::workspace::delete_template
+            commands::workspace::delete_template,
+            commands::writing::check_writing,
+            commands::writing::get_vocabulary,
+            commands::writing::add_vocabulary_words,
+            commands::writing::remove_vocabulary_word
         ])
         .build(tauri::generate_context!())
         .expect("error while building DoIT")

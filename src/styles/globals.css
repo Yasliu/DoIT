@@ -1608,3 +1608,27 @@ html:not([data-design="modern"])[data-perf="low"] .glass-sheet {
     inset 0 0 0 1px var(--theme-border),
     0 8px 24px rgba(0, 0, 0, 0.45) !important;
 }
+
+/* ---------- Writing check underlines (overlay, never inside contentEditable) ---------- */
+.writing-underlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+.writing-underline {
+  position: absolute;
+  height: 3px;
+  pointer-events: none;
+  background-color: var(--writing-spell, #f87171);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='3' viewBox='0 0 8 3'%3E%3Cpath d='M0 2 Q2 0 4 2 T8 2' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='3' viewBox='0 0 8 3'%3E%3Cpath d='M0 2 Q2 0 4 2 T8 2' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-size: 8px 3px;
+  mask-size: 8px 3px;
+}
+.writing-underline[data-kind="grammar"] {
+  background-color: var(--writing-grammar, #60a5fa);
+}

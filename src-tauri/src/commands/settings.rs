@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::actions::Slot;
 use crate::models::AppSettings;
@@ -21,8 +21,12 @@ pub fn update_settings(
     storage: State<'_, StorageManager>,
     app: AppHandle,
 ) -> Result<AppSettings, String> {
+    let writing_changed = patch.keys().any(|k| k.starts_with("writing_"));
     let settings = storage.update_settings(patch)?;
     allow_note_images(&app, &storage);
+    if writing_changed {
+        let _ = app.emit("writing-config-changed", ());
+    }
     Ok(settings)
 }
 

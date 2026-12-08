@@ -21,6 +21,7 @@ import {
 } from "../lib/format";
 import { setTaskDueDate } from "../lib/taskDates";
 import { createBodyReader, type BodyReader } from "./bodyReader";
+import { useWritingCheck } from "./useWritingCheck";
 import { uid } from "../lib/text";
 import { listenZoomWheel } from "../lib/zoomWheel";
 
@@ -198,6 +199,14 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
   const [imageMenu, setImageMenu] = useState<{ element: HTMLImageElement; x: number; y: number } | null>(null);
   const [imageEdit, setImageEdit] = useState<{ element: HTMLImageElement; alt: string; src: string; refKey?: string } | null>(null);
   const [tableMenu, setTableMenu] = useState<{ x: number; y: number; cell: HTMLElement } | null>(null);
+  const inputRef = useRef<() => void>(() => {});
+  const writing = useWritingCheck({
+    noteId: note?.id ?? null,
+    enabledForNote: Boolean(note && !rawMode),
+    bodyRef,
+    syncVersion,
+    onMutated: () => inputRef.current(),
+  });
 
   const change = useCallback(
     (patch: Partial<NoteItem>) => {
@@ -212,7 +221,8 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
     if (!body) return;
     body.innerHTML = markdownToHtml(contentToMarkdown(content));
     settleImageBlocks(body);
-  }, []);
+    writing.onBodyRendered();
+  }, [writing.onBodyRendered]);
 
   const refreshFormatting = useCallback(() => {
     setBold(isRichBoldActive());
@@ -296,9 +306,11 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
       change({ content: markdownToContent(markdown, current.content, () => uid("line")) });
       refreshFormatting();
       scrollCaretIntoView(body);
+      writing.onBodyEdited();
     },
-    [change, persistBlobImages, refreshFormatting],
+    [change, persistBlobImages, refreshFormatting, writing.onBodyEdited],
   );
+  inputRef.current = input;
 
   // Fill the body when a note opens or another one replaces it (never while typing in it).
   const attachBody = useCallback(
@@ -312,9 +324,10 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
         renderedKey.current = key;
         node.innerHTML = markdownToHtml(contentToMarkdown(current.content));
         settleImageBlocks(node);
+        writing.onBodyRendered();
       }
     },
-    [],
+    [writing.onBodyRendered],
   );
   useEffect(() => {
     if (!note) {
@@ -630,6 +643,7 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
     setImageEdit,
     tableMenu,
     setTableMenu,
+    writing,
   };
 }
 

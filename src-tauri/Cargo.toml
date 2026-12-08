@@ -32,6 +32,7 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 tauri-plugin-global-shortcut = "2"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+harper-core = { version = "3.2", default-features = false, features = ["concurrent"] }
 
 
 [target.'cfg(windows)'.dependencies]

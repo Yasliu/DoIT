@@ -6,3 +6,4 @@ pub mod notes;
 pub mod settings;
 pub mod window;
 pub mod workspace;
+pub mod writing;

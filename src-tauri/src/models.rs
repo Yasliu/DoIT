@@ -191,6 +191,18 @@ pub struct AppSettings {
     /// The Board's Off the board panel; None is shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lanes_panel: Option<bool>,
+    /// Master switch for offline spelling & grammar underlines (default true when None).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_checks_enabled: Option<bool>,
+    /// Spelling underlines (default true when None).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_check_spelling: Option<bool>,
+    /// Grammar underlines (default true when None).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_check_grammar: Option<bool>,
+    /// Preferred English dialect: `"american"` (default), `"british"`, `"canadian"`, `"australian"`, `"indian"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_dialect: Option<String>,
 }
 
 /// A lane as settings.json stores it: a preset by id, a lane the user made with its name.
@@ -303,6 +315,10 @@ impl Default for AppSettings {
             canvas_layout: None,
             lanes: None,
             lanes_panel: None,
+            writing_checks_enabled: None,
+            writing_check_spelling: None,
+            writing_check_grammar: None,
+            writing_dialect: None,
         }
     }
 }

@@ -110,6 +110,36 @@ export interface QuadrantInfo {
 
 export type PerformanceMode = "auto" | "low" | "high";
 
+export type WritingDialect = "american" | "british" | "canadian" | "australian" | "indian";
+
+export interface WritingBlockInput {
+  block_id: number;
+  text: string;
+  ignored_ranges: Array<[number, number]>;
+}
+
+export interface CheckWritingRequest {
+  blocks: WritingBlockInput[];
+  spelling: boolean;
+  grammar: boolean;
+  dialect?: WritingDialect;
+}
+
+export interface WritingSuggestion {
+  label: string;
+  replacement: string;
+}
+
+export interface WritingLint {
+  block_id: number;
+  start: number;
+  end: number;
+  kind: "spelling" | "grammar";
+  text: string;
+  message: string;
+  suggestions: WritingSuggestion[];
+}
+
 export interface DeviceProfile {
   total_ram_mb: number;
   vram_mb: number | null;
@@ -178,6 +208,14 @@ export interface AppSettings {
   lanes?: SavedLane[] | null;
   /** The Board's Off the board panel; shown when absent. */
   lanes_panel?: boolean | null;
+  /** Offline spelling & grammar underlines (default true). */
+  writing_checks_enabled?: boolean;
+  /** Spelling underlines (default true). */
+  writing_check_spelling?: boolean;
+  /** Grammar underlines (default true). */
+  writing_check_grammar?: boolean;
+  /** English dialect for writing checks (default "american"). */
+  writing_dialect?: WritingDialect;
 }
 
 /** A lane as settings keep it (see `lib/boardLanes`). */
@@ -285,6 +323,15 @@ const SHELVES_KEY = "doit.shelves.v1";
 const ACTIVITY_KEY = "doit.activity.v1";
 const TRASH_KEY = "doit.trash.v1";
 const TEMPLATES_KEY = "doit.templates.v1";
+const VOCAB_KEY = "doit.vocabulary.v1";
+
+export const WRITING_CONFIG_EVENT = "doit:writing-config-changed";
+
+function emitWritingConfigChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(WRITING_CONFIG_EVENT));
+  }
+}
 
 const DEFAULT_ACTIVITY_LOG: ActivityLog = { version: 1, seeded: false, days: {} };
 
@@ -361,14 +408,18 @@ export const tauriApi = {
    * settings object read earlier: another window may have changed a field since.
    */
   async patchSettings(changes: Partial<AppSettings>): Promise<AppSettings> {
+    const writingChanged = Object.keys(changes).some((k) => k.startsWith("writing_"));
     if (isTauri()) {
       try {
-        return await invoke<AppSettings>("update_settings", { patch: changes });
+        const res = await invoke<AppSettings>("update_settings", { patch: changes });
+        if (writingChanged) emitWritingConfigChanged();
+        return res;
       } catch (err) {
       }
     }
     const merged = { ...(await tauriApi.getSettings()), ...changes };
     localStorage.setItem("doit.settings", JSON.stringify(merged));
+    if (writingChanged) emitWritingConfigChanged();
     return merged;
   },
 
@@ -1088,5 +1139,58 @@ export const tauriApi = {
       available: true,
       unavailable_reason: null,
     };
+  },
+
+  async checkWriting(request: CheckWritingRequest): Promise<WritingLint[]> {
+    if (!request.spelling && !request.grammar) return [];
+    if (isTauri()) {
+      return await invoke<WritingLint[]>("check_writing", { request });
+    }
+    return [];
+  },
+
+  async getVocabulary(): Promise<string[]> {
+    if (isTauri()) {
+      return await invoke<string[]>("get_vocabulary");
+    }
+    return readLocal<string[]>(VOCAB_KEY, []);
+  },
+
+  async addVocabularyWords(words: string[]): Promise<string[]> {
+    if (isTauri()) {
+      const next = await invoke<string[]>("add_vocabulary_words", { words });
+      emitWritingConfigChanged();
+      return next;
+    }
+    const existing = readLocal<string[]>(VOCAB_KEY, []);
+    const seen = new Set(existing.map((w) => w.toLowerCase()));
+    const next = [...existing];
+    for (const raw of words) {
+      const trimmed = raw.trim().replace(/\s+/g, " ");
+      if (!trimmed || trimmed.length > 100) continue;
+      const lower = trimmed.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        next.push(trimmed);
+      }
+    }
+    next.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b));
+    writeLocal(VOCAB_KEY, next);
+    emitWritingConfigChanged();
+    return next;
+  },
+
+  async removeVocabularyWord(word: string): Promise<string[]> {
+    const target = word.trim().toLowerCase();
+    if (isTauri()) {
+      const next = await invoke<string[]>("remove_vocabulary_word", { word });
+      emitWritingConfigChanged();
+      return next;
+    }
+    const existing = readLocal<string[]>(VOCAB_KEY, []);
+    const next = existing.filter((w) => w.toLowerCase() !== target);
+    writeLocal(VOCAB_KEY, next);
+    emitWritingConfigChanged();
+    return next;
   },
 };

@@ -68,6 +68,8 @@ html[data-design="modern"] [data-theme] {
   --shadow-knob: 0 1px 2px rgb(0 0 0 / 0.2);
   /* The edge of anything that floats over the page: menus, dialogs, the open note. */
   --edge-float: var(--l-border);
+  --writing-spell: #dc2626;
+  --writing-grammar: #2563eb;
 }
 
 /* Corner radii. Every rounded corner in this layer and in src/platform/modern reads one of these. */
@@ -85,6 +87,8 @@ html[data-design="modern"] {
 html[data-design="modern"][data-appearance="dark"] {
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.02);
+  --writing-spell: #fb7185;
+  --writing-grammar: #60a5fa;
 }
 
 /* Tiles are set apart by a soft halo, not a border. Declared on <html> only: the chassis re-declares
@@ -3242,4 +3246,50 @@ html[data-design="modern"][data-perf="low"] .card {
 }
 html[data-design="modern"][data-perf="low"] .glass-sheet {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.28) !important;
+}
+
+/* Writing suggestions menu */
+html[data-design="modern"] .writing-menu-header {
+  padding: 6px 8px 6px;
+}
+html[data-design="modern"] .writing-menu-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .writing-menu-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--writing-spell);
+}
+html[data-design="modern"] .writing-menu-dot[data-kind="grammar"] {
+  background-color: var(--writing-grammar);
+}
+html[data-design="modern"] .writing-menu-message {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--l-text);
+}
+html[data-design="modern"] .writing-menu-empty {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .writing-vocab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--l-border);
+  background: var(--l-canvas);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--l-text);
 }

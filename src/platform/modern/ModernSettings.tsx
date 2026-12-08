@@ -12,9 +12,10 @@ import {
   ArrowsClockwiseIcon as RefreshCw,
   SparkleIcon as Sparkles,
   SunIcon as Sun,
+  XIcon as X,
 } from "@phosphor-icons/react";
 import { CURRENT_VERSION } from "../../App";
-import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, type McpSetupInfo, settingsChanges, tauriApi } from "../../api/tauriBridge";
+import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, isTauri, type McpSetupInfo, settingsChanges, tauriApi, WRITING_CONFIG_EVENT } from "../../api/tauriBridge";
 import { BLOCKS_STRUCTURE_SHORTCUT_ROWS, TEXT_MARKS_SHORTCUT_ROWS } from "../../lib/shortcuts";
 import { ShortcutField } from "../../components/ShortcutField";
 import { setMarkdownBaseDir } from "../../lib/format";
@@ -22,6 +23,7 @@ import { buildAgentSetupCommands } from "../../lib/mcpSetup";
 import { applyShortcutSettings } from "../../lib/shortcuts";
 import { virtualCloudMountWarning } from "../../lib/storagePath";
 import { cx } from "../../lib/text";
+import { WRITING_DIALECTS, WRITING_DIALECT_LABELS, parseVocabularyInput, writingConfigFromSettings } from "../../lib/writingCheck";
 import {
   applyPerformanceProfile,
   applyThemeSettings,
@@ -78,6 +80,7 @@ const TYPING_SHORTCUTS = [
   { label: "Indent text or nest list lines", keys: "Tab, Shift+Tab" },
   { label: "Move a line with its nested lines", keys: "Alt+↑, Alt+↓" },
   { label: "Link selected text", keys: "Paste a web address" },
+  { label: "Spelling & grammar quick fix", keys: "Ctrl+." },
   { label: "Next table cell", keys: "Tab" },
   { label: "Leave a table", keys: "Enter on an empty row" },
 ];
@@ -177,24 +180,60 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
   const [profile, setProfile] = useState<DeviceProfile | null>(null);
   const [mcpInfo, setMcpInfo] = useState<McpSetupInfo | null>(null);
   const [copiedAgent, setCopiedAgent] = useState<string | null>(null);
+  const [vocab, setVocab] = useState<string[]>([]);
+  const [vocabInput, setVocabInput] = useState("");
+  const [vocabFilter, setVocabFilter] = useState("");
 
   useEffect(() => {
+    let alive = true;
     void tauriApi.getSettings().then((res) => {
+      if (!alive) return;
       setSettings(res);
       setPathInput(res.storage_path);
     });
-    void tauriApi.getDeviceProfile().then(setProfile);
-    void tauriApi.getMcpSetupInfo().then(setMcpInfo).catch(() => undefined);
+    const loadVocab = () => {
+      void tauriApi
+        .getVocabulary()
+        .then((list) => {
+          if (alive) setVocab(list);
+        })
+        .catch(() => undefined);
+    };
+    loadVocab();
+    window.addEventListener(WRITING_CONFIG_EVENT, loadVocab);
+
+    let unlistenWriting: (() => void) | null = null;
+    if (isTauri()) {
+      void import("@tauri-apps/api/event")
+        .then(({ listen }) => listen("writing-config-changed", loadVocab))
+        .then((fn) => {
+          if (alive) unlistenWriting = fn;
+          else fn();
+        })
+        .catch(() => undefined);
+    }
+
+    void tauriApi.getDeviceProfile().then((p) => alive && setProfile(p));
+    void tauriApi.getMcpSetupInfo().then((m) => alive && setMcpInfo(m)).catch(() => undefined);
     void tauriApi
       .shortcutStatus()
-      .then(({ supported, quickNoteError, dockError }) => setShortcuts({ supported, quickNoteError: quickNoteError ?? undefined, dockError: dockError ?? undefined }));
+      .then(({ supported, quickNoteError, dockError }) => {
+        if (alive) setShortcuts({ supported, quickNoteError: quickNoteError ?? undefined, dockError: dockError ?? undefined });
+      });
     void import("@tauri-apps/api/app")
       .then((m) => m.getVersion())
-      .then((v) => setVersion(v === "1.2.3" ? CURRENT_VERSION : v))
+      .then((v) => {
+        if (alive) setVersion(v === "1.2.3" ? CURRENT_VERSION : v);
+      })
       .catch(() => undefined);
     const observer = new MutationObserver(() => setResolvedDark(document.documentElement.dataset.appearance === "dark"));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-appearance"] });
-    return () => observer.disconnect();
+    return () => {
+      alive = false;
+      window.removeEventListener(WRITING_CONFIG_EVENT, loadVocab);
+      unlistenWriting?.();
+      observer.disconnect();
+    };
   }, []);
 
   /** Every control saves as soon as it changes. */
@@ -222,6 +261,30 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
     const updated = { ...settings, performance_mode: mode };
     setSettings(updated);
     void tauriApi.patchSettings({ performance_mode: mode });
+  };
+
+  const writing = writingConfigFromSettings(settings);
+  const filteredVocab = vocabFilter.trim()
+    ? vocab.filter((w) => w.toLowerCase().includes(vocabFilter.trim().toLowerCase()))
+    : vocab;
+
+  const addVocab = async () => {
+    const words = parseVocabularyInput(vocabInput);
+    if (words.length === 0) return;
+    setVocabInput("");
+    try {
+      setVocab(await tauriApi.addVocabularyWords(words));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const removeVocab = async (word: string) => {
+    try {
+      setVocab(await tauriApi.removeVocabularyWord(word));
+    } catch {
+      /* ignore */
+    }
   };
 
   const pathChanged = pathInput.trim() !== "" && pathInput.trim() !== settings.storage_path;
@@ -533,6 +596,139 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
               onChange={(on) => save({ ...settings, due_reminders: on })}
             />
           </Row>
+        </Section>
+
+        <Section title="Writing">
+          <Row
+            label="Spelling & grammar check"
+            hint="Underline spelling and grammar mistakes in Markdown notes. Turn off to hide all underlines."
+          >
+            <Switch
+              label="Spelling & grammar check"
+              on={writing.enabled}
+              onChange={(on) => save({ ...settings, writing_checks_enabled: on })}
+            />
+          </Row>
+          {writing.enabled && (
+            <>
+              <Row label="Spelling underlines" hint="Highlight unrecognized or misspelled words.">
+                <Switch
+                  label="Spelling underlines"
+                  on={writing.spelling}
+                  onChange={(on) => save({ ...settings, writing_check_spelling: on })}
+                />
+              </Row>
+              <Row label="Grammar underlines" hint="Highlight grammar, repetition, and word-choice issues.">
+                <Switch
+                  label="Grammar underlines"
+                  on={writing.grammar}
+                  onChange={(on) => save({ ...settings, writing_check_grammar: on })}
+                />
+              </Row>
+              <Row label="English dialect" hint="Chooses spelling conventions such as color vs. colour.">
+                <div
+                  role="radiogroup"
+                  aria-label="English dialect"
+                  data-slot="segmented"
+                  className="flex rounded-[var(--r-md)] border border-[var(--line-strong)] bg-[var(--l-canvas)] p-0.5"
+                >
+                  {WRITING_DIALECTS.map((value) => {
+                    const on = value === writing.dialect;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => save({ ...settings, writing_dialect: value })}
+                        className={cx(
+                          "relative flex h-7 items-center rounded-[var(--r-sm)] px-2.5 text-[12px] font-medium transition-colors duration-150",
+                          on ? "text-ink-1" : "hover:text-ink-1",
+                        )}
+                      >
+                        {on && (
+                          <motion.span
+                            layoutId="writing-dialect-thumb"
+                            className="ui-segmented-thumb absolute inset-0 rounded-[var(--r-sm)]"
+                            transition={{ type: "spring", duration: 0.3, bounce: 0.1 }}
+                          />
+                        )}
+                        <span className="relative">{WRITING_DIALECT_LABELS[value]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Row>
+              <div className="border-t border-[var(--l-border)] px-4 py-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="text-[13px] font-medium text-ink-1">Custom vocabulary</div>
+                  <span className="text-[11.5px] text-ink-3">
+                    {vocab.length === 1 ? "1 word" : `${vocab.length} words`}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[12px] leading-[18px] text-ink-3">
+                  Words added here won&apos;t be underlined. Separate multiple words with commas.
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={vocabInput}
+                    onChange={(e) => setVocabInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void addVocab();
+                      }
+                    }}
+                    spellCheck={false}
+                    aria-label="Add custom vocabulary word"
+                    placeholder="Add a word or comma-separated list…"
+                    className="h-8 min-w-0 flex-1 rounded-[var(--r-md)] border border-[var(--l-border)] bg-[var(--l-canvas)] px-2.5 font-mono text-[12.5px] text-ink-1 [font-variant-ligatures:none] focus:border-[color-mix(in_oklab,var(--l-focus)_60%,var(--l-border))]"
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={parseVocabularyInput(vocabInput).length === 0}
+                    onClick={() => void addVocab()}
+                  >
+                    Add
+                  </button>
+                </div>
+                {vocab.length > 8 && (
+                  <input
+                    type="text"
+                    value={vocabFilter}
+                    onChange={(e) => setVocabFilter(e.target.value)}
+                    spellCheck={false}
+                    aria-label="Filter custom vocabulary"
+                    placeholder="Filter vocabulary…"
+                    className="mt-2 h-7 w-full rounded-[var(--r-md)] border border-[var(--l-border)] bg-[var(--l-canvas)] px-2.5 text-[12px] text-ink-1 focus:border-[color-mix(in_oklab,var(--l-focus)_60%,var(--l-border))]"
+                  />
+                )}
+                {vocab.length > 0 ? (
+                  <div className="mt-2.5 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                    {filteredVocab.map((word) => (
+                      <span key={word} className="writing-vocab-chip">
+                        <span className="truncate">{word}</span>
+                        <button
+                          type="button"
+                          onClick={() => void removeVocab(word)}
+                          aria-label={`Remove ${word}`}
+                          className="rounded p-0.5 text-ink-3 hover:bg-[var(--hover)] hover:text-ink-1"
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2.5 text-[12px] text-ink-3">
+                    No custom words yet. Right-click an underlined word or press <code className="font-mono text-ink-2">Ctrl+.</code> while writing to add one.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
         </Section>
 
         {agentCmds && (
