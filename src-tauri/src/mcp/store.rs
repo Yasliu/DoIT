@@ -877,6 +877,11 @@ pub fn add_task(
     if trimmed.is_empty() {
         return Err("Task text cannot be empty.".to_string());
     }
+    // A second line would land as a plain line or another task; a leading `- [ ]` would give the
+    // task two checkboxes.
+    if trimmed.contains(['\n', '\r']) || parse_todo_line(trimmed).is_some() {
+        return Err("Give one line of task text, without `- [ ]`.".to_string());
+    }
 
     let due_arg = match due.map(str::trim).filter(|s| !s.is_empty()) {
         Some(d) => {

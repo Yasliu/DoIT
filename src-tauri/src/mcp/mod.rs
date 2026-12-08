@@ -776,4 +776,21 @@ mod tests {
         assert!(fresh.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn add_task_refuses_more_than_one_line_or_its_own_checkbox() {
+        let (ctx, dir) = temp_ctx("one-line");
+        let path = write_note(&dir, "Work - Plan o - 2026-12-01 - 0.md", &note_md("o", ""));
+        let before = std::fs::read(&path).unwrap();
+
+        for text in ["First\nsecond", "First\r\nsecond", "- [ ] Ship it", "- [x] Shipped"] {
+            let refused = tool(&ctx, false, "add_task", json!({ "note_id": "o", "text": text }));
+            assert_eq!(refused["text"], "Give one line of task text, without `- [ ]`.", "{text:?}");
+            let quick = tool(&ctx, false, "add_task", json!({ "text": text }));
+            assert_eq!(quick["isError"], true, "{text:?}");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(tool(&ctx, false, "list_notes", json!({}))["total"], 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
