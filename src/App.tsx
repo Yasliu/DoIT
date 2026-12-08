@@ -452,10 +452,7 @@ export default function App() {
           }
           notify("Moved to To do: text notes have no lane.", {
             label: "Undo",
-            run: () => {
-              patch({ ...n, format: "md", lane: savedLane }, true);
-              workspace.bumpSyncVersion(n.id);
-            },
+            run: () => workspace.restoreMarkdown(n.id, savedLane),
           });
         }
       }

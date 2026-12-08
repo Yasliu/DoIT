@@ -164,3 +164,33 @@ it("re-applies closed-note flag conflicts on disk note and toasts closed-note te
   });
   expect(toasts.some((t) => t.includes("just changed outside DoIT"))).toBe(true);
 });
+
+it("undoing a switch to Text brings back Markdown and the lane, keeping what was typed since", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const line = (text: string) => [{ id: "i0", text, is_todo: false, completed: false }];
+  const note: NoteItem = {
+    id: "n4",
+    title: "Plan",
+    content: line("before the switch"),
+    category: "Work",
+    last_edited: 1,
+    grid_coordinates: { x: 0, y: 0, w: 320, h: 220 },
+    format: "md",
+    lane: "doing",
+  };
+  api.getNotes.mockResolvedValue([note]);
+  let workspace!: Workspace;
+  const Probe = () => {
+    workspace = useWorkspace();
+    return null;
+  };
+  await act(async () => createRoot(document.createElement("div")).render(<Probe />));
+
+  const asText = { ...note, format: "txt", lane: undefined };
+  act(() => workspace.patch(asText));
+  act(() => workspace.patch({ ...asText, content: line("typed in Text mode") }));
+  act(() => void workspace.restoreMarkdown("n4", "doing"));
+
+  const restored = workspace.notes.find((n) => n.id === "n4");
+  expect(restored).toMatchObject({ format: "md", lane: "doing", content: line("typed in Text mode") });
+});

@@ -497,16 +497,8 @@ export default function Canvas() {
         notify("Back in to do: text notes have no lane.", {
           label: "undo",
           run: () => {
-            const cur = notes.find((n) => n.id === noteId) ?? openFresh;
-            const restored: NoteItem = {
-              ...cur,
-              format: "md",
-              lane: savedLane,
-              last_edited: Date.now(),
-            };
-            patch(restored, true);
-            workspace.bumpSyncVersion(noteId);
-            setOpenNote((p) => (p && p.id === noteId ? restored : p));
+            const restored = workspace.restoreMarkdown(noteId, savedLane);
+            if (restored) setOpenNote((p) => (p && p.id === noteId ? restored : p));
           },
         });
       }

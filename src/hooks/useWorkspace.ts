@@ -571,6 +571,22 @@ export function useWorkspace(options?: WorkspaceOptions) {
     [load],
   );
 
+  /**
+   * Undoes a switch to Text that took a note out of its lane: Markdown and the lane come back on
+   * the note as it is now, so anything typed since the switch stays.
+   */
+  const restoreMarkdown = useCallback(
+    (id: string, lane: string | undefined): NoteItem | null => {
+      const current = notesRef.current.find((n) => n.id === id);
+      if (!current) return null;
+      const restored: NoteItem = { ...current, format: "md", lane, last_edited: Date.now() };
+      patch(restored, true);
+      bumpSyncVersion(id);
+      return restored;
+    },
+    [bumpSyncVersion, patch],
+  );
+
   const deleteCategory = useCallback(async (category: string) => {
     if (category.toLowerCase() === "uncategorized") return;
     const lower = category.toLowerCase();
@@ -1018,6 +1034,7 @@ export function useWorkspace(options?: WorkspaceOptions) {
     restore,
     moveCategory,
     moveLane,
+    restoreMarkdown,
     deleteCategory,
     createCategory,
     renameCategory,
