@@ -10,12 +10,14 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+
+use tauri::Emitter;
 
 use crate::models::{
-    compute_note_filename, AppSettings, AppStateData, CategoryInfo, ExternalSyncPayload,
-    FolderImport, GridCoordinates, NoteItem, ScanSummary, TrashItem, UserTemplate,
-    MAX_FILE_SIZE_BYTES,
+    compute_note_filename, content_version, AppSettings, AppStateData, CategoryInfo,
+    ExternalSyncPayload, FolderImport, GridCoordinates, NoteItem, NoteSaveConflictPayload,
+    ScanSummary, TrashItem, UserTemplate, MAX_FILE_SIZE_BYTES,
 };
 
 /// Unlinks a single note file (`.md`, `.markdown` or `.txt`, the kinds DoIT opens) and never
@@ -48,6 +50,7 @@ pub struct StorageManager {
     file_map: Arc<RwLock<HashMap<String, PathBuf>>>,
     tracker: writer::SelfWriteTracker,
     writer: writer::NoteWriter,
+    app_handle: Arc<Mutex<Option<tauri::AppHandle>>>,
 }
 
 impl StorageManager {
@@ -77,7 +80,9 @@ impl StorageManager {
             file_map: Arc::new(RwLock::new(file_map)),
             writer: writer::NoteWriter::new_with_tracker(tracker.clone()),
             tracker,
+            app_handle: Arc::default(),
         };
+        manager.install_conflict_handler();
         if migrating {
             // Shelf order and icons now live in `shelves`; drop the settings they came from.
             if let Ok(mut settings) = manager.settings.write() {
@@ -89,18 +94,66 @@ impl StorageManager {
         manager
     }
 
-    fn resolve_settings_path() -> PathBuf {
+    pub fn attach_app_handle(&self, app: tauri::AppHandle) {
+        if let Ok(mut guard) = self.app_handle.lock() {
+            *guard = Some(app);
+        }
+    }
+
+    fn install_conflict_handler(&self) {
+        let notes_arc = self.notes.clone();
+        let file_map_arc = self.file_map.clone();
+        let app_arc = self.app_handle.clone();
+        self.writer.set_conflict_handler(Arc::new(move |note_id, disk_path, attempted| {
+            let Some(raw) = Self::read_note_file(&disk_path) else {
+                return;
+            };
+            let mut disk_note = Self::normalize_loaded_note(raw);
+            disk_note.id = note_id.clone();
+            if let Ok(mut notes_lock) = notes_arc.write() {
+                if let Some(existing) = notes_lock.iter_mut().find(|n| n.id == note_id) {
+                    *existing = disk_note.clone();
+                } else {
+                    notes_lock.insert(0, disk_note.clone());
+                }
+            }
+            if let Ok(mut map_lock) = file_map_arc.write() {
+                map_lock.insert(note_id.clone(), disk_path);
+            }
+            let app_opt = app_arc.lock().ok().and_then(|g| g.clone());
+            if let Some(app) = app_opt {
+                let _ = app.emit(
+                    "note-save-conflict",
+                    NoteSaveConflictPayload {
+                        note_id,
+                        disk_note,
+                        attempted_note: attempted,
+                    },
+                );
+            }
+        }));
+    }
+
+    pub(crate) fn settings_path_readonly() -> PathBuf {
         if let Some(dir) = crate::platform::config_dir() {
-            let _ = fs::create_dir_all(&dir);
             return dir.join("settings.json");
         }
-
         let mut local = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         local.push("doit_settings.json");
         local
     }
 
-    fn load_settings_from_disk(path: &PathBuf) -> Option<AppSettings> {
+    fn resolve_settings_path() -> PathBuf {
+        let path = Self::settings_path_readonly();
+        if let Some(dir) = path.parent() {
+            if crate::platform::config_dir().is_some() {
+                let _ = fs::create_dir_all(dir);
+            }
+        }
+        path
+    }
+
+    pub(crate) fn load_settings_from_disk(path: &Path) -> Option<AppSettings> {
         if !path.exists() {
             return None;
         }
@@ -135,9 +188,9 @@ impl StorageManager {
         Ok(())
     }
 
-    /// Reads any .md / .txt file into a NoteItem. Never rejects on content: invalid UTF-8 is repaired
-    /// lossily and routed through the defensive sanitizer.
-    fn read_note_file(path: &PathBuf) -> Option<NoteItem> {
+    /// Reads any .md / .txt file into a NoteItem along with its raw disk bytes. Never rejects on
+    /// content: invalid UTF-8 is repaired lossily and routed through the defensive sanitizer.
+    pub(crate) fn read_note_file_with_bytes(path: &Path) -> Option<(NoteItem, Vec<u8>)> {
         if !path.is_file() {
             return None;
         }
@@ -156,12 +209,19 @@ impl StorageManager {
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         let bytes = fs::read(path).ok()?;
+        let version = content_version(&bytes);
         let content = String::from_utf8_lossy(&bytes).into_owned();
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("note");
-        Some(NoteItem::from_file(&content, stem, &ext, modified_ms))
+        let mut note = NoteItem::from_file(&content, stem, &ext, modified_ms);
+        note.file_version = Some(version);
+        Some((note, bytes))
     }
 
-    fn normalize_loaded_note(mut note: NoteItem) -> NoteItem {
+    pub(crate) fn read_note_file(path: &Path) -> Option<NoteItem> {
+        Self::read_note_file_with_bytes(path).map(|(note, _)| note)
+    }
+
+    pub(crate) fn normalize_loaded_note(mut note: NoteItem) -> NoteItem {
         // Eliminate all pre-made categories across versions/updates
         if note.category.eq_ignore_ascii_case("Architecture") || note.category.eq_ignore_ascii_case("Ideas") {
             note.category = "Uncategorized".to_string();
@@ -179,7 +239,7 @@ impl StorageManager {
     }
 
     /// High-speed memory-optimized indexing of all .md / .txt files in the storage directory
-    fn load_markdown_repository(dir: &PathBuf) -> (Vec<NoteItem>, HashMap<String, PathBuf>) {
+    pub(crate) fn load_markdown_repository(dir: &Path) -> (Vec<NoteItem>, HashMap<String, PathBuf>) {
         let mut notes: Vec<NoteItem> = Vec::new();
         let mut file_map = HashMap::new();
 
@@ -507,6 +567,7 @@ impl StorageManager {
             return Ok(note);
         }
         let mut note = note;
+        let expected_version = note.file_version.clone();
         note.title = crate::models::clean_yaml_scalar(&note.title);
         note.category = self.shelf_for(&crate::models::clean_yaml_scalar(&note.category))?;
         if let Some(ref f) = note.font_family {
@@ -515,23 +576,6 @@ impl StorageManager {
         if note.file_extension() == "txt" {
             note.lane = None;
         }
-
-        let mut lock = self.notes.write().map_err(|e| e.to_string())?;
-
-        let mut found = false;
-        for existing in lock.iter_mut() {
-            if existing.id == note.id {
-                *existing = note.clone();
-                found = true;
-                break;
-            }
-        }
-
-        if !found {
-            lock.insert(0, note.clone());
-        }
-
-        drop(lock);
 
         let storage_dir = {
             let settings = self.settings.read().map_err(|e| e.to_string())?;
@@ -561,8 +605,24 @@ impl StorageManager {
             (number, path, own)
         };
         let md_content = if note.file_extension() == "txt" { note.to_plain_text() } else { note.to_markdown(repeated_num) };
+        note.file_version = Some(content_version(md_content.as_bytes()));
 
-        self.writer.write(&note.id, target_path, md_content, previous_path);
+        {
+            let mut lock = self.notes.write().map_err(|e| e.to_string())?;
+            let mut found = false;
+            for existing in lock.iter_mut() {
+                if existing.id == note.id {
+                    *existing = note.clone();
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                lock.insert(0, note.clone());
+            }
+        }
+
+        self.writer.write(&note.id, target_path, md_content, previous_path, expected_version, note.clone());
 
         Ok(note)
     }
@@ -695,6 +755,7 @@ impl StorageManager {
             format: None,
             source_path: None,
             external_header: None,
+            file_version: None,
         });
 
         let trashed = if p.is_file() {
@@ -813,6 +874,8 @@ impl StorageManager {
                         if !notes_semantically_equal(existing, &incoming) {
                             *existing = incoming.clone();
                             changed_content = true;
+                        } else {
+                            existing.file_version = incoming.file_version.clone();
                         }
                     } else {
                         lock.insert(0, incoming.clone());
@@ -1115,7 +1178,9 @@ mod tests {
             file_map: Arc::default(),
             writer: writer::NoteWriter::new_with_tracker(tracker.clone()),
             tracker,
+            app_handle: Arc::default(),
         };
+        manager.install_conflict_handler();
         (manager, dir)
     }
 

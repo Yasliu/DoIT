@@ -84,7 +84,8 @@ function getStoredDrawerWidth(): number {
 }
 
 export default function App() {
-  const workspace = useWorkspace();
+  const notifyRef = useRef<Notify | null>(null);
+  const workspace = useWorkspace({ onNotify: (msg) => notifyRef.current?.(msg) });
   const { notes, shelves, state, create, patch, remove, restore, moveCategory, deleteCategory, createCategory, renameCategory, reorderNote } = workspace;
 
   const canvasRef = useRef<HTMLElement | null>(null);
@@ -159,6 +160,7 @@ export default function App() {
       setToast(null);
     }, 6200);
   }, []);
+  notifyRef.current = notify;
   const update = useAppUpdate(notify);
 
   const originFromCanvas = useCallback((): DOMRect => {

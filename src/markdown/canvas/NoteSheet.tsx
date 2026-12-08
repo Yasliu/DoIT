@@ -140,6 +140,10 @@ export function NoteSheet({
     draftRef.current = { ...draftRef.current, lane: note.lane };
     setDraft(draftRef.current);
   }, [note.lane]);
+  useEffect(() => {
+    if (draftRef.current.file_version === note.file_version) return;
+    draftRef.current = { ...draftRef.current, file_version: note.file_version };
+  }, [note.file_version]);
 
   const external = !!draft.source_path;
   const rawMode = draft.format === "txt";

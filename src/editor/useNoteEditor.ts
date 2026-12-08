@@ -26,6 +26,69 @@ import { listenZoomWheel } from "../lib/zoomWheel";
 
 const NO_CONTENT: ContentItem[] = [];
 
+function captureRichCaret(root: HTMLElement): number | null {
+  const active = document.activeElement;
+  if (!active || !root.contains(active)) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.startContainer)) return null;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    if (node === range.startContainer) {
+      return total + range.startOffset;
+    }
+    total += node.data.length;
+    node = walker.nextNode() as Text | null;
+  }
+  const probe = range.cloneRange();
+  probe.selectNodeContents(root);
+  probe.setEnd(range.startContainer, range.startOffset);
+  return probe.toString().length;
+}
+
+function restoreRichCaret(root: HTMLElement, offset: number): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let remaining = Math.max(0, offset);
+  let last: Text | null = null;
+  let target: { node: Text; offset: number } | null = null;
+
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    last = node;
+    const len = node.data.length;
+    if (remaining <= len) {
+      target = { node, offset: remaining };
+      break;
+    }
+    remaining -= len;
+    node = walker.nextNode() as Text | null;
+  }
+
+  if (!target && last) {
+    target = { node: last, offset: last.data.length };
+  }
+
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  if (target) {
+    range.setStart(target.node, target.offset);
+    range.collapse(true);
+    const editableHost = target.node.parentElement?.closest<HTMLElement>("[contenteditable]") ?? root;
+    editableHost.focus({ preventScroll: true });
+  } else {
+    range.selectNodeContents(root);
+    range.collapse(false);
+    root.focus({ preventScroll: true });
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
 const IMAGE_EXT_MIME: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -260,8 +323,14 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
     }
     const key = `${note.id}:${syncVersion}`;
     if (renderedKey.current !== key) {
+      const sameNote = Boolean(renderedKey.current && renderedKey.current.startsWith(`${note.id}:`));
+      const body = bodyRef.current;
+      const savedOffset = sameNote && body ? captureRichCaret(body) : null;
       renderedKey.current = key;
       render(note.content);
+      if (savedOffset !== null && bodyRef.current) {
+        restoreRichCaret(bodyRef.current, savedOffset);
+      }
     }
   }, [note, syncVersion, render]);
 

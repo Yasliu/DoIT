@@ -13,7 +13,7 @@ import { ShelfIcon } from "../ui/ShelfIcon";
 import { applyShortcutSettings } from "../../lib/shortcuts";
 import { cleanText, titleMatches } from "../../lib/text";
 import { applyThemeSettings } from "../../platform";
-import { Confirm, Frame, Glyph, Menu, type MenuItem } from "../ui";
+import { Confirm, Frame, Glyph, Menu, Btn, type MenuItem } from "../ui";
 import { DockList } from "./DockList";
 
 type Mode = "switching" | "panel" | "pill";
@@ -44,7 +44,29 @@ function dockGrowth(quadrant: { grow_x: "right" | "left" | "center"; grow_y: "do
  * nothing then); expanded it is this panel: a list of notes, or one note open in the editor.
  */
 export function Dock() {
-  const { notes, shelves, patch, create, openOrCreateDailyNote, remove, moveCategory, createCategory } = useWorkspace();
+  const [dockToast, setDockToast] = useState<string | null>(null);
+  const dockToastTimer = useRef(0);
+  const showDockToast = useCallback((msg: string) => {
+    window.clearTimeout(dockToastTimer.current);
+    setDockToast(msg);
+    dockToastTimer.current = window.setTimeout(() => setDockToast(null), 5000);
+  }, []);
+  useEffect(() => () => window.clearTimeout(dockToastTimer.current), []);
+
+  const {
+    notes,
+    shelves,
+    patch,
+    create,
+    openOrCreateDailyNote,
+    remove,
+    moveCategory,
+    createCategory,
+    setActiveNoteId: setWorkspaceActiveNoteId,
+    syncVersions,
+    externalConflicts,
+    resolveExternalConflict,
+  } = useWorkspace({ onNotify: showDockToast });
   const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [movingNote, setMovingNote] = useState<NoteItem | null>(null);
   const [deletingNote, setDeletingNote] = useState<NoteItem | null>(null);
@@ -67,6 +89,10 @@ export function Dock() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const activeNoteIdRef = useRef<string | null>(null);
   activeNoteIdRef.current = activeNoteId;
+  useEffect(() => {
+    setWorkspaceActiveNoteId(activeNoteId);
+    return () => setWorkspaceActiveNoteId(null);
+  }, [activeNoteId, setWorkspaceActiveNoteId]);
   const [history, setHistory] = useState<string[]>([]);
   const visibilityLockRef = useRef(0);
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -107,7 +133,12 @@ export function Dock() {
     if (!activeNote) return;
     patch({ ...activeNote, ...changes, last_edited: Date.now() });
   };
-  const editor = useNoteEditor({ note: activeNote, edit: (changes) => editActive(changes), titleRef });
+  const editor = useNoteEditor({
+    note: activeNote,
+    edit: (changes) => editActive(changes),
+    titleRef,
+    syncVersion: activeNote ? (syncVersions[activeNote.id] ?? 0) : 0,
+  });
   const rawMode = editor.rawMode;
   const zoom = useZoom("doit:dock-zoom", Boolean(activeNoteId) && !editor.previewImage);
 
@@ -414,6 +445,16 @@ export function Dock() {
               </div>
               <div className="tray-note-scroll min-h-0 flex-1 overflow-auto px-[2.5ch] pb-6 pt-5">
                 <div style={zoom.value !== 100 ? { zoom: `${zoom.value}%` } : undefined} className="w-full space-y-3">
+                  {externalConflicts[activeNote.id] && (
+                    <div className="tm-sheet-banner flex-col items-start gap-2" data-tone="warning">
+                      <span>Updated on disk externally. Choose version:</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Btn variant="primary" onClick={() => resolveExternalConflict(activeNote.id, "reload")}>reload</Btn>
+                        <Btn onClick={() => resolveExternalConflict(activeNote.id, "keep")}>keep mine</Btn>
+                        <Btn onClick={() => resolveExternalConflict(activeNote.id, "copy")}>save copy</Btn>
+                      </div>
+                    </div>
+                  )}
                   <input
                     ref={titleRef}
                     type="text"
@@ -465,6 +506,15 @@ export function Dock() {
         </Frame>
 
         <EditorOverlays editor={editor} />
+
+        {dockToast && (
+          <div className="pointer-events-none fixed inset-x-3 bottom-3 z-[120] flex justify-center">
+            <div className="tm-layer graph-frame pointer-events-auto flex items-center gap-[1.5ch] px-[2ch] py-1.5 text-[11.5px] text-foreground">
+              <span>{dockToast}</span>
+              <button type="button" onClick={() => setDockToast(null)} className="text-graph-muted hover:text-foreground">×</button>
+            </div>
+          </div>
+        )}
 
         {shelfMenu && <Menu at={shelfMenu} onClose={() => setShelfMenu(null)} items={shelfItems} activeKey={activeNote?.category} width={200} />}
         {noteMenu && (

@@ -84,6 +84,9 @@ pub struct NoteItem {
     /// Verbatim YAML frontmatter of an external .md file, re-written untouched on save
     #[serde(default)]
     pub external_header: Option<String>,
+    /// FNV-1a 64-bit hex digest of the file's bytes on disk (IPC/memory only, never YAML).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -350,6 +353,23 @@ pub struct ExternalSyncPayload {
     pub added: Vec<NoteItem>,
     pub updated: Vec<NoteItem>,
     pub removed_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NoteSaveConflictPayload {
+    pub note_id: String,
+    pub disk_note: NoteItem,
+    pub attempted_note: NoteItem,
+}
+
+/// Deterministic FNV-1a 64-bit hex hash of a file's raw bytes on disk.
+pub fn content_version(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -704,6 +724,7 @@ impl NoteItem {
             format: Some(ext.to_string()),
             source_path: None,
             external_header: None,
+            file_version: None,
         }
     }
 
@@ -905,6 +926,7 @@ mod tests {
             format: None,
             source_path: None,
             external_header: None,
+            file_version: None,
         };
 
         let md = note.to_markdown(0);

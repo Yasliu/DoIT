@@ -91,6 +91,7 @@ pub fn run() {
                 actions::restore_shortcuts(app.handle(), &settings.quick_note_shortcut, &settings.dock_shortcut);
             }
             window::launch_canvas(app.handle(), app.state::<StorageManager>().get_is_maximized())?;
+            app.state::<StorageManager>().attach_app_handle(app.handle().clone());
             storage::watcher::start(app.handle().clone());
             // Native Windows taskbar notification tray icon
             let show_item = MenuItem::with_id(app, "show", "Open Canvas", true, None::<&str>)?;

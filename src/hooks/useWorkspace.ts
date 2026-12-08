@@ -6,6 +6,7 @@ import {
   ContentItem,
   ExternalSyncPayload,
   NoteItem,
+  NoteSaveConflictPayload,
   ScanSummary,
   Shelf,
   TrashItem,
@@ -24,10 +25,61 @@ import {
   findTodayDailyNote,
   templateMarkdownToContent,
 } from "../lib/templates";
-import { uid } from "../lib/text";
+import { uid, cleanText } from "../lib/text";
 import { isoDay } from "../lib/workspaceOverview";
 
 export type LoadState = "loading" | "ready" | "error";
+
+export interface WorkspaceOptions {
+  onNotify?: (message: string) => void;
+}
+
+function isPlaceOrFlagOnlyChange(base: NoteItem, attempted: NoteItem): boolean {
+  if (base.title !== attempted.title) return false;
+  if ((base.format ?? "md") !== (attempted.format ?? "md")) return false;
+  if (base.font_family !== attempted.font_family) return false;
+  if (Boolean(base.is_bold) !== Boolean(attempted.is_bold)) return false;
+  if (Boolean(base.is_italic) !== Boolean(attempted.is_italic)) return false;
+  if (base.content.length !== attempted.content.length) return false;
+  for (let i = 0; i < base.content.length; i++) {
+    const a = base.content[i];
+    const b = attempted.content[i];
+    if (
+      a.text !== b.text ||
+      Boolean(a.is_todo) !== Boolean(b.is_todo) ||
+      Boolean(a.completed) !== Boolean(b.completed) ||
+      (a.indent ?? "") !== (b.indent ?? "")
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function reapplyPlaceAndFlags(disk: NoteItem, base: NoteItem, attempted: NoteItem): NoteItem {
+  const next: NoteItem = { ...disk };
+  if (
+    base.grid_coordinates?.x !== attempted.grid_coordinates?.x ||
+    base.grid_coordinates?.y !== attempted.grid_coordinates?.y ||
+    base.grid_coordinates?.w !== attempted.grid_coordinates?.w ||
+    base.grid_coordinates?.h !== attempted.grid_coordinates?.h
+  ) {
+    next.grid_coordinates = attempted.grid_coordinates;
+  }
+  if (base.category !== attempted.category) {
+    next.category = attempted.category;
+  }
+  if (Boolean(base.is_settled) !== Boolean(attempted.is_settled)) {
+    next.is_settled = attempted.is_settled;
+  }
+  if (Boolean(base.is_pinned) !== Boolean(attempted.is_pinned)) {
+    next.is_pinned = attempted.is_pinned;
+  }
+  if ((base.lane ?? undefined) !== (attempted.lane ?? undefined)) {
+    next.lane = attempted.lane;
+  }
+  return next;
+}
 
 /**
  * Owns the note graph. Every mutation is applied to the view immediately and
@@ -37,7 +89,9 @@ export type LoadState = "loading" | "ready" | "error";
  * path re-creates it from the in-memory snapshot. Deferring the IPC delete would
  * resurrect the note if the app closed inside the undo window.
  */
-export function useWorkspace() {
+export function useWorkspace(options?: WorkspaceOptions) {
+  const onNotifyRef = useRef(options?.onNotify);
+  onNotifyRef.current = options?.onNotify;
   const [notes, setNotes] = useState<NoteItem[]>([]);
   /** Every shelf in display order, as the backend keeps it (with icon and collapsed state). */
   const [shelfList, setShelfList] = useState<Shelf[]>([]);
@@ -80,6 +134,8 @@ export function useWorkspace() {
   const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
   const [userTemplates, setUserTemplates] = useState<UserTemplate[]>([]);
   const [externalConflicts, setExternalConflicts] = useState<Record<string, NoteItem>>({});
+  const externalConflictsRef = useRef(externalConflicts);
+  externalConflictsRef.current = externalConflicts;
   const [syncVersions, setSyncVersions] = useState<Record<string, number>>({});
 
   const notesRef = useRef<NoteItem[]>([]);
@@ -121,6 +177,18 @@ export function useWorkspace() {
 
   const saveTimers = useRef(new Map<string, number>());
   const pending = useRef(new Map<string, NoteItem>());
+  const pendingBase = useRef(new Map<string, NoteItem>());
+  const lastWriteBase = useRef(new Map<string, { base: NoteItem; at: number }>());
+
+  const cancelPendingSave = useCallback((id: string) => {
+    const timer = saveTimers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      saveTimers.current.delete(id);
+    }
+    pending.current.delete(id);
+    pendingBase.current.delete(id);
+  }, []);
   /**
    * Notes deleted here or in the other window. An editor that still has one open saves its draft
    * as it closes, and that save must not bring the note back. A note the backend hands over again
@@ -178,11 +246,49 @@ export function useWorkspace() {
   /** Drops a deleted note from the view, along with any save of it still waiting. */
   const forget = useCallback((id: string) => {
     removed.current.add(id);
-    window.clearTimeout(saveTimers.current.get(id));
-    saveTimers.current.delete(id);
-    pending.current.delete(id);
+    cancelPendingSave(id);
+    lastWriteBase.current.delete(id);
     setNotes((prev) => prev.filter((note) => note.id !== id));
-  }, []);
+  }, [cancelPendingSave]);
+
+  const persist = useCallback((note: NoteItem, immediate = false) => {
+    if (removed.current.has(note.id)) return;
+    const timers = saveTimers.current;
+    const existing = timers.get(note.id);
+    if (existing) window.clearTimeout(existing);
+
+    if (!pendingBase.current.has(note.id)) {
+      const before = notesRef.current.find((n) => n.id === note.id);
+      if (before) pendingBase.current.set(note.id, before);
+    }
+    pending.current.set(note.id, note);
+
+    const write = () => {
+      timers.delete(note.id);
+      pending.current.delete(note.id);
+      const base = pendingBase.current.get(note.id);
+      pendingBase.current.delete(note.id);
+      if (base) {
+        const now = Date.now();
+        lastWriteBase.current.set(note.id, { base, at: now });
+        if (lastWriteBase.current.size > 32) {
+          lastWriteBase.current.forEach((v, k) => {
+            if (now - v.at > 15_000) lastWriteBase.current.delete(k);
+          });
+        }
+      }
+      void tauriApi.saveNote(note);
+      pingActivity("edit", note.id, 1);
+    };
+
+    if (immediate) {
+      write();
+      return;
+    }
+
+    const timer = window.setTimeout(write, 320);
+    timers.set(note.id, timer);
+  }, [pingActivity]);
 
   // Real-time synchronization across main window, dock window, and disk folder watcher
   useEffect(() => {
@@ -190,6 +296,7 @@ export function useWorkspace() {
     let unlistenDeleted: (() => void) | null = null;
     let unlistenCats: (() => void) | null = null;
     let unlistenSync: (() => void) | null = null;
+    let unlistenConflict: (() => void) | null = null;
     const win = getCurrentWindow();
 
     win
@@ -248,12 +355,33 @@ export function useWorkspace() {
           const openId = activeNoteIdRef.current;
           const conflicts: Record<string, NoteItem> = {};
           const directUpdates = new Map<string, NoteItem>();
+          const quietReloadIds: string[] = [];
+          const rewrites: NoteItem[] = [];
+          const notifyMsgs: string[] = [];
 
           for (const inc of updated) {
-            if (openId === inc.id || pending.current.has(inc.id)) {
+            const isOpen = openId === inc.id;
+            const hasPending = pending.current.has(inc.id);
+            const alreadyConflicted = Boolean(externalConflictsRef.current[inc.id]);
+            if (isOpen && (hasPending || alreadyConflicted)) {
+              cancelPendingSave(inc.id);
               conflicts[inc.id] = inc;
+            } else if (hasPending) {
+              const base = pendingBase.current.get(inc.id);
+              const attempted = pending.current.get(inc.id);
+              cancelPendingSave(inc.id);
+              if (base && attempted && isPlaceOrFlagOnlyChange(base, attempted)) {
+                const merged = reapplyPlaceAndFlags(inc, base, attempted);
+                directUpdates.set(inc.id, merged);
+                rewrites.push(merged);
+              } else {
+                directUpdates.set(inc.id, inc);
+                notifyMsgs.push(`“${cleanText(inc.title) || "Untitled"}” just changed outside DoIT; your last change to it wasn't saved.`);
+              }
             } else {
+              // Clean note (closed or open with nothing unsaved): apply silently and refresh open DOM in place.
               directUpdates.set(inc.id, inc);
+              if (isOpen) quietReloadIds.push(inc.id);
             }
           }
 
@@ -268,11 +396,45 @@ export function useWorkspace() {
               const fresh = added.filter((n) => !seen.has(n.id) && !removed.current.has(n.id));
               return fresh.length > 0 ? [...fresh, ...next] : next;
             });
+            quietReloadIds.forEach(bumpSyncVersion);
           }
+
+          rewrites.forEach((merged) => persist(merged, true));
+          notifyMsgs.forEach((msg) => onNotifyRef.current?.(msg));
         }
       })
       .then((unlisten) => {
         unlistenSync = unlisten;
+      });
+
+    win
+      .listen<NoteSaveConflictPayload>("note-save-conflict", (event) => {
+        const { note_id, disk_note, attempted_note } = event.payload;
+        const pendingAttempt = pending.current.get(note_id);
+        const pendingB = pendingBase.current.get(note_id);
+        const lastWrite = lastWriteBase.current.get(note_id);
+        cancelPendingSave(note_id);
+
+        if (activeNoteIdRef.current === note_id) {
+          setExternalConflicts((prev) => ({ ...prev, [note_id]: disk_note }));
+          return;
+        }
+
+        const base = pendingB ?? lastWrite?.base;
+        const attempted = pendingAttempt ?? attempted_note;
+        if (base && isPlaceOrFlagOnlyChange(base, attempted)) {
+          const merged = reapplyPlaceAndFlags(disk_note, base, attempted);
+          setNotes((prev) => prev.map((n) => (n.id === note_id ? merged : n)));
+          bumpSyncVersion(note_id);
+          persist(merged, true);
+        } else {
+          setNotes((prev) => prev.map((n) => (n.id === note_id ? disk_note : n)));
+          bumpSyncVersion(note_id);
+          onNotifyRef.current?.(`“${cleanText(disk_note.title) || "Untitled"}” just changed outside DoIT; your last change to it wasn't saved.`);
+        }
+      })
+      .then((unlisten) => {
+        unlistenConflict = unlisten;
       });
 
     return () => {
@@ -280,8 +442,9 @@ export function useWorkspace() {
       if (unlistenDeleted) unlistenDeleted();
       if (unlistenCats) unlistenCats();
       if (unlistenSync) unlistenSync();
+      if (unlistenConflict) unlistenConflict();
     };
-  }, [forget, reloadShelves]);
+  }, [bumpSyncVersion, cancelPendingSave, forget, persist, reloadShelves]);
 
   useEffect(() => {
     const timers = saveTimers.current;
@@ -289,30 +452,6 @@ export function useWorkspace() {
       timers.forEach((timer) => window.clearTimeout(timer));
     };
   }, []);
-
-  const persist = useCallback((note: NoteItem, immediate = false) => {
-    if (removed.current.has(note.id)) return;
-    const timers = saveTimers.current;
-    const existing = timers.get(note.id);
-    if (existing) window.clearTimeout(existing);
-
-    pending.current.set(note.id, note);
-
-    const write = () => {
-      timers.delete(note.id);
-      pending.current.delete(note.id);
-      void tauriApi.saveNote(note);
-      pingActivity("edit", note.id, 1);
-    };
-
-    if (immediate) {
-      write();
-      return;
-    }
-
-    const timer = window.setTimeout(write, 320);
-    timers.set(note.id, timer);
-  }, [pingActivity]);
 
   const patch = useCallback(
     (next: NoteItem, immediate = false) => {
@@ -390,6 +529,8 @@ export function useWorkspace() {
 
   const moveCategory = useCallback(
     async (id: string, category: string) => {
+      const before = notesRef.current.find((n) => n.id === id);
+      if (before) lastWriteBase.current.set(id, { base: before, at: Date.now() });
       setNotes((prev) =>
         prev.map((note) =>
           note.id === id ? { ...note, category, last_edited: Date.now() } : note,
@@ -411,6 +552,8 @@ export function useWorkspace() {
 
   const moveLane = useCallback(
     async (id: string, lane: string | null) => {
+      const before = notesRef.current.find((n) => n.id === id);
+      if (before) lastWriteBase.current.set(id, { base: before, at: Date.now() });
       const stored = !lane || lane === "todo" ? undefined : lane;
       setNotes((prev) =>
         prev.map((note) => (note.id === id ? { ...note, lane: stored } : note)),
@@ -773,7 +916,7 @@ export function useWorkspace() {
       if (!diskNote) return localNote ?? null;
 
       if (action === "keep") {
-        if (localNote) persist(localNote, true);
+        if (localNote) persist({ ...localNote, file_version: undefined }, true);
         return localNote ?? null;
       }
 
@@ -786,6 +929,7 @@ export function useWorkspace() {
           grid_coordinates: { x: 0, y: 0, w: 0, h: 0 },
           source_path: undefined,
           external_header: undefined,
+          file_version: undefined,
         };
         setNotes((prev) => [conflictCopy, ...prev.map((n) => (n.id === noteId ? diskNote : n))]);
         persist(conflictCopy, true);

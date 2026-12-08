@@ -85,7 +85,29 @@ function dockGrowth(quadrant: { grow_x: "right" | "left" | "center"; grow_y: "do
 }
 
 export function TrayCompanion() {
-  const { notes, shelves, patch, create, openOrCreateDailyNote, remove, moveCategory, createCategory } = useWorkspace();
+  const [dockToast, setDockToast] = useState<string | null>(null);
+  const dockToastTimer = useRef(0);
+  const showDockToast = useCallback((msg: string) => {
+    window.clearTimeout(dockToastTimer.current);
+    setDockToast(msg);
+    dockToastTimer.current = window.setTimeout(() => setDockToast(null), 5000);
+  }, []);
+  useEffect(() => () => window.clearTimeout(dockToastTimer.current), []);
+
+  const {
+    notes,
+    shelves,
+    patch,
+    create,
+    openOrCreateDailyNote,
+    remove,
+    moveCategory,
+    createCategory,
+    setActiveNoteId: setWorkspaceActiveNoteId,
+    syncVersions,
+    externalConflicts,
+    resolveExternalConflict,
+  } = useWorkspace({ onNotify: showDockToast });
   const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [movingNote, setMovingNote] = useState<NoteItem | null>(null);
   const [deletingNote, setDeletingNote] = useState<NoteItem | null>(null);
@@ -107,6 +129,10 @@ export function TrayCompanion() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const activeNoteIdRef = useRef<string | null>(null);
   activeNoteIdRef.current = activeNoteId;
+  useEffect(() => {
+    setWorkspaceActiveNoteId(activeNoteId);
+    return () => setWorkspaceActiveNoteId(null);
+  }, [activeNoteId, setWorkspaceActiveNoteId]);
   const [historyStack, setHistoryStack] = useState<string[]>([]);
   const visibilityLockRef = useRef<number>(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -198,7 +224,12 @@ export function TrayCompanion() {
     [notes, activeNoteId],
   );
 
-  const editor = useNoteEditor({ note: activeNote, edit: (changes) => editActive(changes), titleRef });
+  const editor = useNoteEditor({
+    note: activeNote,
+    edit: (changes) => editActive(changes),
+    titleRef,
+    syncVersion: activeNote ? (syncVersions[activeNote.id] ?? 0) : 0,
+  });
   const rawMode = editor.rawMode;
 
   // Dock mode note zoom level (60% - 200%)
@@ -1025,6 +1056,37 @@ export function TrayCompanion() {
                   onChange={(raw) => editActive({ format: raw ? "txt" : "md" })}
                 />
               </div>
+              {externalConflicts[activeNote.id] && (
+                <div
+                  className="mb-1 flex flex-col gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-2 text-[11px] text-amber-100 whitespace-normal"
+                  data-tone="warning"
+                >
+                  <span className="leading-snug">Updated on disk externally. Choose version:</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => resolveExternalConflict(activeNote.id, "reload")}
+                      className="rounded bg-white/90 px-2 py-0.5 text-[10.5px] font-medium text-black hover:bg-white cursor-pointer"
+                    >
+                      Reload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => resolveExternalConflict(activeNote.id, "keep")}
+                      className="rounded border border-white/20 px-2 py-0.5 text-[10.5px] text-white/90 hover:bg-white/10 cursor-pointer"
+                    >
+                      Keep mine
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => resolveExternalConflict(activeNote.id, "copy")}
+                      className="rounded border border-white/20 px-2 py-0.5 text-[10.5px] text-white/90 hover:bg-white/10 cursor-pointer"
+                    >
+                      Save copy
+                    </button>
+                  </div>
+                </div>
+              )}
               {/* Title Input */}
             <input
               ref={titleRef}
@@ -1282,6 +1344,22 @@ export function TrayCompanion() {
       </div>
 
       <EditorOverlays editor={editor} />
+
+      {dockToast && (
+        <div className="pointer-events-none fixed inset-x-3 bottom-3 z-[120] flex justify-center">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#14151a]/95 px-3 py-1.5 text-[11px] text-ink-2 shadow-lg whitespace-normal">
+            <span>{dockToast}</span>
+            <button
+              type="button"
+              onClick={() => setDockToast(null)}
+              aria-label="Dismiss"
+              className="text-ink-4 hover:text-white cursor-pointer"
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Theme-matched delete confirmation popover modal */}
       {noteMenu && (

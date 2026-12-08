@@ -42,6 +42,14 @@ export interface NoteItem {
   /** absolute path of an external file opened in place (edited only via the Save button) */
   source_path?: string;
   external_header?: string;
+  /** FNV-1a hex digest of the file bytes on disk (used for safe conflict detection). */
+  file_version?: string;
+}
+
+export interface NoteSaveConflictPayload {
+  note_id: string;
+  disk_note: NoteItem;
+  attempted_note: NoteItem;
 }
 
 /** The longest shelf name, in characters; the backend's `shelves::NAME_MAX` enforces the same. */

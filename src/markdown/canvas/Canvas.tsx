@@ -62,7 +62,8 @@ const errorText = (err: any) => (typeof err === "string" ? err : err?.message ||
 
 /** The canvas window: the shelf index, the grid of notes, the editor drawer, and the bars around them. */
 export default function Canvas() {
-  const workspace = useWorkspace();
+  const notifyRef = useRef<Notify | null>(null);
+  const workspace = useWorkspace({ onNotify: (msg) => notifyRef.current?.(msg) });
   const { notes, shelves, state, create, patch, remove, restore, moveCategory, deleteCategory, createCategory, renameCategory, reorderNote } = workspace;
 
   const deletedRef = useRef<NoteItem[]>([]);
@@ -131,6 +132,7 @@ export default function Canvas() {
       setToast(null);
     }, 6200);
   }, []);
+  notifyRef.current = notify;
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const update = useAppUpdate(notify);
 
