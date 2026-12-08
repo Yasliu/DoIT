@@ -1204,7 +1204,9 @@ html[data-design="modern"] .ui-search-hint {
   font-size: 12.5px;
   line-height: 1.45;
 }
-.ui-update-notes > * + * {
+/* `* + p`, not `* + *`: a bare `*` after `+` or `~` makes WebView2 restyle a whole list each time
+   it grows (a Board lane on every "Show more"). Headings set their own margin below. */
+.ui-update-notes > * + p {
   margin-top: 4px;
 }
 .ui-update-notes h4 {
@@ -1618,7 +1620,8 @@ html[data-design="modern"] [data-slot="note-title"] {
 html[data-design="modern"] [data-slot="title-rule"] {
   display: none;
 }
-html[data-design="modern"] [data-slot="title-rule"] + * {
+/* Named, not `+ *`: see .ui-update-notes. */
+html[data-design="modern"] [data-slot="title-rule"] + [data-undo="body"] {
   margin-top: 14px;
 }
 
