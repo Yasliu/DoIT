@@ -668,4 +668,27 @@ describe("inline #tags and @due dates", () => {
     expect(htmlToMarkdown(editor)).toMatch(/^- \[ \] Follow up @20\d{2}-\d{2}-\d{2} please$/);
     editor.remove();
   });
+
+  it("renders !high and !low chips only on task lines (first mark wins) and normalizes live typing", () => {
+    const md = "- [ ] Rotate key !HIGH then !low\nPlain line !high stay text\n# Title !high";
+    const host = document.createElement("div");
+    host.innerHTML = markdownToHtml(md);
+
+    const chips = host.querySelectorAll("span.md-prio");
+    expect(chips).toHaveLength(1);
+    expect(chips[0].getAttribute("data-prio")).toBe("high");
+    expect(chips[0].textContent).toBe("!HIGH");
+    expect(host.querySelector(".md-task")?.getAttribute("data-prio")).toBe("high");
+    expect(htmlToMarkdown(host)).toBe(md);
+
+    const editor = document.createElement("div");
+    editor.contentEditable = "true";
+    editor.innerHTML = `<div class="md-task" data-p="- [ ] "><span class="md-cb" contenteditable="false"></span>Ship !high today</div>`;
+    document.body.appendChild(editor);
+    normalizeEditor(editor);
+    expect(editor.querySelector("span.md-prio")?.getAttribute("data-prio")).toBe("high");
+    expect(editor.querySelector(".md-task")?.getAttribute("data-prio")).toBe("high");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship !high today");
+    editor.remove();
+  });
 });

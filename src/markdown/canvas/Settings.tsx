@@ -40,6 +40,7 @@ const TYPING_SHORTCUTS = [
   { keys: "#", action: "heading, at line start" },
   { keys: "[]", action: "task, at line start" },
   { keys: "@today", action: "task due date (@fri, @YYYY-MM-DD)" },
+  { keys: "!high", action: "task priority (!high, !low)" },
   { keys: "#work", action: "tag across shelves" },
   { keys: "1.", action: "numbered list, at line start" },
   { keys: ">", action: "quote, at line start" },

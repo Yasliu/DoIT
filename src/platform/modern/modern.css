@@ -750,6 +750,29 @@ html[data-design="modern"] .md-due[data-due-state="upcoming"] {
   border-color: color-mix(in oklab, var(--l-accent) 36%, var(--l-border));
   color: var(--l-accent);
 }
+html[data-design="modern"] .md-prio {
+  font-family: var(--font-mono);
+  font-size: 0.83em;
+  font-weight: 600;
+  padding: 0.06em 0.42em;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+}
+html[data-design="modern"] .md-prio[data-prio="high"] {
+  background-color: var(--l-accent);
+  border-color: var(--l-accent);
+  color: var(--l-accent-foreground);
+}
+html[data-design="modern"] .md-prio[data-prio="low"] {
+  border-style: dashed;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .md-task-done .md-prio[data-prio] {
+  background-color: transparent;
+  border-style: solid;
+  border-color: var(--line-strong);
+  color: inherit;
+}
 html[data-design="modern"] :is(.md-tbl th, .md-tbl td) {
   border-color: var(--l-border);
 }
@@ -2402,6 +2425,25 @@ html[data-design="modern"] .ui-due-chip[data-due-state="upcoming"] {
   background-color: color-mix(in oklab, var(--l-accent) 12%, var(--l-surface));
   border-color: color-mix(in oklab, var(--l-accent) 36%, var(--l-border));
   color: var(--l-accent);
+}
+html[data-design="modern"] .ui-prio-chip {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+html[data-design="modern"] .ui-prio-chip[data-prio="high"] {
+  background-color: var(--l-accent);
+  border-color: var(--l-accent);
+  color: var(--l-accent-foreground);
+}
+html[data-design="modern"] .ui-prio-chip[data-prio="low"] {
+  border-style: dashed;
+  color: var(--l-text-muted);
 }
 
 html[data-design="modern"] .ui-tag-chip {

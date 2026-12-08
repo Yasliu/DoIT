@@ -6,7 +6,15 @@ import { EMOJI_MAP } from "./emoji";
 import { INDENT_STEP, indentWidth, layoutLists, type ListLine, type ListPlace } from "./listLayout";
 import { figureOpening, isFigureClosing } from "../markdown/figures/catalog";
 import { isLikelyHexColor } from "./tags";
-import { classifyDueDate, parseDateKey, resolveNaturalDateToken } from "./taskDates";
+import {
+  classifyDueDate,
+  DUE_TOKEN_FIRST_RE,
+  DUE_TOKEN_RE,
+  NATURAL_DUE_WORD_WITH_DELIM_RE,
+  parseDateKey,
+  resolveNaturalDateToken,
+} from "./taskDates";
+import { extractTaskPriority, PRIORITY_EXACT_RE, PRIORITY_TOKEN_FIRST_RE, PRIORITY_TOKEN_RE } from "./taskPriority";
 
 /**
  * Renders inline markdown bold and italic formatting without raw asterisks.
@@ -384,7 +392,19 @@ export function openExternalUrl(url: string): void {
     .catch(() => window.open(url, "_blank", "noopener,noreferrer"));
 }
 
-export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>): string {
+/** Keeps each `.md-task`'s `data-prio` attribute synced with its first `.md-prio` chip. */
+export function syncTaskPriorityAttrs(container: HTMLElement): void {
+  const tasks = container.matches(".md-task")
+    ? [container]
+    : Array.from(container.querySelectorAll<HTMLElement>(".md-task"));
+  for (const t of tasks) {
+    const level = t.querySelector<HTMLElement>("span.md-prio")?.getAttribute("data-prio");
+    if (level) t.setAttribute("data-prio", level);
+    else t.removeAttribute("data-prio");
+  }
+}
+
+export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>, task = false): string {
   // Pull images out first so their paths are never touched by other rules
   const images: string[] = [];
   let work = line.replace(IMAGE_MD, (match: string, alt: string, src: string) => {
@@ -457,14 +477,29 @@ export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>)
   );
 
   // Inline task due dates @YYYY-MM-DD (ignoring emails and invalid calendar dates)
+  DUE_TOKEN_RE.lastIndex = 0;
   formatted = formatted.replace(
-    /(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/g,
+    DUE_TOKEN_RE,
     (full: string, prefix: string, dateKey: string) => {
       if (!parseDateKey(dateKey)) return full;
       const state = classifyDueDate(dateKey);
       return `${prefix}<span class="md-due" data-due="${escapeAttr(dateKey)}" data-due-state="${state}">@${dateKey}</span>`;
     },
   );
+
+  // Inline task priority (!high / !low on task lines only; first valid mark wins)
+  if (task) {
+    let seen = false;
+    PRIORITY_TOKEN_RE.lastIndex = 0;
+    formatted = formatted.replace(
+      PRIORITY_TOKEN_RE,
+      (full: string, prefix: string, word: string) => {
+        if (seen) return full;
+        seen = true;
+        return `${prefix}<span class="md-prio" data-prio="${word.toLowerCase()}">!${word}</span>`;
+      },
+    );
+  }
 
   // Restore inline code, links, and images
   formatted = formatted.replace(/\u0005(\d+)\u0006/g, (_m: string, i: string) => codes[Number(i)] ?? "");
@@ -859,8 +894,10 @@ export function markdownToHtml(md: string): string {
     const info = blockPrefix(line);
     if (info) {
       const rest = line.slice(info.consumed);
-      const body = rest ? inlineMarkdownToHtml(rest, refMap) : "<br>";
-      const cb = info.cls.startsWith("md-task") ? CHECKBOX_HTML : "";
+      const isTask = info.cls.startsWith("md-task");
+      const body = rest ? inlineMarkdownToHtml(rest, refMap, isTask) : "<br>";
+      const cb = isTask ? CHECKBOX_HTML : "";
+      const prio = isTask ? extractTaskPriority(rest) : "normal";
       const listLine = listLineOf(info.cls, info.prefix);
       blocks.push({
         line: listLine,
@@ -868,7 +905,8 @@ export function markdownToHtml(md: string): string {
           const prefix = place.number !== undefined ? numberedPrefix(info.prefix, place.number) : info.prefix;
           const fnBadge = info.cls === "md-footnote-def" ? `<span class="md-fn-badge" contenteditable="false">${escapeHtml(prefix)}</span>` : "";
           const depth = place.depth > 0 ? ` style="--md-depth:${place.depth}"` : "";
-          return `<div class="${info.cls}" data-p="${escapeAttr(prefix)}"${depth}>${cb}${fnBadge}${body}</div>`;
+          const prioAttr = prio !== "normal" ? ` data-prio="${prio}"` : "";
+          return `<div class="${info.cls}" data-p="${escapeAttr(prefix)}"${depth}${prioAttr}>${cb}${fnBadge}${body}</div>`;
         },
       });
       continue;
@@ -1120,8 +1158,24 @@ function reconcileTagAndDueSpans(container: HTMLElement): void {
   }
 }
 
+function reconcilePrioritySpans(container: HTMLElement): void {
+  for (const el of Array.from(container.querySelectorAll<HTMLElement>("span.md-prio"))) {
+    const taskBlock = el.closest(".md-task");
+    const raw = el.textContent || "";
+    const m = PRIORITY_EXACT_RE.exec(raw);
+    if (!m || !taskBlock || taskBlock.querySelector("span.md-prio") !== el) {
+      unwrapInlineSpanPreservingCaret(el);
+      continue;
+    }
+    const tokenLen = 1 + m[1].length;
+    if (m[2]) ejectTrailingTextFromSpan(el, tokenLen);
+    el.setAttribute("data-prio", m[1].toLowerCase());
+  }
+}
+
 function convertInlineInTextNodes(container: HTMLElement): void {
   reconcileTagAndDueSpans(container);
+  reconcilePrioritySpans(container);
 
   const sel = window.getSelection();
   const anchorNode = sel?.anchorNode;
@@ -1140,6 +1194,7 @@ function convertInlineInTextNodes(container: HTMLElement): void {
       !parent.closest("a.md-link") &&
       !parent.closest("span.md-tag") &&
       !parent.closest("span.md-due") &&
+      !parent.closest("span.md-prio") &&
       !parent.classList.contains("md-cb") &&
       !parent.classList.contains("md-fn-badge") &&
       !parent.classList.contains("md-footnote-ref")
@@ -1438,9 +1493,7 @@ function convertInlineInTextNodes(container: HTMLElement): void {
 
     // 8.5 Natural due-date shortcut expansion on task lines (@today, @tomorrow, @mon..@sun, @next-week + space)
     if (node.parentElement?.closest(".md-task")) {
-      const natMatch = val.match(
-        /(^|[\s(])@(today|tod|tomorrow|tmrw|next-week|nextweek|sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(\s)/i,
-      );
+      const natMatch = val.match(NATURAL_DUE_WORD_WITH_DELIM_RE);
       if (natMatch && natMatch.index !== undefined) {
         const resolved = resolveNaturalDateToken(natMatch[2]);
         if (resolved) {
@@ -1474,7 +1527,7 @@ function convertInlineInTextNodes(container: HTMLElement): void {
     }
 
     // 9. Explicit due dates @YYYY-MM-DD (once completed by delimiter or when caret is elsewhere)
-    const dueMatch = val.match(/(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/);
+    const dueMatch = val.match(DUE_TOKEN_FIRST_RE);
     if (dueMatch && dueMatch.index !== undefined && parseDateKey(dueMatch[2])) {
       const prefixLen = dueMatch[1].length;
       const startIdx = dueMatch.index + prefixLen;
@@ -1492,6 +1545,40 @@ function convertInlineInTextNodes(container: HTMLElement): void {
         node.data = val.slice(0, startIdx);
         node.after(dueEl);
         if (afterNode.data) dueEl.after(afterNode);
+
+        if (anchorNode === node && anchorOffset > startIdx + tokenLen && sel && afterNode.data) {
+          const r = document.createRange();
+          r.setStart(afterNode, Math.min(anchorOffset - (startIdx + tokenLen), afterNode.data.length));
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        return;
+      }
+    }
+
+    // 9.5 Inline task priority !high / !low (first valid mark on a task line, once completed by delimiter or caret elsewhere)
+    const taskBlock = node.parentElement?.closest(".md-task");
+    const prioMatch =
+      taskBlock && !taskBlock.querySelector("span.md-prio")
+        ? val.match(PRIORITY_TOKEN_FIRST_RE)
+        : null;
+    if (prioMatch && prioMatch.index !== undefined) {
+      const prefixLen = prioMatch[1].length;
+      const startIdx = prioMatch.index + prefixLen;
+      const tokenLen = 1 + prioMatch[2].length;
+      const afterToken = val.slice(startIdx + tokenLen);
+      const typingInside = anchorNode === node && anchorOffset >= startIdx && anchorOffset <= startIdx + tokenLen && afterToken === "";
+      if (!typingInside) {
+        const prioEl = document.createElement("span");
+        prioEl.className = "md-prio";
+        prioEl.setAttribute("data-prio", prioMatch[2].toLowerCase());
+        prioEl.textContent = `!${prioMatch[2]}`;
+
+        const afterNode = document.createTextNode(afterToken || "");
+        node.data = val.slice(0, startIdx);
+        node.after(prioEl);
+        if (afterNode.data) prioEl.after(afterNode);
 
         if (anchorNode === node && anchorOffset > startIdx + tokenLen && sel && afterNode.data) {
           const r = document.createRange();
@@ -1538,6 +1625,7 @@ function convertInlineInTextNodes(container: HTMLElement): void {
 
   if (!only) wrapStrayNodes(editor);
   convertInlineInTextNodes(only ?? editor);
+  syncTaskPriorityAttrs(only ?? editor);
   const caretBlock = currentBlock(editor);
 
   // Fenced code block detection: merge consecutive divs bounded by ``` ... ``` or ~~~ ... ~~~
@@ -1626,7 +1714,11 @@ function convertInlineInTextNodes(container: HTMLElement): void {
       child.appendChild(document.createElement("br"));
       if (child === caretBlock && !info.cls.startsWith("md-task")) placeCaretStart(child);
     }
-    if (info.cls.startsWith("md-task")) ensureCheckbox(child, child === caretBlock);
+    if (info.cls.startsWith("md-task")) {
+      ensureCheckbox(child, child === caretBlock);
+      convertInlineInTextNodes(child);
+      syncTaskPriorityAttrs(child);
+    }
   }
 
   if (!only) renumberOrderedLists(editor);

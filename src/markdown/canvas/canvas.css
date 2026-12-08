@@ -105,6 +105,25 @@
   .tm-due-chip[data-due-state="upcoming"] {
     border-color: color-mix(in oklab, var(--graph-accent) 55%, var(--graph-frame));
   }
+  .tm-prio-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.5ch;
+    border: 1px solid var(--graph-frame);
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: nowrap;
+  }
+  .tm-prio-chip[data-prio="high"] {
+    border-color: var(--graph-accent);
+    background-color: var(--graph-accent);
+    color: var(--background);
+  }
+  .tm-prio-chip[data-prio="low"] {
+    border-style: dashed;
+    border-color: var(--graph-frame);
+    color: var(--graph-muted);
+  }
 
   .tm-sheet-banner {
     display: flex;

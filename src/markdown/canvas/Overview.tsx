@@ -343,7 +343,7 @@ export function Overview({
                       type="text"
                       value={quickTaskText}
                       onChange={(e) => setQuickTaskText(e.target.value)}
-                      placeholder="+ add task (@today #tag)..."
+                      placeholder="+ add task (@today #tag !high)..."
                       aria-label="Quick add task"
                       className="w-full min-w-0 bg-transparent text-[13px] text-foreground outline-none placeholder:text-graph-muted"
                     />
@@ -452,6 +452,11 @@ export function Overview({
                           </button>
                           {/* Never wider than the task beside it: a long tag or note title truncates instead. */}
                           <div className="flex min-w-0 max-w-[55%] items-center justify-end gap-[1ch]">
+                            {!t.completed && t.priority !== "normal" && (
+                              <span className="tm-prio-chip shrink-0 text-[11.5px]" data-prio={t.priority}>
+                                {t.priority}
+                              </span>
+                            )}
                             {!t.completed && t.dueDate && (
                               <span className="tm-due-chip shrink-0 text-[11.5px]" data-due-state={t.dueBucket}>
                                 {formatDueDateLabel(t.dueDate)}

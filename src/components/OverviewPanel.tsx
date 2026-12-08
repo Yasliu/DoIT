@@ -179,14 +179,17 @@ export function OverviewPanel({
     setQuickTaskDue(null);
   };
 
+  const dueParts = [
+    data.overdueTaskCount > 0 ? `${data.overdueTaskCount} overdue` : null,
+    data.todayTaskCount > 0
+      ? data.overdueTaskCount > 0
+        ? `${data.todayTaskCount} today`
+        : `${data.todayTaskCount} due today`
+      : null,
+    data.highTaskCount > 0 ? `${data.highTaskCount} high` : null,
+  ].filter(Boolean);
   const openTasksHint =
-    data.overdueTaskCount > 0
-      ? `${data.overdueTaskCount} overdue${data.todayTaskCount > 0 ? ` · ${data.todayTaskCount} today` : ""}`
-      : data.todayTaskCount > 0
-        ? `${data.todayTaskCount} due today`
-        : data.totalTaskCount === 0
-          ? "Type [] in a note"
-          : null;
+    dueParts.length > 0 ? dueParts.join(" · ") : data.totalTaskCount === 0 ? "Type [] in a note" : null;
 
   const taskTabs: Array<{ id: TaskTab; label: string; count: number; urgent?: boolean; show: boolean }> = [
     { id: "overdue", label: "Overdue", count: data.overdueTaskCount, urgent: true, show: data.overdueTaskCount > 0 },
@@ -325,7 +328,7 @@ export function OverviewPanel({
                   type="text"
                   value={quickTaskText}
                   onChange={(e) => setQuickTaskText(e.target.value)}
-                  placeholder="Add task… (@today #tag)"
+                  placeholder="Add task… (@today #tag !high)"
                   aria-label="Quick add task"
                   className="w-full min-w-0 bg-transparent px-1 py-1 text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
                 />
@@ -432,6 +435,11 @@ export function OverviewPanel({
                       </button>
                       {/* Never wider than the task beside it: a long tag or note title truncates instead. */}
                       <div className="flex min-w-0 max-w-[55%] items-center justify-end gap-1.5">
+                        {!t.completed && t.priority !== "normal" && (
+                          <span className="ui-prio-chip" data-prio={t.priority}>
+                            {t.priority === "high" ? "High" : "Low"}
+                          </span>
+                        )}
                         {!t.completed && t.dueDate && (
                           <span className="ui-due-chip" data-due-state={t.dueBucket}>
                             {formatDueDateLabel(t.dueDate)}

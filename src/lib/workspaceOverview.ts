@@ -1,6 +1,7 @@
 import type { ActivityLog, NoteItem } from "../api/tauriBridge";
 import { computeWorkspaceTags, extractTagsFromText, type WorkspaceTagSummary } from "./tags";
 import { classifyDueDate, extractTaskDueDate, stripTaskDueDate, type DueBucket } from "./taskDates";
+import { extractTaskPriority, stripTaskPriority, type TaskPriority } from "./taskPriority";
 
 export interface ActivityDay {
   date: string;
@@ -28,6 +29,7 @@ export interface OverviewTask {
   completed: boolean;
   dueDate: string | null;
   dueBucket: DueBucket;
+  priority: TaskPriority;
   tags: string[];
 }
 
@@ -55,6 +57,7 @@ export interface WorkspaceOverviewData {
   overdueTaskCount: number;
   todayTaskCount: number;
   upcomingTaskCount: number;
+  highTaskCount: number;
   completionRatio: number;
   days: ActivityDay[];
   maxDayCount: number;
@@ -95,6 +98,36 @@ const DUE_ORDER: Record<DueBucket, number> = {
   later: 3,
   none: 4,
 };
+const PRIORITY_ORDER: Record<TaskPriority, number> = {
+  high: 0,
+  normal: 1,
+  low: 2,
+};
+
+function isTopOverviewTask(task: Pick<OverviewTask, "dueBucket" | "priority">): boolean {
+  return task.dueBucket === "overdue" || task.dueBucket === "today" || task.priority === "high";
+}
+
+export interface ComparableOpenTask {
+  dueBucket: DueBucket;
+  priority: TaskPriority;
+  dueDate: string | null;
+  lastEdited: number;
+}
+
+/** Shared Overview ordering: overdue, today, and `!high` first; inside each tier sort by due group, priority, date, then note recency. */
+export function compareOpenTasks(a: ComparableOpenTask, b: ComparableOpenTask): number {
+  const topDiff = Number(!isTopOverviewTask(a)) - Number(!isTopOverviewTask(b));
+  if (topDiff !== 0) return topDiff;
+  const bucketDiff = DUE_ORDER[a.dueBucket] - DUE_ORDER[b.dueBucket];
+  if (bucketDiff !== 0) return bucketDiff;
+  const prioDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+  if (prioDiff !== 0) return prioDiff;
+  if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
+    return a.dueDate.localeCompare(b.dueDate);
+  }
+  return b.lastEdited - a.lastEdited;
+}
 
 /** A local calendar day formatted as YYYY-MM-DD. */
 export function isoDay(ts: number): string {
@@ -158,7 +191,9 @@ export function computeWorkspaceOverview(
       if (!c.completed) noteOpen += 1;
       const dueDate = extractTaskDueDate(c.text);
       const dueBucket = classifyDueDate(dueDate, nowDate);
-      const labelSource = dueDate ? stripTaskDueDate(c.text) : c.text;
+      const priority = extractTaskPriority(c.text);
+      const labelWithoutDue = dueDate ? stripTaskDueDate(c.text) : c.text;
+      const labelSource = priority !== "normal" ? stripTaskPriority(labelWithoutDue) : labelWithoutDue;
       allTasks.push({
         note: n,
         itemId: c.id,
@@ -166,6 +201,7 @@ export function computeWorkspaceOverview(
         completed: c.completed,
         dueDate,
         dueBucket,
+        priority,
         tags: extractTagsFromText(c.text),
       });
     }
@@ -268,18 +304,17 @@ export function computeWorkspaceOverview(
 
   const allOpenTasks = allTasks
     .filter((t) => !t.completed)
-    .sort((a, b) => {
-      const bucketDiff = DUE_ORDER[a.dueBucket] - DUE_ORDER[b.dueBucket];
-      if (bucketDiff !== 0) return bucketDiff;
-      if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
-        return a.dueDate.localeCompare(b.dueDate);
-      }
-      return b.note.last_edited - a.note.last_edited;
-    });
+    .sort((a, b) =>
+      compareOpenTasks(
+        { dueBucket: a.dueBucket, priority: a.priority, dueDate: a.dueDate, lastEdited: a.note.last_edited },
+        { dueBucket: b.dueBucket, priority: b.priority, dueDate: b.dueDate, lastEdited: b.note.last_edited },
+      ),
+    );
 
   const overdueTaskCount = allOpenTasks.filter((t) => t.dueBucket === "overdue").length;
   const todayTaskCount = allOpenTasks.filter((t) => t.dueBucket === "today").length;
   const upcomingTaskCount = allOpenTasks.filter((t) => t.dueBucket === "upcoming").length;
+  const highTaskCount = allOpenTasks.filter((t) => t.priority === "high").length;
 
   const allClosedTasks = allTasks.filter((t) => t.completed);
   const openTasks = allOpenTasks.slice(0, 7);
@@ -304,6 +339,7 @@ export function computeWorkspaceOverview(
     overdueTaskCount,
     todayTaskCount,
     upcomingTaskCount,
+    highTaskCount,
     completionRatio,
     days,
     maxDayCount,

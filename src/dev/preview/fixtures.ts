@@ -9,7 +9,7 @@ export interface Dataset {
   activity: ActivityLog;
 }
 
-export const DATASETS = ["demo", "worst", "empty", "one", "huge"] as const;
+export const DATASETS = ["demo", "worst", "empty", "one", "huge", "priority"] as const;
 export type DatasetName = (typeof DATASETS)[number];
 
 const MIN = 60_000;
@@ -204,7 +204,59 @@ function huge(): Dataset {
   return { shelves: [...shelves, shelf("Uncategorized")], notes, trash, activity: activityFor(154, () => 5 + Math.floor(rand() * 60)) };
 }
 
+function priority(): Dataset {
+  const sub = (text: string) => ({ ...task(text), indent: "  " });
+  return {
+    shelves: [shelf("Work"), shelf("Home"), shelf("Uncategorized")],
+    notes: [
+      note(
+        "p1",
+        "Release 1.3",
+        "Work",
+        [
+          task(`Fix the crash on resume ${due(0)} !high #bug`),
+          task(`Write the changelog ${due(3)}`),
+          task("Rotate the signing key !high"),
+          sub("Tell Yasin first"),
+          task(`Rename the old settings key ${due(-2)} !low`),
+          task("Tidy the icons !low"),
+          task("Book the demo room !high", true),
+        ],
+        3 * MIN,
+        { is_pinned: true },
+      ),
+      note(
+        "p2",
+        "Home",
+        "Home",
+        [
+          task("Pay the electricity bill !HIGH"),
+          task("Call the plumber"),
+          task(`Return the parcel ${due(1)}`),
+          task("Sort the photos !low"),
+          line("A plain line with !high is just text."),
+        ],
+        40 * MIN,
+      ),
+      note(
+        "p3",
+        "Not marks",
+        "Uncategorized",
+        [
+          task("Run `grep !high` in the logs"),
+          task("Ship it!high, not a mark"),
+          task("The !highest bar"),
+          task("First wins: !low then !high"),
+        ],
+        2 * HOUR,
+      ),
+    ],
+    trash: [],
+    activity: activityFor(30, (i) => (i % 2 ? 2 : 0)),
+  };
+}
+
 export function dataset(name: DatasetName): Dataset {
   lineSeq = 0;
-  return { demo, worst, empty, one, huge }[name]();
+  return { demo, worst, empty, one, huge, priority }[name]();
 }

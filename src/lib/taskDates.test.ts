@@ -42,8 +42,9 @@ describe("taskDates", () => {
     expect(resolveNaturalDateToken("@thu", thursday)).toBe("2026-12-10");
     // Next Monday from Thu Dec 3 is Dec 7
     expect(resolveNaturalDateToken("@next-week", thursday)).toBe("2026-12-07");
-    expect(expandNaturalDueDatesInText("Call Sam @tomorrow and keep `@today`", thursday)).toBe(
-      "Call Sam @2026-12-04 and keep `@today`",
+    expect(resolveNaturalDateToken("@tom", thursday)).toBeNull();
+    expect(expandNaturalDueDatesInText("Ask @tom @tomorrow and keep `@today`", thursday)).toBe(
+      "Ask @tom @2026-12-04 and keep `@today`",
     );
   });
 

@@ -213,6 +213,28 @@
 .md-due[data-due-state="upcoming"] {
   border-color: color-mix(in oklab, var(--graph-accent) 55%, var(--graph-frame));
 }
+.md-prio {
+  padding: 0 0.45ch;
+  border: 1px solid var(--graph-frame);
+  font-size: 0.88em;
+  font-weight: 600;
+}
+.md-prio[data-prio="high"] {
+  border-color: var(--graph-accent);
+  background: var(--graph-accent);
+  color: var(--background);
+}
+.md-prio[data-prio="low"] {
+  border-style: dashed;
+  border-color: var(--graph-frame);
+  color: var(--graph-muted);
+}
+.md-task-done .md-prio[data-prio] {
+  border-style: solid;
+  border-color: var(--graph-frame);
+  background: transparent;
+  color: inherit;
+}
 
 /* Isolated horizontal scroll: wide tables never push the sheet or dock sideways. */
 .md-tablewrap {

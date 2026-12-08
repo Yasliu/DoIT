@@ -742,6 +742,36 @@ function renderPdfDocumentHtml(title: string, titleBlock: string, contentHtml: s
     border-color: #fde68a;
   }
 
+  .md-prio {
+    display: inline-block;
+    font-size: 8.8pt;
+    font-weight: 600;
+    border: 0.75px solid #d4d4d8;
+    border-radius: 4px;
+    padding: 0 5px;
+    line-height: 1.4;
+  }
+
+  .md-prio[data-prio="high"] {
+    color: #ffffff;
+    background: #1e40af;
+    border-color: #1e40af;
+  }
+
+  .md-prio[data-prio="low"] {
+    color: #71717a;
+    background: transparent;
+    border-style: dashed;
+    border-color: #d4d4d8;
+  }
+
+  .md-task-done .md-prio[data-prio] {
+    color: inherit;
+    background: transparent;
+    border-style: solid;
+    border-color: #d4d4d8;
+  }
+
   sub { font-size: 0.75em; vertical-align: sub; }
   sup { font-size: 0.75em; vertical-align: super; }
 

@@ -19,8 +19,8 @@ export function isLikelyHexColor(raw: string): boolean {
   return /^([a-f])\1{2,}$/.test(lower);
 }
 
-/** Strips inline code, markdown links, and raw URLs so anchors/code are never treated as tags. */
-function stripIgnoredTagContexts(text: string): string {
+/** Strips inline code, markdown links, and raw URLs so anchors/code are never treated as tags or marks. */
+export function stripIgnoredTagContexts(text: string): string {
   return text
     .replace(/`[^`]+`/g, (m) => " ".repeat(m.length))
     .replace(/!?\[[^\]]*\]\([^)]*\)/g, (m) => " ".repeat(m.length))

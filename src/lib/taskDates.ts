@@ -54,7 +54,8 @@ function maskInlineCode(text: string): string {
   return text.replace(/`[^`]+`/g, (match) => " ".repeat(match.length));
 }
 
-const DUE_TOKEN_RE = /(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/g;
+export const DUE_TOKEN_FIRST_RE = /(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/;
+export const DUE_TOKEN_RE = /(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/g;
 
 /** Extracts the first valid inline @YYYY-MM-DD due date from a task line. */
 export function extractTaskDueDate(text: string): string | null {
@@ -100,7 +101,7 @@ export function resolveNaturalDateToken(token: string, now: Date = new Date()): 
   const normalized = token.trim().replace(/^@/, "").toLowerCase();
   if (!normalized) return null;
   if (normalized === "today" || normalized === "tod") return offsetDateKey(0, now);
-  if (normalized === "tomorrow" || normalized === "tmrw" || normalized === "tom") {
+  if (normalized === "tomorrow" || normalized === "tmrw") {
     return offsetDateKey(1, now);
   }
   if (normalized === "next-week" || normalized === "nextweek") {
@@ -119,6 +120,8 @@ export function resolveNaturalDateToken(token: string, now: Date = new Date()): 
 }
 
 const NATURAL_TOKEN_RE = /(^|[\s(])@([a-zA-Z][a-zA-Z-]{1,15})(?=$|[\s)]|[.,;:!?](?=$|\s))/g;
+export const NATURAL_DUE_WORD_WITH_DELIM_RE =
+  /(^|[\s(])@(today|tod|tomorrow|tmrw|next-week|nextweek|sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(\s)/i;
 
 /** Expands @today/@tomorrow/@fri/@next-week tokens outside inline code spans into @YYYY-MM-DD. */
 export function expandNaturalDueDatesInText(text: string, now: Date = new Date()): string {
