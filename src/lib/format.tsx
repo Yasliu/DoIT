@@ -706,8 +706,18 @@ export function markdownToHtml(md: string): string {
   }
 
   // List lines are rendered once every line is known: their depth and number depend on their neighbours.
+  type PendingListBlock = {
+    prefix: string;
+    leadingIndentWidth: number;
+    isTask: boolean;
+    body: string;
+  };
   const blocks: { line: ListLine; html: (place: ListPlace) => string }[] = [];
-  const other = (html: string) => blocks.push({ line: { kind: "other" }, html: () => html });
+  let prevList: PendingListBlock | null = null;
+  const other = (html: string) => {
+    prevList = null;
+    blocks.push({ line: { kind: "other" }, html: () => html });
+  };
   let pendingTableMeta: { cols?: number[]; rows?: number[] } | null = null;
 
   for (let i = 0; i < lines.length; i++) {
@@ -784,6 +794,14 @@ export function markdownToHtml(md: string): string {
       const cb = isTask ? CHECKBOX_HTML : "";
       const prio = isTask ? extractTaskPriority(rest) : "normal";
       const listLine = listLineOf(info.cls, info.prefix);
+      const isListContainer = info.cls === "md-ol" || info.cls === "md-li" || isTask;
+      const state: PendingListBlock = {
+        prefix: info.prefix,
+        leadingIndentWidth: indentWidth(info.prefix.match(/^\s*/)?.[0] ?? ""),
+        isTask,
+        body,
+      };
+      prevList = isListContainer ? state : null;
       blocks.push({
         line: listLine,
         html: (place) => {
@@ -791,10 +809,21 @@ export function markdownToHtml(md: string): string {
           const fnBadge = info.cls === "md-footnote-def" ? `<span class="md-fn-badge" contenteditable="false">${escapeHtml(prefix)}</span>` : "";
           const depth = place.depth > 0 ? ` style="--md-depth:${place.depth}"` : "";
           const prioAttr = prio !== "normal" ? ` data-prio="${prio}"` : "";
-          return `<div class="${info.cls}" data-p="${escapeAttr(prefix)}"${depth}${prioAttr}>${cb}${fnBadge}${body}</div>`;
+          return `<div class="${info.cls}" data-p="${escapeAttr(prefix)}"${depth}${prioAttr}>${cb}${fnBadge}${state.body}</div>`;
         },
       });
       continue;
+    }
+
+    if (prevList) {
+      const leadSpaces = line.match(/^( +)/)?.[1] ?? "";
+      if (leadSpaces.length > 0 && indentWidth(leadSpaces) >= prevList.leadingIndentWidth + 2) {
+        const strip = Math.min(leadSpaces.length, prevList.prefix.length);
+        const contText = line.slice(strip);
+        const contHtml = inlineMarkdownToHtml(contText, refMap, prevList.isTask);
+        prevList.body = prevList.body === "<br>" ? `<br>${contHtml}` : `${prevList.body}<br>${contHtml}`;
+        continue;
+      }
     }
 
     other(line ? `<div>${inlineMarkdownToHtml(line, refMap)}</div>` : "<div><br></div>");
@@ -1736,6 +1765,7 @@ export function readMarkdown(container: HTMLElement, nodes: Node[]): MarkdownPie
   const lines: string[] = [];
   const refDefinitions = new Map<string, string>();
   let cur = "";
+  let activeContIndent = "";
   const flush = () => {
     lines.push(cur);
     cur = "";
@@ -1825,7 +1855,10 @@ export function readMarkdown(container: HTMLElement, nodes: Node[]): MarkdownPie
 
     if (tag === "BR") {
       // A trailing <br> inside a block is just Chrome's empty-line placeholder.
-      if (!isTrailingBr(el)) flush();
+      if (!isTrailingBr(el)) {
+        flush();
+        if (activeContIndent) cur = activeContIndent;
+      }
       return;
     }
 
@@ -1835,9 +1868,18 @@ export function readMarkdown(container: HTMLElement, nodes: Node[]): MarkdownPie
       // Block elements always begin on a fresh line (fixes nested <div> merging into the previous line)
       if (cur !== "") flush();
       const start = lines.length;
+      const prevContIndent = activeContIndent;
+      const isListBlockEl =
+        el.classList.contains("md-ol") || el.classList.contains("md-li") || el.classList.contains("md-task");
+      activeContIndent = isListBlockEl ? " ".repeat((el.getAttribute("data-p") ?? "").length) : "";
       cur = el.getAttribute("data-p") ?? "";
       for (const child of Array.from(el.childNodes)) walk(child);
-      if (cur !== "" || lines.length === start) flush();
+      if (activeContIndent && cur === activeContIndent && lines.length > start) {
+        cur = "";
+      } else if (cur !== "" || lines.length === start) {
+        flush();
+      }
+      activeContIndent = prevContIndent;
       return;
     }
 
@@ -2534,7 +2576,7 @@ export function handleRichEditorKeyDown(
   const isEmpty = cleanContent === "" || cleanContent === "-" || cleanContent === "*" || cleanContent === "•";
   const isHr = HR_RE.test(cleanContent) || HR_RE.test(block.textContent || "");
 
-  if (e.key === "Enter" && isHr) {
+  if (e.key === "Enter" && !e.shiftKey && isHr) {
     e.preventDefault();
     const hrNode = firstElement(`<div class="md-hr" data-raw="${escapeAttr(cleanContent)}" contenteditable="false"><hr></div>`);
     if (hrNode) {
@@ -2550,7 +2592,7 @@ export function handleRichEditorKeyDown(
   }
 
   const fenceMatch = (block.textContent || "").trim().match(/^(`{3,}|~{3,})\s*([^\s`]*)\s*$/);
-  if (e.key === "Enter" && fenceMatch) {
+  if (e.key === "Enter" && !e.shiftKey && fenceMatch) {
     e.preventDefault();
     const marker = fenceMatch[1];
     const lang = fenceMatch[2] || "";
@@ -2583,7 +2625,31 @@ export function handleRichEditorKeyDown(
     return false;
   }
 
-  if (e.key === "Enter") {
+  if (e.key === "Enter" && e.shiftKey && (isOl || isList || isTask)) {
+    e.preventDefault();
+    if (!range.collapsed) range.deleteContents();
+    const br = document.createElement("br");
+    range.insertNode(br);
+    // Keep a trailing placeholder <br> when inserting at the end of a block so the caret moves
+    // visually onto the continuation line immediately inside WebView2/WebKitGTK.
+    let sib: ChildNode | null = br.nextSibling;
+    while (sib && sib.nodeType === Node.TEXT_NODE && !(sib.textContent || "").length) {
+      sib = sib.nextSibling;
+    }
+    if (!sib) {
+      br.after(document.createElement("br"));
+    }
+    const nextRange = document.createRange();
+    nextRange.setStartAfter(br);
+    nextRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(nextRange);
+    scrollCaretIntoView(editor);
+    onInput();
+    return true;
+  }
+
+  if (e.key === "Enter" && !e.shiftKey) {
     // Empty nested list line: step out one level first, like every outliner.
     if (isEmpty && lineWidth(block) > 0 && outdentLines(editor, [block])) {
       e.preventDefault();
@@ -2643,6 +2709,22 @@ export function handleRichEditorKeyDown(
 
       const atEnd = caretAtEnd(block, range);
       if (atEnd) {
+        while (block.lastChild && block.lastChild.nodeType === Node.TEXT_NODE && !(block.lastChild.textContent || "").length) {
+          block.lastChild.remove();
+        }
+        while (
+          block.lastElementChild?.tagName === "BR" &&
+          block.lastChild === block.lastElementChild
+        ) {
+          const beforeBr = block.lastElementChild.previousSibling;
+          const hasSecondTrailingBr = beforeBr instanceof HTMLElement && beforeBr.tagName === "BR";
+          const hadRealContent = Boolean((block.textContent || "").trim() || block.querySelector("img, svg, a, span"));
+          if (!hasSecondTrailingBr && !hadRealContent) break;
+          block.lastElementChild.remove();
+          while (block.lastChild && block.lastChild.nodeType === Node.TEXT_NODE && !(block.lastChild.textContent || "").length) {
+            block.lastChild.remove();
+          }
+        }
         next.appendChild(document.createElement("br"));
       } else {
         try {

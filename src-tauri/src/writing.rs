@@ -13,6 +13,57 @@ const MAX_VOCAB_WORD_LEN: usize = 100;
 const MAX_BLOCK_CHARS: usize = 20_000;
 const MAX_TOTAL_CHARS: usize = 120_000;
 const MAX_SUGGESTIONS: usize = 5;
+const MAX_SPELL_SUGGESTIONS: usize = 4;
+
+/// High-precision structural grammar rules only (explicit allowlist without Brill POS guesswork or
+/// subjective style rules so valid casual notes are not rewritten into broken grammar).
+const HIGH_PRECISION_GRAMMAR_RULES: &[&str] = &[
+    // Articles & determiners
+    "AnA",
+    "AnAnother",
+    "AnotherAn",
+    "TheAnother",
+    "TheAllThe",
+    // Word repetition & duplication
+    "RepeatedWords",
+    "TheTheToThatThe",
+    "ToTo",
+    "WithoutOut",
+    "SingleBe",
+    // Unambiguous auxiliary & modal errors
+    "ModalOf",
+    "HadOf",
+    "MayOfPronoun",
+    "IfWouldve",
+    "DoubleModal",
+    "DontCan",
+    "IsBeenAuxSequence",
+    "WillGonna",
+    "IAmAgreement",
+    "BeAgree",
+    "WantBe",
+    "HaveNegNoAny",
+    "CanBeSeen",
+    "SupposedTo",
+    // Unambiguous comparatives & prepositions
+    "MoreBetter",
+    "LessWorse",
+    "AdjectiveDoubleDegree",
+    "DespiteOf",
+    "DespiteItIs",
+    "ExceptOf",
+    "InOfItself",
+    // Unambiguous pronouns, possessives, suffixes, apostrophes
+    "ThereOwn",
+    "EachOthersPossessive",
+    "SomebodyElses",
+    "AnotherOnes",
+    "AnotherThings",
+    "AllThatsAre",
+    "CorrectNumberSuffix",
+    "WrongApostrophe",
+    "CapitalizePersonalPronouns",
+];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct WritingBlockInput {
@@ -279,23 +330,41 @@ impl WritingService {
                 }
 
                 let matched_text = lint.get_str(&chars);
-                if kind == "spelling" {
-                    let matched_lower = matched_text.trim().to_lowercase();
-                    if engine.vocab_lower.contains(&matched_lower)
-                        || overlaps_any(start_u16, end_u16, &multi_vocab_spans)
-                    {
-                        continue;
-                    }
+                if kind == "spelling" && should_skip_spelling_token(&matched_text) {
+                    continue;
                 }
 
-                let suggestions = convert_suggestions(&lint.suggestions, &matched_text);
+                let matched_lower = matched_text.trim().to_lowercase();
+                let stem_lower = strip_possessive_lower(&matched_lower);
+                let in_vocab = engine.vocab_lower.contains(&matched_lower)
+                    || stem_lower
+                        .map(|stem| engine.vocab_lower.contains(stem))
+                        .unwrap_or(false)
+                    || overlaps_any(start_u16, end_u16, &multi_vocab_spans);
+                if in_vocab && (kind == "spelling" || is_single_word(&matched_text)) {
+                    continue;
+                }
+
+                let raw_suggestions = convert_suggestions(&lint.suggestions, &matched_text);
+                let (suggestions, message) = if kind == "spelling" {
+                    let filtered = filter_spelling_suggestions(&matched_text, raw_suggestions);
+                    let msg = match filtered.len() {
+                        1 => format!("Did you mean \"{}\"?", filtered[0].label),
+                        n if n > 1 => format!("Unknown word \"{}\"", matched_text),
+                        _ => format!("Unknown word \"{}\" — add to vocabulary?", matched_text),
+                    };
+                    (filtered, msg)
+                } else {
+                    (raw_suggestions, lint.message)
+                };
+
                 results.push(WritingLint {
                     block_id: block.block_id,
                     start: start_u16,
                     end: end_u16,
                     kind,
                     text: matched_text,
-                    message: lint.message,
+                    message,
                     suggestions,
                 });
             }
@@ -323,8 +392,12 @@ fn build_engine(
     for word in vocab_words {
         let lower = word.to_lowercase();
         user_dict.append_word_str(word, DictWordMetadata::default());
+        user_dict.append_word_str(&format!("{word}'s"), DictWordMetadata::default());
+        user_dict.append_word_str(&format!("{word}\u{2019}s"), DictWordMetadata::default());
         if lower != *word {
             user_dict.append_word_str(&lower, DictWordMetadata::default());
+            user_dict.append_word_str(&format!("{lower}'s"), DictWordMetadata::default());
+            user_dict.append_word_str(&format!("{lower}\u{2019}s"), DictWordMetadata::default());
         }
         if word.contains(|c: char| c.is_whitespace() || !c.is_alphanumeric()) {
             multi_vocab_lower.push(lower.clone());
@@ -336,27 +409,16 @@ fn build_engine(
     let dictionary = Arc::new(merged);
     let harper_dialect = dialect.to_harper();
 
-    let linter = if spelling && !grammar {
-        let mut group = LintGroup::new_curated_empty_config(dictionary.clone(), harper_dialect);
+    let mut group = LintGroup::new_curated_empty_config(dictionary.clone(), harper_dialect);
+    if spelling {
         group.config.set_rule_enabled("SpellCheck", true);
-        group
-    } else {
-        let mut group = LintGroup::new_curated(dictionary.clone(), harper_dialect);
-        for noisy in [
-            "SentenceCapitalization",
-            "LongSentences",
-            "Spaces",
-            "NoFrenchSpaces",
-            "UseTitleCase",
-            "UnclosedQuotes",
-        ] {
-            group.config.set_rule_enabled(noisy, false);
+    }
+    if grammar {
+        for rule in HIGH_PRECISION_GRAMMAR_RULES {
+            group.config.set_rule_enabled(*rule, true);
         }
-        if !spelling {
-            group.config.set_rule_enabled("SpellCheck", false);
-        }
-        group
-    };
+    }
+    let linter = group;
 
     CachedEngine {
         vocab_version,
@@ -397,6 +459,137 @@ fn convert_suggestions(suggestions: &[Suggestion], matched_text: &str) -> Vec<Wr
     }
 
     out
+}
+
+fn strip_possessive_lower(word_lower: &str) -> Option<&str> {
+    word_lower
+        .strip_suffix("'s")
+        .or_else(|| word_lower.strip_suffix("\u{2019}s"))
+}
+
+fn is_single_word(text: &str) -> bool {
+    !text.trim().chars().any(char::is_whitespace)
+}
+
+/// Skips code identifiers, version numbers, file-like tokens, camelCase/PascalCase names, and
+/// short all-caps acronyms (like `UI`, `MCP`, `VRAM`) that shouldn't be flagged as typos.
+fn should_skip_spelling_token(word: &str) -> bool {
+    let trimmed = word.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed.chars().any(|c| c.is_ascii_digit() || matches!(c, '_' | '/' | '\\' | '.')) {
+        return true;
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    let has_lower = chars.iter().any(|c| c.is_lowercase());
+    let has_later_upper = chars.iter().skip(1).any(|c| c.is_uppercase());
+    if has_lower && has_later_upper {
+        return true;
+    }
+    if (2..=5).contains(&chars.len()) && chars.iter().all(|c| c.is_ascii_uppercase()) {
+        return true;
+    }
+    false
+}
+
+/// Optimal String Alignment (restricted Damerau-Levenshtein) distance where adjacent transpositions
+/// (e.g. `teh` <-> `the`, `recieve` <-> `receive`) count as a single edit.
+fn damerau_levenshtein(a: &[char], b: &[char]) -> usize {
+    let n = a.len();
+    let m = b.len();
+    if n == 0 {
+        return m;
+    }
+    if m == 0 {
+        return n;
+    }
+    let cols = m + 1;
+    let mut dp = vec![0usize; (n + 1) * cols];
+    for i in 0..=n {
+        dp[i * cols] = i;
+    }
+    for j in 0..=m {
+        dp[j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (dp[(i - 1) * cols + j] + 1)
+                .min(dp[i * cols + (j - 1)] + 1)
+                .min(dp[(i - 1) * cols + (j - 1)] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(dp[(i - 2) * cols + (j - 2)] + 1);
+            }
+            dp[i * cols + j] = best;
+        }
+    }
+    dp[n * cols + m]
+}
+
+fn shares_word_anchor(a: &[char], b: &[char]) -> bool {
+    if a.first() == b.first() {
+        return true;
+    }
+    if a.len() >= 2 && b.len() >= 2 {
+        if a[..2] == b[..2] || a[a.len() - 2..] == b[b.len() - 2..] {
+            return true;
+        }
+    }
+    false
+}
+
+fn filter_spelling_suggestions(
+    word: &str,
+    suggestions: Vec<WritingSuggestion>,
+) -> Vec<WritingSuggestion> {
+    let word_lower_str = word.to_lowercase();
+    let word_lower: Vec<char> = word_lower_str.chars().collect();
+    let word_len = word_lower.len();
+
+    let mut scored: Vec<(usize, bool, usize, usize, WritingSuggestion)> = suggestions
+        .into_iter()
+        .enumerate()
+        .filter_map(|(idx, sug)| {
+            let trimmed_rep = sug.replacement.trim();
+            if trimmed_rep.is_empty() || sug.replacement == word {
+                return None;
+            }
+            let sug_lower: Vec<char> = sug.replacement.to_lowercase().chars().collect();
+            let dist = damerau_levenshtein(&word_lower, &sug_lower);
+            let min_len = word_len.min(sug_lower.len());
+            let max_len = word_len.max(sug_lower.len());
+            let len_diff = max_len.saturating_sub(min_len);
+
+            let plausible = if word_len <= 5 {
+                dist <= 1 && len_diff <= 1
+            } else if word_len <= 9 {
+                dist <= 1
+                    || (dist == 2
+                        && dist * 10 <= max_len * 3
+                        && shares_word_anchor(&word_lower, &sug_lower))
+            } else {
+                dist <= 2
+                    || (dist == 3
+                        && dist * 10 <= max_len * 3
+                        && word_lower.first() == sug_lower.first())
+            };
+
+            if !plausible {
+                return None;
+            }
+
+            let first_differs = word_lower.first() != sug_lower.first();
+            Some((dist, first_differs, len_diff, idx, sug))
+        })
+        .collect();
+
+    scored.sort_by_key(|item| (item.0, item.1, item.2, item.3));
+    scored
+        .into_iter()
+        .take(MAX_SPELL_SUGGESTIONS)
+        .map(|item| item.4)
+        .collect()
 }
 
 fn normalize_vocab_word(raw: &str) -> Option<String> {
@@ -876,6 +1069,132 @@ mod tests {
             })
             .unwrap();
         assert!(uk.is_empty(), "expected colour accepted in British English: {uk:?}");
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn filters_wild_spelling_suggestions_and_keeps_real_typos() {
+        let path = temp_vocab_path("filter_spell");
+        let svc = WritingService::new(path.clone());
+
+        let unknown = svc
+            .check_blocks(CheckWritingRequest {
+                blocks: vec![WritingBlockInput {
+                    block_id: 0,
+                    text: "Ask yasliu about zxqvq or hyprland.".to_string(),
+                    ignored_ranges: vec![],
+                }],
+                spelling: true,
+                grammar: false,
+                dialect: Some("american".to_string()),
+            })
+            .unwrap();
+        assert_eq!(unknown.len(), 3, "expected 3 unknown words, got {unknown:?}");
+        for lint in &unknown {
+            assert!(
+                lint.suggestions.is_empty(),
+                "expected no wild guess for {:?}, got {:?}",
+                lint.text,
+                lint.suggestions
+            );
+            assert!(
+                lint.message.contains("add to vocabulary?"),
+                "expected add-to-vocabulary message for {:?}, got {:?}",
+                lint.text,
+                lint.message
+            );
+        }
+
+        let typos = svc
+            .check_blocks(CheckWritingRequest {
+                blocks: vec![WritingBlockInput {
+                    block_id: 0,
+                    text: "Fix teh corection for grasmmar we recieve.".to_string(),
+                    ignored_ranges: vec![],
+                }],
+                spelling: true,
+                grammar: false,
+                dialect: Some("american".to_string()),
+            })
+            .unwrap();
+        let has_sug = |bad: &str, good: &str| {
+            typos
+                .iter()
+                .find(|l| l.text == bad)
+                .is_some_and(|l| l.suggestions.iter().any(|s| s.replacement == good))
+        };
+        assert!(has_sug("teh", "the"), "expected teh -> the in {typos:?}");
+        assert!(has_sug("corection", "correction"), "expected corection -> correction in {typos:?}");
+        assert!(has_sug("grasmmar", "grammar"), "expected grasmmar -> grammar in {typos:?}");
+        assert!(has_sug("recieve", "receive"), "expected recieve -> receive in {typos:?}");
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn suppresses_false_grammar_rewrites_and_skips_code_tokens() {
+        let path = temp_vocab_path("precision_grammar");
+        let svc = WritingService::new(path.clone());
+
+        let clean = svc
+            .check_blocks(CheckWritingRequest {
+                blocks: vec![WritingBlockInput {
+                    block_id: 0,
+                    text: "Give her the keys. Create a build for me to test in my system. Compare that to ours. Check out the config and settings. We use TypeScript and useState in VRAM mode."
+                        .to_string(),
+                    ignored_ranges: vec![],
+                }],
+                spelling: true,
+                grammar: true,
+                dialect: Some("american".to_string()),
+            })
+            .unwrap();
+        assert!(clean.is_empty(), "expected zero false positives, got {clean:?}");
+
+        let genuine = svc
+            .check_blocks(CheckWritingRequest {
+                blocks: vec![WritingBlockInput {
+                    block_id: 1,
+                    text: "This is an test and I should of seen the the more better option when i am here."
+                        .to_string(),
+                    ignored_ranges: vec![],
+                }],
+                spelling: false,
+                grammar: true,
+                dialect: Some("american".to_string()),
+            })
+            .unwrap();
+        let flagged: Vec<&str> = genuine.iter().map(|l| l.text.as_str()).collect();
+        assert!(!genuine.is_empty(), "expected genuine grammar lints");
+        assert!(flagged.iter().any(|t| t.contains("an")), "expected an -> a: {genuine:?}");
+        assert!(flagged.iter().any(|t| t.contains("should of")), "expected should of: {genuine:?}");
+        assert!(flagged.iter().any(|t| t.contains("the the")), "expected repeated the: {genuine:?}");
+        assert!(flagged.iter().any(|t| t.contains("more better")), "expected more better: {genuine:?}");
+        assert!(flagged.iter().any(|t| *t == "i"), "expected lowercase i: {genuine:?}");
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn custom_vocabulary_also_covers_possessives() {
+        let path = temp_vocab_path("vocab_possessive");
+        let svc = WritingService::new(path.clone());
+        svc.add_words(vec!["Zxqvword".to_string()]).unwrap();
+
+        let lints = svc
+            .check_blocks(CheckWritingRequest {
+                blocks: vec![WritingBlockInput {
+                    block_id: 0,
+                    text: "Review Zxqvword's notes today.".to_string(),
+                    ignored_ranges: vec![],
+                }],
+                spelling: true,
+                grammar: true,
+                dialect: Some("american".to_string()),
+            })
+            .unwrap();
+        assert!(lints.is_empty(), "possessive vocab word should not be flagged: {lints:?}");
 
         let _ = fs::remove_file(path);
     }

@@ -123,4 +123,13 @@ describe("writingCheck helpers", () => {
     expect(applyLintReplacement(splitRange!, "receive", splitBody)).toBe(true);
     expect(splitBody.textContent).toBe("receive it");
   });
+
+  it("splits <br> line breaks inside a block into separate checkable blocks", () => {
+    const body = document.createElement("div");
+    body.innerHTML = `<div class="md-ol" data-p="1. ">first line<br>second line</div>`;
+    const blocks = extractEditableBlocks(body);
+    expect(blocks.map((b) => b.text)).toEqual(["first line", "second line"]);
+    expect(blocks[0].runs[0].node.data).toBe("first line");
+    expect(blocks[1].runs[0].node.data).toBe("second line");
+  });
 });

@@ -163,16 +163,19 @@ function scanInlineIgnoredTokens(text: string, out: Array<[number, number]>) {
   pushRegex(/:[a-z0-9_+-]+:/gi);
 }
 
-function collectTextNodes(node: Node, out: Text[]) {
+function collectTextSegments(node: Node, segments: Text[][]) {
   if (node.nodeType === Node.TEXT_NODE) {
-    out.push(node as Text);
+    segments[segments.length - 1].push(node as Text);
     return;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return;
   const el = node as Element;
-  if (el.tagName === "BR") return;
+  if (el.tagName === "BR") {
+    segments.push([]);
+    return;
+  }
   for (let child = node.firstChild; child; child = child.nextSibling) {
-    collectTextNodes(child, out);
+    collectTextSegments(child, segments);
   }
 }
 
@@ -181,38 +184,41 @@ export function extractEditableBlocks(body: HTMLElement): ExtractedBlock[] {
   let nextId = 0;
 
   const pushBlock = (anchor: Node, rootNodes: Node[], boundaryRoot: Node | null) => {
-    const textNodes: Text[] = [];
+    const segments: Text[][] = [[]];
     for (const root of rootNodes) {
-      collectTextNodes(root, textNodes);
+      collectTextSegments(root, segments);
     }
-    let text = "";
-    const runs: TextRun[] = [];
-    const ignoredRanges: Array<[number, number]> = [];
 
-    for (const tNode of textNodes) {
-      const val = tNode.data;
-      if (!val) continue;
-      const start = text.length;
-      const end = start + val.length;
-      text += val;
-      runs.push({ node: tNode, start, end });
-      if (hasIgnoredInlineAncestor(tNode, boundaryRoot, body)) {
-        ignoredRanges.push([start, end]);
+    for (const textNodes of segments) {
+      let text = "";
+      const runs: TextRun[] = [];
+      const ignoredRanges: Array<[number, number]> = [];
+
+      for (const tNode of textNodes) {
+        const val = tNode.data;
+        if (!val) continue;
+        const start = text.length;
+        const end = start + val.length;
+        text += val;
+        runs.push({ node: tNode, start, end });
+        if (hasIgnoredInlineAncestor(tNode, boundaryRoot, body)) {
+          ignoredRanges.push([start, end]);
+        }
       }
+
+      if (text.trim().length === 0 || runs.length === 0) continue;
+
+      scanInlineIgnoredTokens(text, ignoredRanges);
+      ignoredRanges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+      blocks.push({
+        blockId: nextId++,
+        element: anchor,
+        text,
+        ignoredRanges,
+        runs,
+      });
     }
-
-    if (text.trim().length === 0 || runs.length === 0) return;
-
-    scanInlineIgnoredTokens(text, ignoredRanges);
-    ignoredRanges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-
-    blocks.push({
-      blockId: nextId++,
-      element: anchor,
-      text,
-      ignoredRanges,
-      runs,
-    });
   };
 
   let looseNodes: Node[] = [];

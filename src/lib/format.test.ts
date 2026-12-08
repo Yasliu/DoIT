@@ -272,6 +272,63 @@ describe("list nesting and moving lines", () => {
     editor.remove();
   });
 
+  it("keeps Shift+Enter on a continuation line within numbered, bullet, and task items and preserves it across save/reload", () => {
+    // 1. Shift+Enter at end of a numbered item stays inside the same .md-ol (no "2. " created)
+    const editor = editorWith("1. first");
+    expect(press(editor, 0, "Enter", { shiftKey: true })).toBe(true);
+    expect(editor.children.length).toBe(1);
+    expect(editor.children[0].className).toBe("md-ol");
+    const sel = window.getSelection()!;
+    expect(editor.children[0].contains(sel.anchorNode)).toBe(true);
+    sel.getRangeAt(0).insertNode(document.createTextNode("second"));
+    expect(saved(editor)).toBe("1. first\n   second");
+
+    // 2. Plain Enter after a multi-line numbered item creates item 2, and round-trips through markdownToHtml
+    press(editor, 0, "Enter");
+    expect(editor.children.length).toBe(2);
+    expect(editor.children[1].getAttribute("data-p")).toBe("2. ");
+    window.getSelection()!.getRangeAt(0).insertNode(document.createTextNode("next"));
+    const md = saved(editor);
+    expect(md).toBe("1. first\n   second\n2. next");
+    const reloaded = document.createElement("div");
+    reloaded.innerHTML = markdownToHtml(md);
+    expect(reloaded.children.length).toBe(2);
+    expect(reloaded.children[0].innerHTML).toBe("first<br>second");
+    expect(reloaded.children[1].getAttribute("data-p")).toBe("2. ");
+    editor.remove();
+
+    // 3. Shift+Enter in the middle of a numbered item splits inside the same item
+    const mid = editorWith("1. hello world");
+    const textNode = mid.children[0].firstChild as Text;
+    const midRange = document.createRange();
+    midRange.setStart(textNode, 6);
+    midRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(midRange);
+    const ev = { key: "Enter", shiftKey: true, altKey: false, ctrlKey: false, metaKey: false, preventDefault: vi.fn() };
+    expect(handleRichEditorKeyDown(ev as unknown as React.KeyboardEvent<HTMLDivElement>, mid, vi.fn())).toBe(true);
+    expect(mid.children.length).toBe(1);
+    expect(saved(mid)).toBe("1. hello \n   world");
+    mid.remove();
+
+    // 4. Shift+Enter also stays inside bullet (.md-li) and task (.md-task) items
+    const mixed = editorWith("- bullet item\n- [ ] task item");
+    expect(press(mixed, 0, "Enter", { shiftKey: true })).toBe(true);
+    expect(mixed.children.length).toBe(2);
+    sel.getRangeAt(0).insertNode(document.createTextNode("more bullet"));
+    expect(press(mixed, 1, "Enter", { shiftKey: true })).toBe(true);
+    expect(mixed.children.length).toBe(2);
+    sel.getRangeAt(0).insertNode(document.createTextNode("more task"));
+    const mixedMd = saved(mixed);
+    expect(mixedMd).toBe("- bullet item\n  more bullet\n- [ ] task item\n      more task");
+    const mixedReload = document.createElement("div");
+    mixedReload.innerHTML = markdownToHtml(mixedMd);
+    expect(mixedReload.children.length).toBe(2);
+    expect(mixedReload.children[0].innerHTML).toBe("bullet item<br>more bullet");
+    expect(mixedReload.children[1].className).toBe("md-task");
+    mixed.remove();
+  });
+
   it("indents and outdents regular text and code blocks with Tab and Shift+Tab", () => {
     const editor = editorWith("Hello\nHi there\n\n```\nconst x = 1;\nconst y = 2;\n```");
 
