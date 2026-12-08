@@ -2841,7 +2841,7 @@ html[data-design="modern"] .board-a-lane:first-child :is(.board-lane-head, .boar
 /* Flat columns under one top rule, divided by hairlines that run from the rule to the bottom of the
    view and stay put while a lane scrolls. The rule sits on the row, so it doesn't scroll sideways.
    No sibling combinators: the low-end rules ban a bare `*` after `+` or `~`, so the divider goes on
-   every lane but the last. */
+   every lane but the first. */
 html[data-design="modern"] .board-a-row {
   display: flex;
   gap: 0;
@@ -2866,8 +2866,11 @@ html[data-design="modern"] .board-a-lane {
   background: none;
   contain: layout style;
 }
-html[data-design="modern"] .board-a-lane:not(:last-child) {
-  border-right: 1px solid var(--l-border);
+/* Each divider is drawn on the left of the lane after it, by its head and body: lanes land on
+   fractional pixels, and a body's opaque scroll layer, snapped to whole ones, covers anything just
+   under its edge. A line in the later lane's own layer sits on top. */
+html[data-design="modern"] .board-a-lane:not(:first-child) :is(.board-lane-head, .board-a-body) {
+  border-left: 1px solid var(--l-border);
 }
 /* The head and body run from line to line, so a drop tint fills the column; their padding holds
    cards 16 px off the lines, with room for a tile's halo and focus ring inside the scroller. Runs
