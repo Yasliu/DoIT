@@ -130,7 +130,7 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
           {selected && (
             <motion.span layoutId="ui-selected-row" className="ui-row-selected" transition={{ type: "spring", duration: 0.3, bounce: 0.1 }} />
           )}
-          <span className="ui-row-icon">{shelfIcon(key)}</span>
+          <span className="ui-row-icon">{shelfIcon(key, 14)}</span>
           {open && <span className="ui-row-label">{label}</span>}
           {open && <span className="ui-row-count">{count}</span>}
         </button>
@@ -158,18 +158,19 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
 
       <div className="ui-sidebar-header">
         <button type="button" className="ui-create" onClick={props.onNewNote} title="New note (Ctrl N)" aria-label="New note">
-          <SquarePen size={16} />
+          <SquarePen size={14} />
           {open && <span>New note</span>}
         </button>
         <button type="button" className="ui-create" onClick={props.onNewShelf} title="New shelf" aria-label="New shelf">
-          <FolderPlus size={16} />
+          <FolderPlus size={14} />
           {open && <span>New shelf</span>}
         </button>
       </div>
+      <div className="ui-sidebar-rule" aria-hidden="true" />
 
       <nav ref={setListEl} className="ui-sidebar-list" data-more={moreBelow || undefined} aria-label="Shelves">
         {props.onToday && (
-          <div className="ui-row-wrap mb-0.5">
+          <div className="ui-row-wrap">
             <button
               type="button"
               className="ui-row"
@@ -178,7 +179,7 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
               aria-label="Today's daily note"
             >
               <span className="ui-row-icon">
-                <CalendarDays size={16} />
+                <CalendarDays size={14} />
               </span>
               {open && <span className="ui-row-label">Today</span>}
               {open && <span className="ui-row-count">Ctrl D</span>}
@@ -186,7 +187,7 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
           </div>
         )}
         <div className="ui-row-wrap">{row(null, "All notes", total, false)}</div>
-        <Reorder.Group as="div" axis="y" values={order} onReorder={setOrder} className="flex flex-col gap-px">
+        <Reorder.Group as="div" axis="y" values={order} onReorder={setOrder} className="flex flex-col gap-1">
           {order.map((shelf) => (
             <Reorder.Item
               key={shelf}
@@ -216,10 +217,9 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
           ))}
         </Reorder.Group>
         {open && tags.length > 0 && props.onSelectTag && (
-          <div className="mt-3 border-t border-[var(--l-sidebar-border,var(--l-border))] pt-2">
-            <div className="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--l-sidebar-muted-foreground)]">
-              Tags
-            </div>
+          <div className="flex flex-col gap-1">
+            <div className="ui-sidebar-rule" aria-hidden="true" />
+            <div className="ui-sidebar-label">Tags</div>
             {tags.slice(0, 12).map((item) => {
               const selected = !isSettings && !settledOpen && !overviewOpen && !trashOpen && activeTag === item.tag;
               return (
@@ -263,7 +263,7 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
           aria-label={`Settled, ${settledCount} note${settledCount === 1 ? "" : "s"}`}
         >
           <span className="ui-row-icon">
-            <CircleCheck size={16} />
+            <CircleCheck size={14} />
           </span>
           {open && <span className="ui-row-label">Settled</span>}
           {open && <span className="ui-row-count">{settledCount}</span>}
@@ -277,7 +277,7 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
           aria-label="Overview"
         >
           <span className="ui-row-icon">
-            <BarChart3 size={16} />
+            <BarChart3 size={14} />
           </span>
           {open && <span className="ui-row-label">Overview</span>}
         </button>
@@ -291,7 +291,7 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
             aria-label={`Trash, ${trashCount} note${trashCount === 1 ? "" : "s"}`}
           >
             <span className="ui-row-icon">
-              <Trash2 size={16} />
+              <Trash2 size={14} />
             </span>
             {open && <span className="ui-row-label">Trash</span>}
             {open && trashCount > 0 && <span className="ui-row-count">{trashCount}</span>}
@@ -305,7 +305,7 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
           title={open ? undefined : "Settings"}
         >
           <span className="ui-row-icon">
-            <Settings size={16} />
+            <Settings size={14} />
           </span>
           {open && <span className="ui-row-label">Settings</span>}
         </button>

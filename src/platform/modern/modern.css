@@ -936,21 +936,25 @@ html[data-design="modern"] [data-slot="sheet-footer"] {
 /* ---------- Linux-only components (ModernSidebar, ModernShelfDialog) ----------
    The ui-* classes are rendered only on Linux, so they need no platform prefix. */
 
+/* Three greys, as on the tiles: the active row in the foreground, rows and labels muted, icons and
+   counts lighter still. The selected row is a soft pill, a shade off the sidebar. */
 html[data-design="modern"] {
-  --ui-row-hover: color-mix(in oklab, var(--l-sidebar-foreground) 6%, transparent);
-  --ui-row-selected: color-mix(in oklab, var(--l-sidebar-foreground) 9%, transparent);
-  --ui-icon: color-mix(in oklab, var(--l-sidebar-muted-foreground) 85%, var(--l-sidebar));
+  --ui-row-hover: color-mix(in oklab, var(--l-sidebar-foreground) 4%, transparent);
+  --ui-row-selected: color-mix(in oklab, var(--l-sidebar-foreground) 5%, transparent);
+  --ui-icon: color-mix(in oklab, var(--l-sidebar-muted-foreground) 62%, var(--l-sidebar));
+  --ui-count: color-mix(in oklab, var(--l-sidebar-muted-foreground) 70%, var(--l-sidebar));
 }
 
 .ui-sidebar {
+  --sidebar-pad: 16px;
   position: relative;
   z-index: 20;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  width: 256px;
+  width: 260px;
   height: 100%;
-  padding: 0 8px 8px;
+  padding: 0 var(--sidebar-pad) 12px;
   background-color: var(--l-sidebar);
   border-right: 1px solid var(--l-sidebar-border);
   color: var(--l-sidebar-foreground);
@@ -958,6 +962,7 @@ html[data-design="modern"] {
   transition: width 260ms var(--ease-drawer);
 }
 .ui-sidebar[data-open="false"] {
+  --sidebar-pad: 8px;
   width: 52px;
 }
 .ui-sidebar-brand {
@@ -966,7 +971,7 @@ html[data-design="modern"] {
   align-items: center;
   gap: 10px;
   height: 48px;
-  padding: 0 0 0 6px;
+  padding: 0;
 }
 .ui-sidebar[data-open="false"] .ui-sidebar-brand {
   padding: 0;
@@ -975,25 +980,14 @@ html[data-design="modern"] {
 .ui-sidebar[data-open="false"] .ui-sidebar-brand .ui-icon-button {
   margin: 0;
 }
-.ui-sidebar-header {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-bottom: 8px;
-}
-.ui-sidebar[data-open="false"] .ui-sidebar-header {
-  flex-direction: column;
-  gap: 4px;
-}
-
 .ui-icon-button {
   margin: 0;
 }
+/* The hairline under it holds the space. */
 .ui-sidebar-header {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-bottom: 8px;
 }
 .ui-sidebar[data-open="false"] .ui-sidebar-header {
   flex-direction: column;
@@ -1064,12 +1058,15 @@ html[data-design="modern"] .ui-search-hint {
   color: var(--l-sidebar-foreground);
 }
 
+/* Edge to edge, padded back in, so a hairline inside the scroller can still reach both sides. */
 .ui-sidebar-list {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
   min-height: 0;
+  margin-inline: calc(-1 * var(--sidebar-pad));
+  padding-inline: var(--sidebar-pad);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -1085,18 +1082,19 @@ html[data-design="modern"] .ui-search-hint {
   isolation: isolate;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--r-md);
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--r-lg);
   color: var(--l-sidebar-muted-foreground);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
+  letter-spacing: -0.01em;
   text-align: left;
   transition:
-    background-color 120ms var(--ease-out),
-    color 120ms var(--ease-out);
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
 }
 .ui-row:hover {
   background-color: var(--ui-row-hover);
@@ -1112,19 +1110,21 @@ html[data-design="modern"] .ui-search-hint {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   background-color: var(--ui-row-selected);
 }
 .ui-row-icon {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   color: var(--ui-icon);
-  transition: color 120ms var(--ease-out);
+  transition: color 150ms var(--ease-out);
 }
-.ui-row:hover .ui-row-icon,
+.ui-row:hover .ui-row-icon {
+  color: var(--l-sidebar-muted-foreground);
+}
 .ui-row[data-active] .ui-row-icon {
   color: var(--l-sidebar-foreground);
 }
@@ -1136,14 +1136,27 @@ html[data-design="modern"] .ui-search-hint {
   white-space: nowrap;
 }
 .ui-row-count {
-  color: var(--l-sidebar-muted-foreground);
+  color: var(--ui-count);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
+}
+/* Groups are set apart by hairlines that run edge to edge, through the sidebar's padding. */
+.ui-sidebar-rule {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 12px calc(-1 * var(--sidebar-pad));
+  background-color: var(--l-sidebar-border);
+}
+.ui-sidebar-label {
+  padding: 4px 8px 6px;
+  color: var(--l-sidebar-muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
 }
 .ui-row-more {
   position: absolute;
-  top: 4px;
+  top: 3px;
   right: 4px;
   opacity: 0;
 }
@@ -1173,8 +1186,10 @@ html[data-design="modern"] .ui-search-hint {
 .ui-sidebar-footer {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding-top: 8px;
+  gap: 4px;
+  margin-inline: calc(-1 * var(--sidebar-pad));
+  padding: 12px var(--sidebar-pad) 0;
+  border-top: 1px solid var(--l-sidebar-border);
 }
 
 /* The update control at the end of the brand row: quiet until there is an update. */
@@ -1807,34 +1822,40 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
 .ui-sidebar-header {
   gap: 6px;
 }
+/* Quiet, like the rows under them: the canvas header already has the primary New note button. */
 .ui-create {
   display: flex;
   flex: 1;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 32px;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 30px;
   min-width: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background-color: var(--l-surface-raised);
-  box-shadow: var(--shadow-xs);
-  color: var(--l-text);
-  font-size: 13px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background-color: transparent;
+  color: var(--l-sidebar-muted-foreground);
+  font-size: 14px;
   font-weight: 500;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   transition:
-    background-color 120ms var(--ease-out),
-    border-color 120ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
     transform 120ms var(--ease-out);
 }
 .ui-create svg {
   flex-shrink: 0;
-  color: var(--ui-inactive-ink);
+  color: var(--ui-icon);
+  transition: color 150ms var(--ease-out);
 }
 .ui-create:hover {
-  border-color: color-mix(in oklab, var(--l-text) 34%, var(--l-border));
-  background-color: color-mix(in oklab, var(--l-text) 8%, var(--l-surface-raised));
+  background-color: var(--ui-row-hover);
+  color: var(--l-sidebar-foreground);
+}
+.ui-create:hover svg {
+  color: var(--l-sidebar-muted-foreground);
 }
 .ui-create:active {
   transform: scale(0.97);
