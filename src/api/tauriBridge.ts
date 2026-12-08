@@ -123,6 +123,15 @@ export interface DeviceProfile {
   reason: string | null;
 }
 
+export interface McpSetupInfo {
+  server_name: string;
+  executable_path: string;
+  install_kind: string;
+  xdg_config_home: string | null;
+  available: boolean;
+  unavailable_reason: string | null;
+}
+
 export interface AppSettings {
   storage_path: string;
   hotkey_new_note: string;
@@ -1056,5 +1065,19 @@ export const tauriApi = {
     }
     const existing = readLocal<UserTemplate[]>(TEMPLATES_KEY, []);
     writeLocal(TEMPLATES_KEY, existing.filter((t) => t.id !== id));
+  },
+
+  async getMcpSetupInfo(): Promise<McpSetupInfo> {
+    if (isTauri()) {
+      return await invoke<McpSetupInfo>("get_mcp_setup_info");
+    }
+    return {
+      server_name: "doit",
+      executable_path: "/usr/bin/doit",
+      install_kind: "linux",
+      xdg_config_home: null,
+      available: true,
+      unavailable_reason: null,
+    };
   },
 };

@@ -71,6 +71,16 @@ pub struct DeviceProfile {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct McpSetupInfo {
+    pub server_name: String,
+    pub executable_path: String,
+    pub install_kind: String,
+    pub xdg_config_home: Option<String>,
+    pub available: bool,
+    pub unavailable_reason: Option<String>,
+}
+
 pub fn normalize_performance_mode(mode: Option<&str>) -> &'static str {
     let Some(raw) = mode else {
         return "auto";
@@ -146,8 +156,8 @@ pub type PillInputHandler = Box<dyn Fn(PillInput) + Send + Sync>;
 pub use os::{
     attach_pill, present_pill, ensure_always_on_top,
     canvas_should_be_opaque, config_dir, desktop_shortcuts_work, device_profile, dock_drag_by_app, documents_dir, focus_window,
-    global_shortcuts_work, has_tray, init, install_rpm, is_store_package, hide_quietly, keep_wm_from_moving, monitor_of_window,
-    prepare_webview, release_webview, make_visible, map_invisibly, print_html_to_pdf, set_desktop_shortcut,
+    global_shortcuts_work, has_tray, init, install_rpm, is_store_package, hide_quietly, keep_wm_from_moving, mcp_setup_info,
+    monitor_of_window, prepare_webview, release_webview, make_visible, map_invisibly, print_html_to_pdf, set_desktop_shortcut,
     set_webview_memory_level, set_window_bounds, skip_window_effects, system_fonts, trim_memory, work_area,
     BROWSER_ARGS, DOCK_WINDOW_RESIZABLE, TRAY_SKIPS_TASKBAR,
 };

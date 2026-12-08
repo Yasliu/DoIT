@@ -672,6 +672,36 @@ pub fn is_store_package() -> bool {
     false
 }
 
+pub fn mcp_setup_info() -> super::McpSetupInfo {
+    let preview = option_env!("DOIT_PREVIEW").is_some();
+    let server_name = if preview { "doit-preview" } else { "doit" }.to_string();
+    let (executable_path, install_kind) = match std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
+        Some(appimage) => (
+            PathBuf::from(appimage).to_string_lossy().into_owned(),
+            "appimage".to_string(),
+        ),
+        None => (
+            std::env::current_exe()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "/usr/bin/doit".to_string()),
+            "linux".to_string(),
+        ),
+    };
+    let default_xdg = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"));
+    let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && default_xdg.as_ref().is_none_or(|d| d != p))
+        .map(|p| p.to_string_lossy().into_owned());
+    super::McpSetupInfo {
+        server_name,
+        executable_path,
+        install_kind,
+        xdg_config_home,
+        available: true,
+        unavailable_reason: None,
+    }
+}
+
 /// A Wayland session hands keys only to the focused window, XWayland's included, so a shortcut
 /// pressed in another app never reaches DoIT. There the desktop's own shortcut settings run
 /// `doit --quick-note` instead.

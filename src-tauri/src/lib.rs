@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod commands;
+pub mod mcp;
 pub mod models;
 pub mod platform;
 pub mod storage;
@@ -158,6 +159,7 @@ pub fn run() {
             commands::settings::get_system_fonts,
             commands::settings::get_device_profile,
             commands::settings::is_ms_store_package,
+            commands::settings::get_mcp_setup_info,
             commands::settings::set_quick_note_shortcut,
             commands::settings::set_dock_shortcut,
             commands::settings::shortcut_status,

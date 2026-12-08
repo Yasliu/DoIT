@@ -62,6 +62,15 @@ function install() {
           mode: "auto",
           reason: params.get("perf") === "low" ? "vram" : null,
         };
+      case "get_mcp_setup_info":
+        return {
+          server_name: "doit",
+          executable_path: "/usr/bin/doit",
+          install_kind: "linux",
+          xdg_config_home: null,
+          available: true,
+          unavailable_reason: null,
+        };
       case "save_note":
         return (args as { note?: unknown } | undefined)?.note ?? null;
       case "update_note_lane": {

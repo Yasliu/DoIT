@@ -875,6 +875,7 @@ dependencies = [
 name = "doit"
 version = "1.2.7"
 dependencies = [
+ "chrono",
  "gdkx11",
  "gio",
  "gtk",

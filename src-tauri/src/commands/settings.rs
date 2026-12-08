@@ -94,3 +94,8 @@ pub fn get_device_profile() -> crate::platform::DeviceProfile {
 pub fn is_ms_store_package() -> bool {
     crate::platform::is_store_package()
 }
+
+#[tauri::command]
+pub fn get_mcp_setup_info() -> crate::platform::McpSetupInfo {
+    crate::platform::mcp_setup_info()
+}

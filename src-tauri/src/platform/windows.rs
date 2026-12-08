@@ -720,6 +720,43 @@ pub fn is_store_package() -> bool {
     result != APPMODEL_ERROR_NO_PACKAGE
 }
 
+pub fn mcp_setup_info() -> super::McpSetupInfo {
+    let preview = option_env!("DOIT_PREVIEW").is_some();
+    let server_name = if preview { "doit-preview" } else { "doit" }.to_string();
+    let alias = if preview { "doit-preview.exe" } else { "doit.exe" };
+    if is_store_package() {
+        let executable_path = std::env::var_os("LOCALAPPDATA")
+            .map(|d| {
+                PathBuf::from(d)
+                    .join("Microsoft")
+                    .join("WindowsApps")
+                    .join(alias)
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| alias.to_string());
+        return super::McpSetupInfo {
+            server_name,
+            executable_path,
+            install_kind: "store".to_string(),
+            xdg_config_home: None,
+            available: true,
+            unavailable_reason: None,
+        };
+    }
+    let executable_path = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| alias.to_string());
+    super::McpSetupInfo {
+        server_name,
+        executable_path,
+        install_kind: "windows".to_string(),
+        xdg_config_home: None,
+        available: true,
+        unavailable_reason: None,
+    }
+}
+
 pub fn global_shortcuts_work() -> bool {
     true
 }

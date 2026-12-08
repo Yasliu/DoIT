@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { GraphSpec } from "@/registry/default/graph-spec/graph-spec";
 import { Keys } from "@/registry/default/keys/keys";
-import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, settingsChanges, tauriApi } from "../../api/tauriBridge";
+import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, type McpSetupInfo, settingsChanges, tauriApi } from "../../api/tauriBridge";
 import { APP_VERSION } from "../../lib/version";
 import { setMarkdownBaseDir } from "../../lib/format";
+import { buildAgentSetupCommands } from "../../lib/mcpSetup";
 import { BLOCKS_STRUCTURE_SHORTCUT_ROWS, TEXT_MARKS_SHORTCUT_ROWS, applyShortcutSettings } from "../../lib/shortcuts";
 import { virtualCloudMountWarning } from "../../lib/storagePath";
 import {
@@ -74,6 +75,8 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
   const [scan, setScan] = useState<{ busy: boolean; message?: string; failed?: boolean }>({ busy: false });
   const [shortcuts, setShortcuts] = useState<{ supported: boolean | null; quickNoteError?: string; dockError?: string }>({ supported: null });
   const [profile, setProfile] = useState<DeviceProfile | null>(null);
+  const [mcpInfo, setMcpInfo] = useState<McpSetupInfo | null>(null);
+  const [copiedAgent, setCopiedAgent] = useState<string | null>(null);
   const markdownFlag = useMarkdownFlag();
 
   useEffect(() => {
@@ -82,6 +85,7 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
       setPathInput(res.storage_path);
     });
     void tauriApi.getDeviceProfile().then(setProfile);
+    void tauriApi.getMcpSetupInfo().then(setMcpInfo).catch(() => undefined);
     void tauriApi
       .shortcutStatus()
       .then(({ supported, quickNoteError, dockError }) => setShortcuts({ supported, quickNoteError: quickNoteError ?? undefined, dockError: dockError ?? undefined }));
@@ -314,6 +318,82 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
               <Toggle label="Due-date reminders" on={settings.due_reminders ?? true} onChange={(on) => save({ ...settings, due_reminders: on })} />
             </Row>
           </Section>
+
+          {mcpInfo && (() => {
+            const cmds = buildAgentSetupCommands(mcpInfo);
+            const copyAgent = (key: string, text: string) => {
+              void navigator.clipboard.writeText(text).then(() => {
+                setCopiedAgent(key);
+                window.setTimeout(() => setCopiedAgent((cur) => (cur === key ? null : cur)), 1800);
+              });
+            };
+            const openCursor = () => {
+              void import("@tauri-apps/plugin-opener")
+                .then(({ openUrl }) => openUrl(cmds.cursorDeeplink))
+                .catch(() => window.open(cmds.cursorDeeplink, "_blank", "noopener,noreferrer"));
+            };
+            return (
+              <Section title="agents">
+                <p className="pb-3 text-[13px] text-graph-muted">
+                  Let Claude Code, Codex, Cursor or Antigravity read your notes and add notes and tasks.
+                </p>
+                {mcpInfo.available === false && mcpInfo.unavailable_reason ? (
+                  <p className="text-[13px] text-foreground">{mcpInfo.unavailable_reason}</p>
+                ) : (
+                  <>
+                    <Row label="claude code" hint={<code className="break-all text-[12px] text-foreground">{cmds.claudeCode}</code>}>
+                      <Btn onClick={() => copyAgent("claude", cmds.claudeCode)}>
+                        {copiedAgent === "claude" ? "copied" : "copy"}
+                      </Btn>
+                    </Row>
+                    <Row label="codex" hint={<code className="break-all text-[12px] text-foreground">{cmds.codex}</code>}>
+                      <Btn onClick={() => copyAgent("codex", cmds.codex)}>
+                        {copiedAgent === "codex" ? "copied" : "copy"}
+                      </Btn>
+                    </Row>
+                    <Row
+                      label="antigravity"
+                      hint={
+                        <code className="break-all text-[12px] text-foreground">
+                          {mcpInfo.xdg_config_home
+                            ? `${cmds.antigravity} (add XDG_CONFIG_HOME=${mcpInfo.xdg_config_home} in ~/.gemini/config/mcp_config.json)`
+                            : cmds.antigravity}
+                        </code>
+                      }
+                    >
+                      <Btn onClick={() => copyAgent("agy", cmds.antigravity)}>
+                        {copiedAgent === "agy" ? "copied" : "copy"}
+                      </Btn>
+                    </Row>
+                    <Row label="cursor" hint="Add directly to Cursor, or copy ~/.cursor/mcp.json snippet.">
+                      <div className="flex flex-wrap items-center gap-[1ch]">
+                        <Btn variant="primary" onClick={openCursor}>
+                          add to cursor ↗
+                        </Btn>
+                        <Btn onClick={() => copyAgent("cursor", cmds.cursorJson)}>
+                          {copiedAgent === "cursor" ? "copied" : "copy json"}
+                        </Btn>
+                      </div>
+                    </Row>
+                    <div className="tm-rule-t mt-3 space-y-1 pt-3 text-[12px] leading-relaxed text-graph-muted">
+                      {mcpInfo.install_kind === "appimage" && (
+                        <p>If you move or re-download the AppImage, copy this command again.</p>
+                      )}
+                      <p>
+                        For reading only, add <code className="text-foreground">--read-only</code> after{" "}
+                        <code className="text-foreground">mcp</code>.
+                      </p>
+                      <p>Your agent asks before using DoIT until you allow it there.</p>
+                      <p>
+                        After DoIT updates, reconnect it in your agent (
+                        <code className="text-foreground">/mcp</code> in Claude Code).
+                      </p>
+                    </div>
+                  </>
+                )}
+              </Section>
+            );
+          })()}
 
           <Section title="shortcuts">
             {shortcuts.supported === null ? null : shortcuts.supported ? (

@@ -1,0 +1,610 @@
+//! Local stdio Model Context Protocol (`doit mcp [--read-only]`) server.
+//!
+//! Answers both MCP handshakes (`server/discover` for `2026-07-28`, and legacy
+//! `initialize`/`ping` for `2025-11-25`..`2024-11-05`). Logs strictly to `stderr` via `writeln!`
+//! (never `eprintln!`, which panics on Windows GUI processes without an attached console).
+
+pub mod store;
+pub mod tasks;
+
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use self::store::StoreContext;
+use self::tasks::today_local_date;
+
+const MODERN: &[&str] = &["2026-07-28"];
+const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Runs `<exe> mcp [--read-only]` until stdin closes, and returns the process exit code.
+pub fn run(args: &[String]) -> i32 {
+    let read_only = args.iter().any(|arg| arg == "--read-only");
+    let exe = std::env::current_exe().ok();
+    let command = exe
+        .as_deref()
+        .and_then(Path::file_stem)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "doit".to_string());
+
+    if let Some(unknown) = args.iter().find(|arg| *arg != "--read-only") {
+        log(&format!(
+            "{command} mcp: unknown argument `{unknown}`. The only flag is --read-only."
+        ));
+        return 2;
+    }
+
+    if packaged_without_identity(exe.as_deref()) {
+        log(&format!(
+            "Start it through the `{command}` alias (%LOCALAPPDATA%\\Microsoft\\WindowsApps\\{command}.exe): \
+             started by its path, it can't see the app's settings."
+        ));
+        return 1;
+    }
+
+    let ctx = StoreContext::default();
+    let notes_folder = store::peek_notes_folder(&ctx);
+    log(&format!(
+        "{command} mcp {VERSION}: notes {notes_folder:?}, read_only={read_only}"
+    ));
+
+    serve(&command, read_only, &ctx);
+    0
+}
+
+fn packaged_without_identity(exe: Option<&Path>) -> bool {
+    let under_windows_apps = exe.is_some_and(|p| {
+        p.components()
+            .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+    });
+    under_windows_apps && !crate::platform::is_store_package()
+}
+
+fn serve(command: &str, read_only: bool, ctx: &StoreContext) {
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(msg) => handle_message(&msg, command, read_only, ctx, today_local_date()),
+            Err(_) => Some(jsonrpc_error(Value::Null, -32700, "Parse error", None)),
+        };
+        if let Some(reply) = reply {
+            if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
+                break;
+            }
+        }
+    }
+}
+
+pub fn handle_message(
+    message: &Value,
+    command: &str,
+    read_only: bool,
+    ctx: &StoreContext,
+    today: chrono::NaiveDate,
+) -> Option<Value> {
+    let method = message.get("method").and_then(Value::as_str);
+    let id = message.get("id").cloned();
+    let (Some(method), Some(id)) = (method, id) else {
+        return None; // Notifications and stray responses get no reply.
+    };
+
+    let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+    if let Some(version) = params
+        .pointer("/_meta")
+        .and_then(|meta| meta.get(META_VERSION))
+        .and_then(Value::as_str)
+    {
+        if !MODERN.contains(&version) {
+            return Some(jsonrpc_error(
+                id,
+                -32022,
+                "Unsupported protocol version",
+                Some(json!({ "supported": supported_versions(), "requested": version })),
+            ));
+        }
+    }
+
+    let result = match method {
+        "initialize" => {
+            let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
+            let version = if LEGACY.contains(&asked) { asked } else { LEGACY[0] };
+            json!({
+                "protocolVersion": version,
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": command, "version": VERSION }
+            })
+        }
+        "ping" => json!({}),
+        "server/discover" => json!({
+            "resultType": "complete",
+            "supportedVersions": supported_versions(),
+            "capabilities": { "tools": {} },
+            "_meta": { "io.modelcontextprotocol/serverInfo": { "name": command, "version": VERSION } },
+            "ttlMs": 0,
+            "cacheScope": "private"
+        }),
+        "tools/list" => json!({
+            "resultType": "complete",
+            "tools": tool_definitions(read_only),
+            "ttlMs": 0,
+            "cacheScope": "private"
+        }),
+        "tools/call" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            return Some(dispatch_tool_call(id, name, &args, read_only, ctx, today));
+        }
+        _ => return Some(jsonrpc_error(id, -32601, "Method not found", None)),
+    };
+
+    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+fn dispatch_tool_call(
+    id: Value,
+    name: &str,
+    args: &Value,
+    read_only: bool,
+    ctx: &StoreContext,
+    today: chrono::NaiveDate,
+) -> Value {
+    let write_tool = matches!(name, "create_note" | "add_task" | "complete_task" | "set_lane");
+    if read_only && write_tool {
+        return jsonrpc_error(id, -32602, "Write tools are disabled in --read-only mode.", None);
+    }
+
+    let outcome: Result<Value, Result<String, (i64, String)>> = match name {
+        "list_shelves" => match store::list_shelves(ctx) {
+            Ok(shelves) => Ok(json!({ "shelves": shelves })),
+            Err(e) => Err(Ok(e)),
+        },
+        "list_notes" => {
+            let shelf = args.get("shelf").and_then(Value::as_str);
+            let tag = args.get("tag").and_then(Value::as_str);
+            let query = args.get("query").and_then(Value::as_str);
+            let include_settled = args.get("include_settled").and_then(Value::as_bool).unwrap_or(false);
+            match store::list_notes(ctx, shelf, tag, query, include_settled) {
+                Ok(res) => Ok(json!(res)),
+                Err(e) => Err(Ok(e)),
+            }
+        }
+        "read_note" => {
+            let Some(note_id) = args.get("note_id").and_then(Value::as_str) else {
+                return jsonrpc_error(id, -32602, "Missing required argument `note_id`.", None);
+            };
+            match store::read_note(ctx, note_id) {
+                Ok(res) => Ok(json!(res)),
+                Err(e) => Err(Ok(e)),
+            }
+        }
+        "list_tasks" => {
+            let due = args.get("due").and_then(Value::as_str);
+            let shelf = args.get("shelf").and_then(Value::as_str);
+            let note_id = args.get("note_id").and_then(Value::as_str);
+            let tag = args.get("tag").and_then(Value::as_str);
+            let include_completed = args.get("include_completed").and_then(Value::as_bool).unwrap_or(false);
+            match store::list_tasks(ctx, due, shelf, note_id, tag, include_completed, today) {
+                Ok(res) => Ok(json!(res)),
+                Err(e) => Err(Ok(e)),
+            }
+        }
+        "create_note" => {
+            let Some(title) = args.get("title").and_then(Value::as_str) else {
+                return jsonrpc_error(id, -32602, "Missing required argument `title`.", None);
+            };
+            let shelf = args.get("shelf").and_then(Value::as_str);
+            let body = args.get("body").and_then(Value::as_str);
+            match store::create_note(ctx, title, shelf, body, today) {
+                Ok(res) => Ok(json!(res)),
+                Err(e) => Err(Ok(e)),
+            }
+        }
+        "add_task" => {
+            let Some(text) = args.get("text").and_then(Value::as_str) else {
+                return jsonrpc_error(id, -32602, "Missing required argument `text`.", None);
+            };
+            let note_id = args.get("note_id").and_then(Value::as_str);
+            let due = args.get("due").and_then(Value::as_str);
+            let priority = args.get("priority").and_then(Value::as_str);
+            match store::add_task(ctx, text, note_id, due, priority, today) {
+                Ok(res) => Ok(json!(res)),
+                Err(e) => Err(Ok(e)),
+            }
+        }
+        "complete_task" => {
+            let (Some(note_id), Some(task), Some(completed)) = (
+                args.get("note_id").and_then(Value::as_str),
+                args.get("task").and_then(Value::as_str),
+                args.get("completed").and_then(Value::as_bool),
+            ) else {
+                return jsonrpc_error(
+                    id,
+                    -32602,
+                    "Missing required arguments `note_id`, `task`, and `completed`.",
+                    None,
+                );
+            };
+            match store::complete_task(ctx, note_id, task, completed) {
+                Ok(res) => Ok(json!(res)),
+                Err(e) => Err(Ok(e)),
+            }
+        }
+        "set_lane" => {
+            let (Some(note_id), Some(lane)) = (
+                args.get("note_id").and_then(Value::as_str),
+                args.get("lane").and_then(Value::as_str),
+            ) else {
+                return jsonrpc_error(id, -32602, "Missing required arguments `note_id` and `lane`.", None);
+            };
+            match store::set_lane(ctx, note_id, lane) {
+                Ok(res) => Ok(json!(res)),
+                Err(e) => Err(Ok(e)),
+            }
+        }
+        _ => return jsonrpc_error(id, -32602, &format!("Unknown tool: {name}"), None),
+    };
+
+    let (text, is_error) = match outcome {
+        Ok(val) => (serde_json::to_string(&val).unwrap_or_else(|_| "{}".to_string()), false),
+        Err(Ok(msg)) => (msg, true),
+        Err(Err((code, msg))) => return jsonrpc_error(id, code, &msg, None),
+    };
+
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "resultType": "complete",
+            "content": [{ "type": "text", "text": text }],
+            "isError": is_error
+        }
+    })
+}
+
+fn tool_definitions(read_only: bool) -> Vec<Value> {
+    let mut tools = vec![
+        json!({
+            "name": "list_shelves",
+            "title": "List shelves",
+            "description": "Lists DoIT shelves in display order with active (unsettled) note counts.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }),
+        json!({
+            "name": "list_notes",
+            "title": "List notes",
+            "description": "Lists notes matching optional shelf, tag, or query filters (newest first, up to 50).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "shelf": { "type": "string", "description": "Filter by shelf name." },
+                    "tag": { "type": "string", "description": "Filter by #tag (with or without leading #)." },
+                    "query": { "type": "string", "description": "Case-insensitive substring match against note title or body." },
+                    "include_settled": { "type": "boolean", "description": "Include settled notes (false by default)." }
+                },
+                "additionalProperties": false
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }),
+        json!({
+            "name": "read_note",
+            "title": "Read note",
+            "description": "Reads one note's title, shelf, Board lane, tags, Markdown body, and tasks with handles for complete_task.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "note_id": { "type": "string", "description": "Note id from list_notes or create_note." }
+                },
+                "required": ["note_id"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }),
+        json!({
+            "name": "list_tasks",
+            "title": "List tasks",
+            "description": "Lists tasks across unsettled notes in Overview order (overdue, today, and !high first) with task handles.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "due": {
+                        "type": "string",
+                        "enum": ["overdue", "today", "upcoming", "later", "none", "any"],
+                        "description": "Filter by due bucket."
+                    },
+                    "shelf": { "type": "string", "description": "Filter by shelf name." },
+                    "note_id": { "type": "string", "description": "Filter to one note id." },
+                    "tag": { "type": "string", "description": "Filter by #tag on the task line." },
+                    "include_completed": { "type": "boolean", "description": "Include completed tasks (false by default)." }
+                },
+                "additionalProperties": false
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }),
+    ];
+
+    if !read_only {
+        tools.extend([
+            json!({
+                "name": "create_note",
+                "title": "Create note",
+                "description": "Creates a Markdown note on an existing shelf (or Uncategorized when omitted), expanding natural date words on task lines.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "title": { "type": "string", "description": "Note title." },
+                        "shelf": { "type": "string", "description": "Existing shelf name (case-insensitive)." },
+                        "body": { "type": "string", "description": "Markdown body; task lines may use @today, @tomorrow, @fri, or @next-week." }
+                    },
+                    "required": ["title"],
+                    "additionalProperties": false
+                },
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": false,
+                    "idempotentHint": false,
+                    "openWorldHint": false
+                }
+            }),
+            json!({
+                "name": "add_task",
+                "title": "Add task",
+                "description": "Adds an open task to a note (or Quick Tasks when note_id is omitted), expanding date words.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "text": { "type": "string", "description": "Task text (without `- [ ]`)." },
+                        "note_id": { "type": "string", "description": "Target unsettled note id; defaults to Quick Tasks." },
+                        "due": { "type": "string", "description": "Optional YYYY-MM-DD due date." },
+                        "priority": { "type": "string", "enum": ["high", "low"], "description": "Optional priority mark." }
+                    },
+                    "required": ["text"],
+                    "additionalProperties": false
+                },
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": false,
+                    "idempotentHint": false,
+                    "openWorldHint": false
+                }
+            }),
+            json!({
+                "name": "complete_task",
+                "title": "Complete task",
+                "description": "Sets a task checkbox to completed (true) or open (false) in place using its task handle.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "note_id": { "type": "string", "description": "Note id owning the task." },
+                        "task": { "type": "string", "description": "Opaque task handle from read_note, list_tasks, or add_task." },
+                        "completed": { "type": "boolean", "description": "Target state: true for [x], false for [ ]." }
+                    },
+                    "required": ["note_id", "task", "completed"],
+                    "additionalProperties": false
+                },
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                }
+            }),
+            json!({
+                "name": "set_lane",
+                "title": "Set Board lane",
+                "description": "Moves an unsettled Markdown note to a Board lane (todo, doing, or done) without modifying last_edited.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "note_id": { "type": "string", "description": "Note id." },
+                        "lane": { "type": "string", "enum": ["todo", "doing", "done"], "description": "Target Board lane." }
+                    },
+                    "required": ["note_id", "lane"],
+                    "additionalProperties": false
+                },
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                }
+            }),
+        ]);
+    }
+
+    tools
+}
+
+fn supported_versions() -> Vec<&'static str> {
+    MODERN.iter().chain(LEGACY).copied().collect()
+}
+
+fn jsonrpc_error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
+    let mut error = json!({ "code": code, "message": message });
+    if let Some(data) = data {
+        error["data"] = data;
+    }
+    json!({ "jsonrpc": "2.0", "id": id, "error": error })
+}
+
+fn log(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+    use serde_json::json;
+
+    use super::*;
+    use crate::models::AppSettings;
+
+    fn temp_ctx(name: &str) -> (StoreContext, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("doit-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let notes = dir.join("notes");
+        std::fs::create_dir_all(&notes).unwrap();
+        let settings = AppSettings {
+            storage_path: notes.to_string_lossy().into_owned(),
+            ..AppSettings::default()
+        };
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
+        (StoreContext { settings_path }, dir)
+    }
+
+    fn call(ctx: &StoreContext, read_only: bool, method: &str, params: Value) -> Value {
+        let req = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        handle_message(
+            &req,
+            "doit",
+            read_only,
+            ctx,
+            NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn tool(ctx: &StoreContext, read_only: bool, name: &str, args: Value) -> Value {
+        let resp = call(ctx, read_only, "tools/call", json!({ "name": name, "arguments": args }));
+        let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+        if resp["result"]["isError"].as_bool() == Some(true) {
+            return json!({ "isError": true, "text": text });
+        }
+        serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn supports_dual_era_handshakes_and_read_only_mode() {
+        let (ctx, dir) = temp_ctx("handshake");
+        let legacy = call(&ctx, false, "initialize", json!({ "protocolVersion": "2025-11-25" }));
+        assert_eq!(legacy["result"]["protocolVersion"], "2025-11-25");
+
+        let modern = call(&ctx, false, "server/discover", json!({
+            "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" }
+        }));
+        assert_eq!(modern["result"]["resultType"], "complete");
+        assert!(modern["result"]["supportedVersions"].as_array().unwrap().contains(&json!("2026-07-28")));
+
+        let bad_ver = call(&ctx, false, "server/discover", json!({
+            "_meta": { "io.modelcontextprotocol/protocolVersion": "1999-01-01" }
+        }));
+        assert_eq!(bad_ver["error"]["code"], -32022);
+
+        let all_tools = call(&ctx, false, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().len();
+        let ro_tools = call(&ctx, true, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().len();
+        assert_eq!(all_tools, 8);
+        assert_eq!(ro_tools, 4);
+
+        let denied = call(&ctx, true, "tools/call", json!({ "name": "create_note", "arguments": { "title": "X" } }));
+        assert_eq!(denied["error"]["code"], -32602);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_read_write_workflow_and_guards_work_end_to_end() {
+        let (ctx, dir) = temp_ctx("e2e");
+        let notes_dir = dir.join("notes");
+        // Seed Work shelf + settled note + txt note.
+        std::fs::write(
+            notes_dir.join("Work - Settled - 2026-12-01 - 0.md"),
+            "---\nid: \"s1\"\ncategory: \"Work\"\ntitle: \"Settled\"\nlast_edited: 1000\nis_settled: true\n---\n\n- [ ] archived\n",
+        ).unwrap();
+        std::fs::write(
+            notes_dir.join("Work - Plain - 2026-12-01 - 0.txt"),
+            "buy milk",
+        ).unwrap();
+
+        // create_note refuses unknown shelf, creates on Work, expands task date word only on task line.
+        let bad_shelf = tool(&ctx, false, "create_note", json!({ "title": "Plan", "shelf": "Nope" }));
+        assert_eq!(bad_shelf["isError"], true);
+        assert!(bad_shelf["text"].as_str().unwrap().contains("Work"));
+
+        let created = tool(&ctx, false, "create_note", json!({
+            "title": "Release Plan",
+            "shelf": "work",
+            "body": "Notes stay @today\n- [ ] Ship v1.2.7 @tomorrow !high #release"
+        }));
+        let note_id = created["note_id"].as_str().unwrap().to_string();
+        assert_eq!(created["shelf"], "Work");
+        assert!(created["body"].as_str().unwrap().contains("Notes stay @today"));
+        assert!(created["body"].as_str().unwrap().contains("@2026-12-05 !high #release"));
+
+        // add_task without note_id targets/creates Quick Tasks, refuses duplicate due date.
+        let dup_due = tool(&ctx, false, "add_task", json!({ "text": "Pay bill @tomorrow", "due": "2026-12-05" }));
+        assert_eq!(dup_due["isError"], true);
+        let added_quick = tool(&ctx, false, "add_task", json!({ "text": "Follow up @today", "priority": "low" }));
+        assert!(added_quick["task"].as_str().unwrap().contains(':'));
+        assert!(added_quick["text"].as_str().unwrap().contains("@2026-12-04 !low"));
+
+        // list_tasks returns tasks in Overview order; !high and @2026-12-04 today both appear.
+        let listed = tool(&ctx, false, "list_tasks", json!({}));
+        assert_eq!(listed["tasks"].as_array().unwrap().len(), 2);
+
+        // read_note + complete_task sets [x], preserves other bytes.
+        let read = tool(&ctx, false, "read_note", json!({ "note_id": note_id }));
+        let task_handle = read["tasks"][0]["task"].as_str().unwrap().to_string();
+        let done_res = tool(&ctx, false, "complete_task", json!({
+            "note_id": note_id,
+            "task": task_handle,
+            "completed": true
+        }));
+        assert_eq!(done_res["completed"], true);
+
+        // set_lane moves note to doing WITHOUT changing last_edited, refuses txt & settled notes.
+        let before_edit = tool(&ctx, false, "read_note", json!({ "note_id": note_id }))["last_edited"]
+            .as_i64()
+            .unwrap();
+        let moved = tool(&ctx, false, "set_lane", json!({ "note_id": note_id, "lane": "doing" }));
+        assert_eq!(moved["lane"], "doing");
+        let after_read = tool(&ctx, false, "read_note", json!({ "note_id": note_id }));
+        assert_eq!(after_read["lane"], "doing");
+        assert_eq!(after_read["last_edited"].as_i64().unwrap(), before_edit);
+
+        let cleared = tool(&ctx, false, "set_lane", json!({ "note_id": note_id, "lane": "todo" }));
+        assert_eq!(cleared["lane"], "todo");
+
+        let settled_refusal = tool(&ctx, false, "set_lane", json!({ "note_id": "s1", "lane": "doing" }));
+        assert_eq!(settled_refusal["isError"], true);
+
+        let notes_list = tool(&ctx, false, "list_notes", json!({}));
+        let txt_id = notes_list["notes"].as_array().unwrap().iter()
+            .find(|n| n["title"] == "Plain")
+            .unwrap()["id"].as_str().unwrap().to_string();
+        let txt_refusal = tool(&ctx, false, "set_lane", json!({ "note_id": txt_id, "lane": "doing" }));
+        assert_eq!(txt_refusal["isError"], true);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon as ArrowLeft,
   CheckIcon as Check,
   CaretRightIcon as ChevronRight,
+  CopyIcon as Copy,
   ArrowSquareOutIcon as ExternalLink,
   FolderOpenIcon as FolderOpen,
   MonitorIcon as Monitor,
@@ -13,10 +14,11 @@ import {
   SunIcon as Sun,
 } from "@phosphor-icons/react";
 import { CURRENT_VERSION } from "../../App";
-import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, settingsChanges, tauriApi } from "../../api/tauriBridge";
+import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, type McpSetupInfo, settingsChanges, tauriApi } from "../../api/tauriBridge";
 import { BLOCKS_STRUCTURE_SHORTCUT_ROWS, TEXT_MARKS_SHORTCUT_ROWS } from "../../lib/shortcuts";
 import { ShortcutField } from "../../components/ShortcutField";
 import { setMarkdownBaseDir } from "../../lib/format";
+import { buildAgentSetupCommands } from "../../lib/mcpSetup";
 import { applyShortcutSettings } from "../../lib/shortcuts";
 import { virtualCloudMountWarning } from "../../lib/storagePath";
 import { cx } from "../../lib/text";
@@ -99,7 +101,7 @@ function Section({ title, action, children }: { title: string; action?: React.Re
   );
 }
 
-function Row({ label, hint, children }: { label: React.ReactNode; hint?: string; children?: React.ReactNode }) {
+function Row({ label, hint, children }: { label: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="flex min-h-12 items-center justify-between gap-6 border-t border-[var(--l-border)] px-4 py-2.5 first:border-t-0">
       <div className="min-w-0">
@@ -175,6 +177,8 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
   const [resolvedDark, setResolvedDark] = useState(document.documentElement.dataset.appearance === "dark");
   const [shortcuts, setShortcuts] = useState<{ supported: boolean | null; quickNoteError?: string; dockError?: string }>({ supported: null });
   const [profile, setProfile] = useState<DeviceProfile | null>(null);
+  const [mcpInfo, setMcpInfo] = useState<McpSetupInfo | null>(null);
+  const [copiedAgent, setCopiedAgent] = useState<string | null>(null);
   const markdownFlag = useMarkdownFlag();
 
   useEffect(() => {
@@ -183,6 +187,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
       setPathInput(res.storage_path);
     });
     void tauriApi.getDeviceProfile().then(setProfile);
+    void tauriApi.getMcpSetupInfo().then(setMcpInfo).catch(() => undefined);
     void tauriApi
       .shortcutStatus()
       .then(({ supported, quickNoteError, dockError }) => setShortcuts({ supported, quickNoteError: quickNoteError ?? undefined, dockError: dockError ?? undefined }));
@@ -266,6 +271,20 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
       (reset as Record<string, unknown>)[row.key] = row.def;
     }
     save(reset);
+  };
+
+  const agentCmds = mcpInfo ? buildAgentSetupCommands(mcpInfo) : null;
+  const copyAgentText = (key: string, text: string) => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopiedAgent(key);
+      window.setTimeout(() => setCopiedAgent((cur) => (cur === key ? null : cur)), 1800);
+    });
+  };
+  const openCursorInstall = () => {
+    if (!agentCmds) return;
+    void import("@tauri-apps/plugin-opener")
+      .then(({ openUrl }) => openUrl(agentCmds.cursorDeeplink))
+      .catch(() => window.open(agentCmds.cursorDeeplink, "_blank", "noopener,noreferrer"));
   };
 
   const openIssues = () => {
@@ -518,6 +537,103 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
             />
           </Row>
         </Section>
+
+        {agentCmds && (
+          <Section title="Agents">
+            <div className="px-4 py-3 text-[12px] leading-[18px] text-ink-3">
+              Let Claude Code, Codex, Cursor or Antigravity read your notes and add notes and tasks.
+            </div>
+            {mcpInfo?.available === false && mcpInfo.unavailable_reason ? (
+              <div className="border-t border-[var(--l-border)] px-4 py-3 text-[12px] text-ink-2">
+                {mcpInfo.unavailable_reason}
+              </div>
+            ) : (
+              <>
+                <Row
+                  label="Claude Code"
+                  hint={<code className="break-all font-mono text-[11.5px] text-ink-2">{agentCmds.claudeCode}</code>}
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("claude", agentCmds.claudeCode)}
+                  >
+                    {copiedAgent === "claude" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "claude" ? "Copied" : "Copy"}
+                  </button>
+                </Row>
+                <Row
+                  label="Codex"
+                  hint={<code className="break-all font-mono text-[11.5px] text-ink-2">{agentCmds.codex}</code>}
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("codex", agentCmds.codex)}
+                  >
+                    {copiedAgent === "codex" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "codex" ? "Copied" : "Copy"}
+                  </button>
+                </Row>
+                <Row
+                  label="Antigravity"
+                  hint={
+                    <code className="break-all font-mono text-[11.5px] text-ink-2">
+                      {mcpInfo?.xdg_config_home
+                        ? `${agentCmds.antigravity} (add XDG_CONFIG_HOME=${mcpInfo.xdg_config_home} in ~/.gemini/config/mcp_config.json)`
+                        : agentCmds.antigravity}
+                    </code>
+                  }
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("agy", agentCmds.antigravity)}
+                  >
+                    {copiedAgent === "agy" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "agy" ? "Copied" : "Copy"}
+                  </button>
+                </Row>
+                <Row
+                  label="Cursor"
+                  hint="Installs into Cursor, or copies the ~/.cursor/mcp.json snippet."
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    data-variant="primary"
+                    onClick={openCursorInstall}
+                  >
+                    <ExternalLink size={14} />
+                    Add to Cursor
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("cursor", agentCmds.cursorJson)}
+                  >
+                    {copiedAgent === "cursor" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "cursor" ? "Copied" : "Copy JSON"}
+                  </button>
+                </Row>
+                <div className="space-y-1 border-t border-[var(--l-border)] px-4 py-3 text-[12px] leading-[18px] text-ink-3">
+                  {mcpInfo?.install_kind === "appimage" && (
+                    <p>If you move or re-download the AppImage, copy this command again.</p>
+                  )}
+                  <p>
+                    For reading only, add <code className="font-mono text-ink-2">--read-only</code> after{" "}
+                    <code className="font-mono text-ink-2">mcp</code>.
+                  </p>
+                  <p>Your agent asks before using DoIT until you allow it there.</p>
+                  <p>
+                    After DoIT updates, reconnect it in your agent (
+                    <code className="font-mono text-ink-2">/mcp</code> in Claude Code).
+                  </p>
+                </div>
+              </>
+            )}
+          </Section>
+        )}
 
         <Section title="App shortcuts">
           {shortcuts.supported === null ? null : shortcuts.supported ? (

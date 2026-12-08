@@ -396,7 +396,7 @@ pub fn format_date(timestamp_ms: i64) -> String {
 }
 
 /// Parses "- [ ] text" / "- [x] text" (also the bare "- [ ]" an empty checklist item is written as).
-fn parse_todo_line(trimmed: &str) -> Option<(bool, String)> {
+pub(crate) fn parse_todo_line(trimmed: &str) -> Option<(bool, String)> {
     for (prefix, completed) in [("- [x]", true), ("- [X]", true), ("- [ ]", false)] {
         if let Some(rest) = trimmed.strip_prefix(prefix) {
             if rest.is_empty() {

@@ -58,6 +58,9 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
 - Preview builds (`src-tauri/tauri.preview.conf.json` plus `DOIT_PREVIEW=1`) must never reach the
   updater or the Microsoft Store: no signing key, no updater files, no MSI. They are a separate app
   with their own data.
+- Task tokens (due date, tags, priority, date words) and Overview task ordering are parsed in
+  `src/lib/` and in `src-tauri/src/mcp/tasks.rs`; any rule change must update both implementations
+  and `src/lib/taskTokens.fixture.json` in the same PR.
 
 ## Run, check, build
 
