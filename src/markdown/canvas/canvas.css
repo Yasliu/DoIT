@@ -175,7 +175,7 @@
     padding-bottom: 12px;
     overflow-x: auto;
     overflow-y: hidden;
-    scroll-snap-type: x proximity;
+    /* No scroll snap: it pulls each step of a drag's edge scroll back, so done is never reached. */
     overscroll-behavior-x: contain;
   }
   .tm-board-lane {
@@ -188,7 +188,6 @@
     padding: 8px 10px 0;
     border: 1px solid var(--graph-faint);
     background-color: var(--background);
-    scroll-snap-align: start;
     contain: layout style;
   }
   .tm-board-lane[data-drop-over] {

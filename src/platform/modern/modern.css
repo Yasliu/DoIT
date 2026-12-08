@@ -2662,7 +2662,7 @@ html[data-design="modern"] .board-a-row {
   padding-bottom: 12px;
   overflow-x: auto;
   overflow-y: hidden;
-  scroll-snap-type: x proximity;
+  /* No scroll snap: it pulls each step of a drag's edge scroll back, so Done is never reached. */
   overscroll-behavior-x: contain;
 }
 html[data-design="modern"] .board-a-lane {
@@ -2674,7 +2674,6 @@ html[data-design="modern"] .board-a-lane {
   padding: 6px 8px 0;
   border-radius: calc(var(--r-xl) + 4px);
   background-color: color-mix(in oklab, var(--l-text) 2.5%, transparent);
-  scroll-snap-align: start;
   contain: layout style;
 }
 html[data-design="modern"] .board-a-body {
