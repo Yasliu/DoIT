@@ -151,7 +151,7 @@ export function ModernSpotlight(props: ModernSpotlightProps) {
           ? [
               {
                 key: "layout",
-                label: props.canvasLayout === "board" ? "View by shelf" : "View as Board",
+                label: props.canvasLayout === "board" ? "Show by shelf" : "Show the Board",
                 icon: props.canvasLayout === "board" ? <LayoutGrid size={16} /> : <Kanban size={16} />,
                 run: props.onToggleLayout,
               },

@@ -392,7 +392,7 @@ export default function App() {
         return;
       }
       void workspace.moveLane(note.id, target === "todo" ? null : target);
-      if (announce) notify(`Moved to ${laneName(target)}.`);
+      if (announce) notify(target === "todo" ? "Back in To do." : `Moved to ${laneName(target)}.`);
       requestAnimationFrame(() => {
         const el = document.querySelector<HTMLElement>(`[data-note-id="${note.id}"]`);
         el?.focus({ preventScroll: true });
@@ -416,7 +416,9 @@ export default function App() {
       if (doneNotes.length === 0) return;
       doneNotes.forEach((n) => patch({ ...n, is_settled: true }, true));
       notify(
-        `Settled ${doneNotes.length} note${doneNotes.length === 1 ? "" : "s"} from Done. Search still finds them.`,
+        doneNotes.length === 1
+          ? "Settled 1 note from Done. Search still finds it."
+          : `Settled ${doneNotes.length} notes from Done. Search still finds them.`,
         {
           label: "Undo",
           run: () => doneNotes.forEach((n) => patch({ ...n, is_settled: false }, true)),
