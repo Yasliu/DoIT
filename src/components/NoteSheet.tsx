@@ -1310,7 +1310,8 @@ export function NoteSheet({
                 title={`Filter notes by #${tag}`}
                 className="ui-card-tag shrink-0"
               >
-                #{tag}
+                <span data-slot="tag-hash">#</span>
+                {tag}
               </button>
             ))}
           </div>

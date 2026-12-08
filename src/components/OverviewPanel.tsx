@@ -451,6 +451,7 @@ export function OverviewPanel({
                             type="button"
                             onClick={() => setTaskTagFilter((cur) => (cur === tag ? null : tag))}
                             className="ui-tag-chip max-w-[96px] shrink-0"
+                            data-size="row"
                             title={`#${tag}`}
                           >
                             <span className="truncate">#{tag}</span>

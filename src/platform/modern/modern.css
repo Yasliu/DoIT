@@ -749,81 +749,98 @@ html[data-design="modern"] .md-code {
   border-radius: var(--r-xs);
   padding: 0.1em 0.32em;
 }
-html[data-design="modern"] .md-tag {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
-  font-weight: 500;
-  padding: 0.06em 0.42em;
+/* ---------- chips ---------- */
+
+/* One recipe for every chip: a neutral pill drawn by an inset ring, which adds no width. Colour goes
+   only on the word that needs attention: due today, overdue, and !high, the one filled chip. States
+   set --chip-ring; the ring itself is !important because index.html resets box-shadow. */
+html[data-design="modern"]
+  :is(.md-tag, .md-due, .md-prio, .ui-card-tag, .ui-card-tag-more, .ui-due-chip, .ui-prio-chip, .ui-tag-chip) {
+  --chip-ring: var(--l-border);
+  border: 0;
   border-radius: var(--r-full);
-  background-color: color-mix(in oklab, var(--l-accent) 12%, transparent);
-  border: 1px solid color-mix(in oklab, var(--l-accent) 34%, var(--l-border));
-  color: var(--l-accent);
-  cursor: pointer;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--chip-ring) !important;
+  color: var(--l-text-muted);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-variant-numeric: proportional-nums;
+  white-space: nowrap;
+  transition:
+    box-shadow 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
 }
-html[data-design="modern"] .md-tag:hover {
-  background-color: color-mix(in oklab, var(--l-accent) 20%, transparent);
-  border-color: var(--l-accent);
-  color: var(--l-accent);
-}
-html[data-design="modern"] .md-due {
-  font-family: var(--font-mono);
-  font-size: 0.83em;
-  font-weight: 600;
-  padding: 0.06em 0.42em;
-  border-radius: var(--r-sm);
-  background-color: var(--l-surface-raised);
-  border: 1px solid var(--line-strong);
+html[data-design="modern"] :is(.md-tag, .md-due, .ui-card-tag, .ui-tag-chip):hover {
+  --chip-ring: var(--line-strong);
   color: var(--l-text);
+}
+/* Inline, in a note's text: sized to the line, and never split across two. */
+html[data-design="modern"] :is(.md-tag, .md-due, .md-prio) {
+  font-size: 0.86em;
+  padding: 0.08em 0.5em;
+}
+html[data-design="modern"] :is(.md-tag, .md-due) {
   cursor: pointer;
 }
-html[data-design="modern"] .md-due:hover {
-  background-color: var(--hover);
-  border-color: var(--l-text-muted);
+/* A tile's footer. */
+html[data-design="modern"] :is(.ui-card-tag, .ui-card-tag-more) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1;
 }
-html[data-design="modern"] .md-due[data-due-state="overdue"] {
-  background-color: var(--l-error-surface, color-mix(in oklab, var(--l-error) 14%, var(--l-surface)));
-  border-color: color-mix(in oklab, var(--l-error) 46%, var(--l-border));
-  color: var(--l-error);
+html[data-design="modern"] .ui-card-tag {
+  cursor: pointer;
 }
-html[data-design="modern"][data-appearance="dark"] .md-due[data-due-state="overdue"] {
-  color: var(--l-error-foreground, var(--l-error));
+html[data-design="modern"] [data-slot="tag-hash"] {
+  color: var(--color-ink-4);
 }
-html[data-design="modern"] .md-due[data-due-state="today"] {
-  background-color: color-mix(in oklab, #d97706 14%, var(--l-surface));
-  border-color: color-mix(in oklab, #d97706 42%, var(--l-border));
-  color: #92400e;
+/* Overview rows. */
+html[data-design="modern"] :is(.ui-due-chip, .ui-prio-chip, .ui-tag-chip[data-size="row"]) {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11.5px;
 }
-html[data-design="modern"][data-appearance="dark"] .md-due[data-due-state="today"] {
-  background-color: color-mix(in oklab, #f59e0b 18%, var(--l-surface));
-  border-color: color-mix(in oklab, #fbbf24 44%, var(--l-border));
-  color: #fde68a;
+/* The tag filter row. */
+html[data-design="modern"] .ui-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  cursor: pointer;
 }
-html[data-design="modern"] .md-due[data-due-state="upcoming"] {
-  background-color: color-mix(in oklab, var(--l-accent) 11%, var(--l-surface));
-  border-color: color-mix(in oklab, var(--l-accent) 36%, var(--l-border));
-  color: var(--l-accent);
-}
-html[data-design="modern"] .md-prio {
-  font-family: var(--font-mono);
-  font-size: 0.83em;
-  font-weight: 600;
-  padding: 0.06em 0.42em;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line-strong);
-}
-html[data-design="modern"] .md-prio[data-prio="high"] {
+html[data-design="modern"] .ui-tag-chip[data-active="true"] {
+  --chip-ring: var(--l-accent);
   background-color: var(--l-accent);
-  border-color: var(--l-accent);
   color: var(--l-accent-foreground);
 }
-html[data-design="modern"] .md-prio[data-prio="low"] {
-  border-style: dashed;
-  color: var(--l-text-muted);
+/* States. Each palette brings its own amber and red; upcoming and later dates stay neutral. */
+html[data-design="modern"] :is(.md-due, .ui-due-chip)[data-due-state="today"] {
+  color: color-mix(in oklab, var(--l-warning) 60%, var(--l-text));
 }
-html[data-design="modern"] .md-task-done .md-prio[data-prio] {
+html[data-design="modern"] :is(.md-due, .ui-due-chip)[data-due-state="overdue"] {
+  color: var(--l-error-foreground);
+}
+/* Filled, because accent text on the surface doesn't read in every palette; its foreground pair does. */
+html[data-design="modern"] :is(.md-prio, .ui-prio-chip)[data-prio="high"] {
+  --chip-ring: var(--l-accent);
+  background-color: var(--l-accent);
+  color: var(--l-accent-foreground);
+  font-weight: 600;
+}
+/* On a ticked task, every chip takes the line's colour and loses its pill. */
+html[data-design="modern"] .md-task-done :is(.md-tag, .md-due, .md-prio) {
+  --chip-ring: transparent;
   background-color: transparent;
-  border-style: solid;
-  border-color: var(--line-strong);
   color: inherit;
 }
 html[data-design="modern"] :is(.md-tbl th, .md-tbl td) {
@@ -2442,116 +2459,6 @@ html[data-design="modern"] .ui-quick-task-btn[data-has-value="true"] {
   background-color: color-mix(in oklab, var(--l-accent) 14%, var(--l-surface));
   border-color: color-mix(in oklab, var(--l-accent) 44%, var(--l-border));
   color: var(--l-accent);
-}
-
-html[data-design="modern"] .ui-due-chip {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line-strong);
-  background-color: var(--l-surface-raised);
-  color: var(--ui-inactive-ink);
-  font-size: 11px;
-  font-weight: 600;
-}
-html[data-design="modern"] .ui-due-chip[data-due-state="overdue"] {
-  background-color: var(--l-error-surface, color-mix(in oklab, var(--l-error) 14%, var(--l-surface)));
-  border-color: color-mix(in oklab, var(--l-error) 46%, var(--l-border));
-  color: var(--l-error);
-}
-html[data-design="modern"][data-appearance="dark"] .ui-due-chip[data-due-state="overdue"] {
-  color: var(--l-error-foreground, var(--l-error));
-}
-html[data-design="modern"] .ui-due-chip[data-due-state="today"] {
-  background-color: color-mix(in oklab, #d97706 14%, var(--l-surface));
-  border-color: color-mix(in oklab, #d97706 42%, var(--l-border));
-  color: #92400e;
-}
-html[data-design="modern"][data-appearance="dark"] .ui-due-chip[data-due-state="today"] {
-  background-color: color-mix(in oklab, #f59e0b 18%, var(--l-surface));
-  border-color: color-mix(in oklab, #fbbf24 44%, var(--l-border));
-  color: #fde68a;
-}
-html[data-design="modern"] .ui-due-chip[data-due-state="upcoming"] {
-  background-color: color-mix(in oklab, var(--l-accent) 12%, var(--l-surface));
-  border-color: color-mix(in oklab, var(--l-accent) 36%, var(--l-border));
-  color: var(--l-accent);
-}
-html[data-design="modern"] .ui-prio-chip {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line-strong);
-  font-size: 11px;
-  font-weight: 600;
-}
-html[data-design="modern"] .ui-prio-chip[data-prio="high"] {
-  background-color: var(--l-accent);
-  border-color: var(--l-accent);
-  color: var(--l-accent-foreground);
-}
-html[data-design="modern"] .ui-prio-chip[data-prio="low"] {
-  border-style: dashed;
-  color: var(--l-text-muted);
-}
-
-html[data-design="modern"] .ui-tag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border-radius: var(--r-full);
-  border: 1px solid var(--line-strong);
-  background-color: var(--l-surface);
-  color: var(--ui-inactive-ink);
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color 120ms var(--ease-out),
-    border-color 120ms var(--ease-out),
-    color 120ms var(--ease-out);
-}
-html[data-design="modern"] .ui-tag-chip:hover {
-  background-color: color-mix(in oklab, var(--l-accent) 12%, var(--l-surface));
-  border-color: color-mix(in oklab, var(--l-accent) 44%, var(--l-border));
-  color: var(--l-accent);
-}
-html[data-design="modern"] .ui-tag-chip[data-active="true"] {
-  background-color: var(--l-accent);
-  border-color: var(--l-accent);
-  color: var(--l-accent-foreground);
-}
-html[data-design="modern"] .ui-card-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: var(--r-full);
-  border: 1px solid color-mix(in oklab, var(--l-accent) 30%, var(--l-border));
-  background-color: color-mix(in oklab, var(--l-accent) 10%, var(--l-surface));
-  color: var(--l-accent);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.45;
-  cursor: pointer;
-  transition:
-    background-color 120ms var(--ease-out),
-    border-color 120ms var(--ease-out);
-}
-html[data-design="modern"] .ui-card-tag:hover {
-  background-color: color-mix(in oklab, var(--l-accent) 18%, var(--l-surface));
-  border-color: var(--l-accent);
-}
-html[data-design="modern"] .ui-card-tag-more {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--l-text-muted);
-  padding: 0 4px;
 }
 
 html[data-design="modern"] .ui-pinned-chip {
