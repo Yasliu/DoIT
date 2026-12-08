@@ -600,9 +600,15 @@ html[data-design="modern"] .card:focus-visible {
     0 0 0 1px var(--l-focus),
     0 0 0 4px color-mix(in oklab, var(--l-focus) 18%, transparent) !important;
 }
+/* The card being dragged becomes the hole it leaves, so nothing reflows. */
 html[data-design="modern"] .card[data-dragging="true"] {
-  opacity: 0.4;
-  border-style: dashed;
+  background-color: color-mix(in oklab, var(--l-text) 2.5%, var(--l-canvas));
+  box-shadow: none !important;
+  outline: 1px dashed var(--line-strong) !important;
+  outline-offset: -1px;
+}
+html[data-design="modern"] .card[data-dragging="true"] > * {
+  visibility: hidden;
 }
 html[data-design="modern"] .card h3 {
   font-size: 14px;
@@ -1733,6 +1739,9 @@ html[data-design="modern"][data-glass] .ui-sidebar {
 html[data-design="modern"][data-glass] :is(.card, .card:hover, .ui-overview-card, .ui-overview-stat) {
   background-color: color-mix(in oklab, var(--l-surface) 55%, transparent);
 }
+html[data-design="modern"][data-glass] .card[data-dragging="true"] {
+  background-color: color-mix(in oklab, var(--l-text) 3%, transparent);
+}
 html[data-design="modern"][data-glass] [data-slot="note-sheet"] {
   background-color: color-mix(in oklab, var(--l-surface) 86%, transparent);
 }
@@ -2584,17 +2593,32 @@ html[data-design="modern"] .board-lane-icon[data-lane-icon="doing"] {
 }
 html[data-design="modern"] [data-lane] {
   position: relative;
-  transition:
-    background-color 150ms var(--ease-out),
-    box-shadow 150ms var(--ease-out);
 }
-html[data-design="modern"] [data-lane][data-drop-over] {
-  background-color: color-mix(in oklab, var(--l-accent) 8%, transparent);
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--l-accent) 55%, transparent);
+/* The lane under a dragged card: a dashed edge round the lane, and a tint on its body, since the
+   body's opaque backing (which keeps WebKitGTK's scroll layer fast) would cover a lane fill. The
+   scroller itself never takes a radius. */
+html[data-design="modern"] :is([data-lane][data-drop-over], [data-lane][data-refused]) {
+  outline: 1px dashed color-mix(in oklab, var(--l-accent) 55%, var(--l-border)) !important;
+  outline-offset: -1px;
+  border-radius: var(--r-card);
 }
 html[data-design="modern"] [data-lane][data-refused] {
+  outline-color: var(--line-strong) !important;
+}
+html[data-design="modern"] [data-lane] .board-a-body {
+  transition: background-color 150ms var(--ease-out);
+}
+html[data-design="modern"] [data-lane][data-drop-over] .board-a-body {
+  background-color: color-mix(in oklab, var(--l-accent) 5%, var(--l-canvas));
+}
+html[data-design="modern"][data-glass] [data-lane][data-drop-over] .board-a-body {
+  background-color: color-mix(in oklab, var(--l-accent) 6%, transparent);
+}
+html[data-design="modern"] [data-lane][data-refused] .board-a-body {
+  background-color: color-mix(in oklab, var(--l-text) 4%, var(--l-canvas));
+}
+html[data-design="modern"][data-glass] [data-lane][data-refused] .board-a-body {
   background-color: color-mix(in oklab, var(--l-text) 4%, transparent);
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
 }
 html[data-design="modern"] [data-lane][data-refused] > :not(.board-refused-label) {
   opacity: 0.35;
@@ -2619,18 +2643,45 @@ html[data-design="modern"] .board-refused-label span:last-child {
   color: var(--l-text-muted);
   font-size: 11.5px;
 }
+/* The card in hand: the tile's own surface with an accent halo, lifted once as it leaves the lane.
+   The tilt is set on the ghost, never on an ancestor of the lanes. */
 html[data-design="modern"] .board-ghost {
-  padding: 12px 16px;
-  border-radius: var(--r-xl);
-  border: 1px solid var(--line-strong);
-  background: var(--l-surface-overlay);
-  box-shadow: var(--shadow-pop);
-  transform: rotate(1.2deg) scale(1.02);
+  padding: 14px 16px 0;
+  border-radius: var(--r-card);
+  background: var(--l-surface);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--l-accent) 30%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--l-accent) 14%, transparent),
+    var(--shadow-pop) !important;
+  animation: board-lift 180ms var(--ease-out) both;
+}
+@keyframes board-lift {
+  from {
+    transform: rotate(0) scale(1);
+  }
+  to {
+    transform: rotate(-3deg) scale(1.02);
+  }
+}
+html[data-design="modern"] [data-slot="ghost-route"] {
+  margin: 12px -16px 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--l-border);
+  font-size: 12px;
+  line-height: 22px;
+  color: var(--color-ink-4);
 }
 html[data-design="modern"] .board-ghost[data-refused] {
-  border-style: dashed;
-  opacity: 0.85;
+  animation: none;
   transform: none;
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--shadow-pop) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-design="modern"] .board-ghost {
+    animation: none;
+  }
 }
 /* Flat columns divided by hairlines. No sibling combinators: the low-end rules ban a bare `*` after
    `+` or `~`, so the divider goes on every lane but the last. */
@@ -2750,6 +2801,7 @@ html[data-design="modern"][data-perf="low"] .board-ghost {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transform: none;
+  animation: none;
 }
 html[data-design="modern"][data-perf="low"] :is(h1, h2, h3, p) {
   text-wrap: wrap;

@@ -333,10 +333,10 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
               }}
             >
               <div className="board-ghost" data-refused={(drag.note.format === "txt" && drag.over && drag.over !== "todo") || undefined}>
-                <div className="truncate text-[14px] font-medium tracking-[-0.01em] text-ink-1">
+                <div className="truncate text-[14px] font-[560] leading-5 tracking-[-0.014em] text-ink-1">
                   {cleanText(drag.note.title) || "Untitled"}
                 </div>
-                <div className="mt-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-4">
+                <div data-slot="ghost-route" className="truncate">
                   {drag.note.format === "txt" && drag.over && drag.over !== "todo"
                     ? "Text notes stay in To do"
                     : `${laneName(drag.from)} → ${drag.shelf ? `shelf ${drag.shelf}` : drag.over ? laneName(drag.over) : "…"}`}
