@@ -370,17 +370,16 @@ fn generate_note_id(now_ms: i64) -> String {
     format!("note-{}-{rand_str}", to_base36(now_ms.max(0) as u64))
 }
 
+/// Removes MCP temp files older than a minute, whichever process left them: a killed `doit mcp`
+/// never cleans up after itself, and its files would otherwise stay in the notes folder (and in
+/// every synced copy of it) for good.
 fn cleanup_stale_mcp_temps(dir: &Path) {
-    let pid_tag = format!(".{}.", std::process::id());
     let cutoff = SystemTime::now().checked_sub(Duration::from_secs(60));
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else { continue };
-        if !(name_str.starts_with(".doit-mcp-")
-            && name_str.ends_with(".doit-tmp")
-            && name_str.contains(&pid_tag))
-        {
+        if !(name_str.starts_with(".doit-mcp-") && name_str.ends_with(".doit-tmp")) {
             continue;
         }
         let Ok(meta) = entry.metadata() else { continue };
@@ -775,6 +774,7 @@ fn create_new_markdown_note(
                 let md = note.to_markdown(number);
                 f.write_all(md.as_bytes()).map_err(|e| format!("Could not write note: {e}"))?;
                 let _ = f.sync_all();
+                cleanup_stale_mcp_temps(notes_dir);
                 return Ok(note);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

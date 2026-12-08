@@ -761,4 +761,19 @@ mod tests {
         assert_eq!(tool(&ctx, false, "list_tasks", json!({ "lane": "later" }))["isError"], true);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn a_write_removes_mcp_temp_files_any_process_left_over_a_minute_ago() {
+        let (ctx, dir) = temp_ctx("stale-temps");
+        write_note(&dir, "Work - Plan w - 2026-12-01 - 0.md", &note_md("w", ""));
+        let stale = write_note(&dir, ".doit-mcp-deadbeef.4242.0.doit-tmp", "left by a killed process");
+        let fresh = write_note(&dir, ".doit-mcp-deadbeef.4242.1.doit-tmp", "another process, mid-write");
+        let two_minutes_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+        std::fs::File::options().write(true).open(&stale).unwrap().set_modified(two_minutes_ago).unwrap();
+
+        tool(&ctx, false, "add_task", json!({ "note_id": "w", "text": "Ship it" }));
+        assert!(!stale.exists());
+        assert!(fresh.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
