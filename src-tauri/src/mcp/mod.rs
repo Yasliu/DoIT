@@ -607,4 +607,118 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// 2026-01-02 00:00 UTC, as a file's modified time.
+    const OLD_MS: u64 = 1_767_312_000_000;
+
+    fn write_note(dir: &std::path::Path, name: &str, text: &str) -> std::path::PathBuf {
+        let path = dir.join("notes").join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn set_modified_ms(path: &std::path::Path, ms: u64) {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms)).unwrap();
+    }
+
+    fn modified(path: &std::path::Path) -> std::time::SystemTime {
+        std::fs::metadata(path).unwrap().modified().unwrap()
+    }
+
+    fn note_md(id: &str, extra: &str) -> String {
+        format!("---\nid: \"{id}\"\ncategory: \"Work\"\ntitle: \"Plan {id}\"\nlast_edited: 1000\n{extra}---\n\n- [ ] task in {id}\n")
+    }
+
+    #[test]
+    fn set_lane_returns_the_title_and_the_lane_it_left() {
+        let (ctx, dir) = temp_ctx("lane-result");
+        write_note(&dir, "Work - Plan p1 - 2026-12-01 - 0.md", &note_md("p1", "lane: \"doing\"\n"));
+
+        let moved = tool(&ctx, false, "set_lane", json!({ "note_id": "p1", "lane": "done" }));
+        assert_eq!(moved, json!({ "note_id": "p1", "title": "Plan p1", "lane": "done", "previous_lane": "doing" }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_lane_writes_nothing_when_the_board_already_shows_the_note_in_that_lane() {
+        let (ctx, dir) = temp_ctx("lane-noop");
+        let cased = write_note(&dir, "Work - Plan a - 2026-12-01 - 0.md", &note_md("a", "lane: \"Doing\"\n"));
+        let unknown = write_note(&dir, "Work - Plan b - 2026-12-01 - 0.md", &note_md("b", "lane: \"blocked\"\n"));
+        let text = write_note(&dir, "Work - Shopping - 2026-12-01 - 0.txt", "milk\n");
+        let text_id = tool(&ctx, false, "list_notes", json!({ "query": "milk" }))["notes"][0]["id"].clone();
+        let cases = [(&cased, json!("a"), "doing"), (&unknown, json!("b"), "todo"), (&text, text_id, "todo")];
+        for (path, _, _) in &cases {
+            set_modified_ms(path, OLD_MS);
+        }
+
+        for (path, id, lane) in &cases {
+            let before = std::fs::read(path).unwrap();
+            let result = tool(&ctx, false, "set_lane", json!({ "note_id": id, "lane": lane }));
+            assert_eq!(result["previous_lane"], *lane, "{id}");
+            assert_eq!(std::fs::read(path).unwrap(), before, "{id}");
+            assert_eq!(modified(path), std::time::UNIX_EPOCH + std::time::Duration::from_millis(OLD_MS), "{id}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_lane_replaces_every_lane_line_with_one_where_the_last_was() {
+        let (ctx, dir) = temp_ctx("lane-twice");
+        let path = write_note(
+            &dir,
+            "Work - Plan t - 2026-12-01 - 0.md",
+            "---\nid: \"t\"\nlane: \"done\"\ntitle: \"Plan t\"\nLane: \"blocked\"\nlast_edited: 1000\n---\n\nbody\n",
+        );
+
+        tool(&ctx, false, "set_lane", json!({ "note_id": "t", "lane": "doing" }));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "---\nid: \"t\"\ntitle: \"Plan t\"\nlane: \"doing\"\nlast_edited: 1000\n---\n\nbody\n"
+        );
+        tool(&ctx, false, "set_lane", json!({ "note_id": "t", "lane": "todo" }));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "---\nid: \"t\"\ntitle: \"Plan t\"\nlast_edited: 1000\n---\n\nbody\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_lane_keeps_a_note_dated_by_its_modified_time_where_it_was_in_recent() {
+        let (ctx, dir) = temp_ctx("lane-recent");
+        let keyed = write_note(&dir, "Work - Keyless - 2026-12-01 - 0.md", "---\nid: \"k\"\ntitle: \"Keyless\"\n---\n\nbody\n");
+        let bare = write_note(&dir, "Work - Loose - 2026-12-01 - 0.md", "Just text\n- [ ] a task\n");
+        set_modified_ms(&keyed, OLD_MS);
+        set_modified_ms(&bare, OLD_MS);
+        let bare_id = tool(&ctx, false, "list_notes", json!({ "query": "just text" }))["notes"][0]["id"].clone();
+
+        for id in [json!("k"), bare_id.clone()] {
+            tool(&ctx, false, "set_lane", json!({ "note_id": id, "lane": "doing" }));
+            let read = tool(&ctx, false, "read_note", json!({ "note_id": id }));
+            assert_eq!(read["lane"], "doing", "{id}");
+            assert_eq!(read["last_edited"], OLD_MS, "{id}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(&bare).unwrap(),
+            format!("---\nlane: \"doing\"\nlast_edited: {OLD_MS}\n---\n\nJust text\n- [ ] a task\n")
+        );
+        let read = tool(&ctx, false, "read_note", json!({ "note_id": bare_id }));
+        assert_eq!((read["title"].as_str(), read["shelf"].as_str()), (Some("Loose"), Some("Work")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_lane_refusals_say_what_to_do() {
+        let (ctx, dir) = temp_ctx("lane-refusals");
+        write_note(&dir, "Work - Plan s - 2026-12-01 - 0.md", &note_md("s", "is_settled: true\n"));
+        write_note(&dir, "Work - Shopping - 2026-12-01 - 0.txt", "milk\n");
+        let text_id = tool(&ctx, false, "list_notes", json!({ "query": "milk" }))["notes"][0]["id"].clone();
+
+        let settled = tool(&ctx, false, "set_lane", json!({ "note_id": "s", "lane": "done" }));
+        assert_eq!(settled["text"], "That note is settled; it keeps its lane until it's brought back.");
+        let text = tool(&ctx, false, "set_lane", json!({ "note_id": text_id, "lane": "doing" }));
+        assert_eq!(text["text"], "Text notes have no lane and stay in To do; switch it to Markdown in DoIT.");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

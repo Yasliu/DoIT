@@ -153,7 +153,20 @@ pub struct CompleteTaskResult {
 #[derive(Debug, Clone, Serialize)]
 pub struct SetLaneResult {
     pub note_id: String,
+    pub title: String,
     pub lane: &'static str,
+    pub previous_lane: &'static str,
+}
+
+const LANES: [&str; 3] = ["todo", "doing", "done"];
+
+/// A lane given by an agent, as one of `LANES`; an unknown value lists the three.
+fn parse_lane(lane: &str) -> Result<&'static str, String> {
+    let trimmed = lane.trim();
+    LANES
+        .into_iter()
+        .find(|known| trimmed.eq_ignore_ascii_case(known))
+        .ok_or_else(|| format!("Unknown lane \"{trimmed}\". Use \"todo\", \"doing\", or \"done\"."))
 }
 
 pub fn normalized_lane(note: &NoteItem) -> &'static str {
@@ -382,7 +395,8 @@ fn cleanup_stale_mcp_temps(dir: &Path) {
 }
 
 /// Atomically edits an existing note file in place, retrying up to 3 times if concurrent edits
-/// change the file between read and write.
+/// change the file between read and write. A transform that returns the text unchanged writes
+/// nothing.
 fn modify_note_in_place<R, F>(notes_dir: &Path, path: &Path, mut transform: F) -> Result<R, String>
 where
     F: FnMut(&str) -> Result<(String, R), String>,
@@ -392,6 +406,9 @@ where
         let start_ver = content_version(&bytes);
         let raw = String::from_utf8_lossy(&bytes).into_owned();
         let (updated, result) = transform(&raw)?;
+        if updated == raw {
+            return Ok(result);
+        }
 
         // Re-check disk bytes right before replacing so an outside edit is never clobbered.
         let latest_bytes = fs::read(path).map_err(|_| "Note file could not be read.".to_string())?;
@@ -1041,91 +1058,114 @@ pub fn complete_task(
 }
 
 pub fn set_lane(ctx: &StoreContext, note_id: &str, lane: &str) -> Result<SetLaneResult, String> {
-    let trimmed = lane.trim();
-    let norm = if trimmed.eq_ignore_ascii_case("todo") {
-        "todo"
-    } else if trimmed.eq_ignore_ascii_case("doing") {
-        "doing"
-    } else if trimmed.eq_ignore_ascii_case("done") {
-        "done"
-    } else {
-        return Err(format!("Unknown lane \"{trimmed}\". Use \"todo\", \"doing\", or \"done\"."));
-    };
-
+    let lane = parse_lane(lane)?;
     let ws = load_workspace(ctx)?;
     let note = ws
         .notes
         .iter()
         .find(|n| n.id == note_id)
         .ok_or_else(|| "No note with that id; list the notes again.".to_string())?;
-    if note.is_settled == Some(true) {
-        return Err("That note is settled; agents do not modify settled notes.".to_string());
-    }
-    if note.file_extension() == "txt" {
-        return Err("Text notes stay in To do.".to_string());
-    }
     let path = ws
         .file_map
         .get(&note.id)
         .ok_or_else(|| "No note with that id; list the notes again.".to_string())?
         .clone();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("note").to_string();
+    let ext = note_ext_of_path(&path);
 
-    modify_note_in_place(&ws.notes_dir, &path, |raw| {
-        let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-        let spans = line_spans(raw);
-        let updated = if let Some((_, close_idx)) = frontmatter_range(&spans, "md") {
-            let existing_lane = spans[1..close_idx].iter().find(|sp| {
-                sp.text
-                    .trim()
-                    .split_once(':')
-                    .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("lane"))
-            });
-            match (norm, existing_lane) {
-                ("todo", Some(_)) => {
-                    let mut out = String::with_capacity(raw.len());
-                    let mut cursor = 0;
-                    for sp in &spans[1..close_idx] {
-                        let is_lane = sp
-                            .text
-                            .trim()
-                            .split_once(':')
-                            .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("lane"));
-                        if is_lane {
-                            out.push_str(&raw[cursor..sp.byte_start]);
-                            cursor = sp.eol_end;
-                        }
-                    }
-                    out.push_str(&raw[cursor..]);
-                    out
-                }
-                ("todo", None) => raw.to_string(),
-                (_, Some(sp)) => {
-                    format!(
-                        "{}lane: \"{norm}\"{}",
-                        &raw[..sp.byte_start],
-                        &raw[sp.byte_end..]
-                    )
-                }
-                (_, None) => {
-                    let insert_at = spans[close_idx].byte_start;
-                    format!("{}lane: \"{norm}\"{eol}{}", &raw[..insert_at], &raw[insert_at..])
-                }
-            }
-        } else if norm == "todo" {
-            raw.to_string()
-        } else {
-            let (bom, rest) = if let Some(stripped) = raw.strip_prefix('\u{feff}') {
-                ("\u{feff}", stripped)
-            } else {
-                ("", raw)
-            };
-            format!("{bom}---{eol}lane: \"{norm}\"{eol}---{eol}{eol}{rest}")
-        };
-        Ok((updated, ()))
+    let previous_lane = modify_note_in_place(&ws.notes_dir, &path, |raw| {
+        // Judged on the bytes about to be replaced, by the app's own parser, as the Board judges.
+        let current = NoteItem::from_file(raw, &stem, ext, modified_ms(&path));
+        if current.is_settled == Some(true) {
+            return Err("That note is settled; it keeps its lane until it's brought back.".to_string());
+        }
+        let previous = normalized_lane(&current);
+        if previous == lane {
+            // `lane: "Doing"` stays as written for doing; `lane: "blocked"` and text notes for todo.
+            return Ok((raw.to_string(), previous));
+        }
+        if ext == "txt" {
+            return Err("Text notes have no lane and stay in To do; switch it to Markdown in DoIT.".to_string());
+        }
+        Ok((write_lane(raw, lane, current.last_edited), previous))
     })?;
 
     Ok(SetLaneResult {
         note_id: note.id.clone(),
-        lane: norm,
+        title: note.title.clone(),
+        lane,
+        previous_lane,
     })
+}
+
+fn modified_ms(path: &Path) -> i64 {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn is_frontmatter_key(line: &LineSpan<'_>, key: &str) -> bool {
+    line.text
+        .trim()
+        .split_once(':')
+        .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+}
+
+/// Rewrites a Markdown note's `lane:` lines, read as the parser reads them (key in any case, the
+/// last line wins): every one goes, and Doing or Done writes one where the last was, else at the
+/// end of the frontmatter. A note whose `last_edited` comes from its modified time (no valid key)
+/// gets `shown_last_edited` written, so the write doesn't move it to the top of "recent".
+fn write_lane(raw: &str, lane: &str, shown_last_edited: i64) -> String {
+    let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+    let lane_line = (lane != "todo").then(|| format!("lane: \"{lane}\""));
+    let spans = line_spans(raw);
+    let Some((_, close_idx)) = frontmatter_range(&spans, "md") else {
+        let Some(lane_line) = lane_line else { return raw.to_string() };
+        let (bom, rest) = match raw.strip_prefix('\u{feff}') {
+            Some(stripped) => ("\u{feff}", stripped),
+            None => ("", raw),
+        };
+        return format!("{bom}---{eol}{lane_line}{eol}last_edited: {shown_last_edited}{eol}---{eol}{eol}{rest}");
+    };
+
+    let fields = &spans[1..close_idx];
+    let last_edited_is_valid = fields
+        .iter()
+        .rev()
+        .find(|sp| is_frontmatter_key(sp, "last_edited"))
+        .and_then(|sp| sp.text.split_once(':'))
+        .and_then(|(_, v)| clean_yaml_scalar(v).parse::<i64>().ok())
+        .is_some_and(|n| n > 0);
+    let last_lane = fields.iter().rposition(|sp| is_frontmatter_key(sp, "lane"));
+
+    let mut out = String::with_capacity(raw.len() + 48);
+    let mut cursor = 0;
+    for (idx, sp) in fields.iter().enumerate() {
+        let is_lane = is_frontmatter_key(sp, "lane");
+        let is_stale_edit_time = !last_edited_is_valid && is_frontmatter_key(sp, "last_edited");
+        if !is_lane && !is_stale_edit_time {
+            continue;
+        }
+        out.push_str(&raw[cursor..sp.byte_start]);
+        match (&lane_line, is_lane && Some(idx) == last_lane) {
+            (Some(line), true) => {
+                out.push_str(line);
+                cursor = sp.byte_end;
+            }
+            _ => cursor = sp.eol_end,
+        }
+    }
+    let close_at = spans[close_idx].byte_start;
+    out.push_str(&raw[cursor..close_at]);
+    if let (Some(line), None) = (&lane_line, last_lane) {
+        out.push_str(&format!("{line}{eol}"));
+    }
+    if !last_edited_is_valid {
+        out.push_str(&format!("last_edited: {shown_last_edited}{eol}"));
+    }
+    out.push_str(&raw[close_at..]);
+    out
 }
