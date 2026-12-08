@@ -552,7 +552,8 @@ html[data-design="modern"] [data-slot="empty-shelf"]:hover {
    Board's drag states mark theirs !important to draw at all. */
 html[data-design="modern"] .card {
   border-radius: var(--r-card);
-  padding: 16px;
+  /* No bottom padding: the footer closes the tile. */
+  padding: 16px 16px 0;
   background-color: var(--l-surface);
   border: 0;
   box-shadow: var(--shadow-card) !important;
@@ -585,8 +586,8 @@ html[data-design="modern"] .card[data-dragging="true"] {
   border-style: dashed;
 }
 html[data-design="modern"] .card h3 {
-  font-size: 14.5px;
-  letter-spacing: -0.008em;
+  font-size: 14px;
+  letter-spacing: -0.014em;
 }
 html[data-design="modern"] .strip {
   width: 3px;
@@ -600,8 +601,26 @@ html[data-design="modern"] .strip-label {
   letter-spacing: 0.04em;
   color: var(--l-text-muted);
 }
-html[data-design="modern"] [data-slot="card-meta"] > span {
+/* The footer runs edge to edge under a hairline. Its margin-top stays auto, so the footers of a
+   bento row line up. Three greys: title in text, chip labels muted, meta lighter still. */
+html[data-design="modern"] .card [data-slot="card-meta"] {
+  margin-inline: -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--l-border);
+}
+html[data-design="modern"] [data-slot="card-stamp"] {
   font-size: 12px;
+  line-height: 22px;
+  color: var(--color-ink-4);
+  font-variant-numeric: tabular-nums;
+}
+html[data-design="modern"] [data-slot="card-stamp-dot"] {
+  margin-inline: 6px;
+}
+html[data-design="modern"] [data-slot="card-time"] {
+  transition: color 150ms var(--ease-out);
+}
+html[data-design="modern"] .card:hover [data-slot="card-time"] {
   color: var(--l-text-muted);
 }
 html[data-design="modern"] .done-line {
@@ -1441,9 +1460,6 @@ html[data-design="modern"] .card .md-preview,
 html[data-design="modern"] .card .md-preview-raw {
   margin-top: 6px;
   padding-top: 0;
-}
-html[data-design="modern"] [data-slot="card-meta"] {
-  padding-top: 12px;
 }
 
 /* The note's shelf: just its name and a chevron. */

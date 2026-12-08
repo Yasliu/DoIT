@@ -60,6 +60,10 @@ function NoteTileComponent({
   const previewMax = Math.max(40, density.lines * 34);
   const total = note.content.filter((item) => item.is_todo).length;
   const done = note.content.filter((item) => item.is_todo && item.completed).length;
+  const progress =
+    total > 0
+      ? pick(`${done}/${total} done`, `${done} of ${total} done`)
+      : pick(`${note.content.length} line${note.content.length === 1 ? "" : "s"}`, "");
 
   return (
     <article
@@ -220,18 +224,15 @@ function NoteTileComponent({
             />
           )}
           <h3
-            className={cx(
-              "min-w-0 flex-1 tracking-[-0.014em] text-ink-1",
-              density.weight === "square" ? "text-[14px]" : "text-[15px]",
-            )}
+            className="min-w-0 flex-1 text-[14px] tracking-[-0.014em] text-ink-1"
             style={{
               fontWeight: 560,
               display: "-webkit-box",
               WebkitLineClamp: 2,
               WebkitBoxOrient: "vertical",
               overflow: "hidden",
-              lineHeight: "22px",
-              maxHeight: 44,
+              lineHeight: "20px",
+              maxHeight: 40,
             }}
           >
             {cleanText(note.title) || "Untitled"}
@@ -267,7 +268,7 @@ function NoteTileComponent({
         </button>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         {empty ? (
           <p className="mt-2 text-[12px] leading-relaxed text-ink-4">{text.openNoteToWrite}</p>
         ) : rawMode ? (
@@ -326,38 +327,38 @@ function NoteTileComponent({
           />
         )}
         {previewImage && <ImageLightbox src={previewImage} onClose={() => setPreviewImage(null)} />}
-        {noteTags.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1">
-            {noteTags.slice(0, 3).map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTag?.(tag);
-                }}
-                title={`Filter by #${tag}`}
-                className="ui-card-tag"
-              >
-                #{tag}
-              </button>
-            ))}
-            {noteTags.length > 3 && (
-              <span className="ui-card-tag-more" title={noteTags.slice(3).map((t) => `#${t}`).join(" ")}>
-                +{noteTags.length - 3}
-              </span>
+        {/* The footer: tag pills on the left, progress and time pushed right. On a narrow tile the
+            meta wraps onto its own line, still right-aligned. */}
+        <div data-slot="card-meta" className="mt-auto flex flex-wrap items-center gap-1.5">
+          {noteTags.slice(0, 3).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectTag?.(tag);
+              }}
+              title={`Filter by #${tag}`}
+              className="ui-card-tag"
+            >
+              <span data-slot="tag-hash">#</span>
+              {tag}
+            </button>
+          ))}
+          {noteTags.length > 3 && (
+            <span className="ui-card-tag-more" title={noteTags.slice(3).map((t) => `#${t}`).join(" ")}>
+              +{noteTags.length - 3}
+            </span>
+          )}
+          <span data-slot="card-stamp" className="ml-auto flex shrink-0 items-center pl-1.5">
+            {progress && (
+              <>
+                <span>{progress}</span>
+                <span data-slot="card-stamp-dot" aria-hidden="true">·</span>
+              </>
             )}
-          </div>
-        )}
-        <div data-slot="card-meta" className="mt-auto flex items-center justify-between gap-3 pt-3.5">
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
-            {total > 0
-              ? pick(`${done}/${total} done`, `${done} of ${total} done`)
-              : pick(`${note.content.length} line${note.content.length === 1 ? "" : "s"}`, "")}
-          </span>
-          <span className="shrink-0 font-mono text-[10.5px] tracking-[0.04em] text-ink-3 group-hover:text-ink-1 transition-colors">
-            {relativeShort(note.last_edited)}
+            <span data-slot="card-time">{relativeShort(note.last_edited)}</span>
           </span>
         </div>
       </div>
