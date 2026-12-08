@@ -402,13 +402,14 @@ const BoardLaneColumn = React.memo(function BoardLaneColumn({
     >
       <div data-slot="lane-head" className="board-lane-head">
         <Icon size={14} weight={lane === "done" ? "fill" : "regular"} className="board-lane-icon" data-lane-icon={lane} />
-        <h2 className="text-[14px] font-medium tracking-[-0.008em] text-ink-1">{laneName(lane)}</h2>
-        <span className="font-mono text-[10px] tabular-nums text-ink-4">{notes.length}</span>
+        <h2 className="text-[14px] font-[560] tracking-[-0.008em] text-ink-1">{laneName(lane)}</h2>
+        <span className="text-[13px] font-medium tabular-nums text-ink-4">{notes.length}</span>
         <span className="flex-1" />
         {lane === "done" && notes.length > 0 && (
           <button
             type="button"
-            className="ghost !h-7 !px-1.5 whitespace-nowrap text-[11.5px]"
+            data-slot="lane-settle"
+            className="ghost !h-6 !px-1.5 whitespace-nowrap"
             onClick={() => onSettleAll(settleableDoneNotes(notes))}
             title="Put every note in Done away. Search still finds them."
           >
@@ -418,12 +419,13 @@ const BoardLaneColumn = React.memo(function BoardLaneColumn({
         )}
         <button
           type="button"
-          className="ghost !size-7 !p-0 !inline-flex !items-center !justify-center"
+          data-slot="lane-add"
+          className="ghost !size-6 !p-0 !inline-flex !items-center !justify-center"
           onClick={() => onNewNote(lane)}
           aria-label={`New note in ${laneName(lane)}`}
           title={`New note in ${laneName(lane)}`}
         >
-          <PlusIcon size={13} />
+          <PlusIcon size={14} />
         </button>
       </div>
 
@@ -439,7 +441,7 @@ const BoardLaneColumn = React.memo(function BoardLaneColumn({
           </button>
         ) : (
           runs.map((run, idx) => (
-            <div key={`${run.shelf}-${idx}`} className="flex flex-col gap-2.5">
+            <div key={`${run.shelf}-${idx}`} className="flex flex-col gap-3.5">
               {!singleShelf && (
                 <div className="board-a-shelf">
                   <span className="size-1.5 rounded-full" style={{ backgroundColor: accentFor(run.shelf, shelves) }} />

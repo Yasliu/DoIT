@@ -2540,7 +2540,21 @@ html[data-design="modern"] .board-lane-head {
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  padding: 0 4px;
+  padding: 4px 4px 12px;
+}
+html[data-design="modern"] :is([data-slot="lane-add"], [data-slot="lane-settle"]) {
+  border-radius: var(--r-md);
+  color: var(--l-text-muted);
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+html[data-design="modern"] :is([data-slot="lane-add"], [data-slot="lane-settle"]):hover {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+html[data-design="modern"] [data-slot="lane-settle"] {
+  font-size: 12.5px;
 }
 html[data-design="modern"] .board-lane-icon {
   color: var(--l-text-muted);
@@ -2613,9 +2627,11 @@ html[data-design="modern"] .board-ghost[data-refused] {
   opacity: 0.85;
   transform: none;
 }
+/* Flat columns divided by hairlines. No sibling combinators: the low-end rules ban a bare `*` after
+   `+` or `~`, so the divider goes on every lane but the last. */
 html[data-design="modern"] .board-a-row {
   display: flex;
-  gap: 12px;
+  gap: 0;
   flex: 1 1 0;
   min-height: 0;
   margin-top: 24px;
@@ -2631,15 +2647,19 @@ html[data-design="modern"] .board-a-lane {
   flex: 1 0 300px;
   max-width: 440px;
   min-height: 0;
-  padding: 6px 8px 0;
-  border-radius: calc(var(--r-xl) + 4px);
-  background-color: color-mix(in oklab, var(--l-text) 2.5%, transparent);
+  padding: 0 12px;
+  border-radius: 0;
+  background: none;
   contain: layout style;
 }
+html[data-design="modern"] .board-a-lane:not(:last-child) {
+  border-right: 1px solid var(--l-border);
+}
+/* Cards sit 16 px from the divider (12 px lane + 4 px body); runs of shelves are 24 px apart. */
 html[data-design="modern"] .board-a-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 24px;
   flex: 1 1 0;
   min-height: 0;
   /* 4 px each side: room for a tile's halo and focus ring inside the scroller. */
@@ -2717,9 +2737,6 @@ html[data-design="modern"][data-perf="low"] {
   --shadow-xs: none;
   --shadow-raise: none;
   --shadow-pop: 0 6px 18px rgb(0 0 0 / 0.28);
-}
-html[data-design="modern"][data-perf="low"] .board-a-lane {
-  background-color: var(--l-surface-raised);
 }
 html[data-design="modern"][data-perf="low"] [data-lane] {
   transition: none;
