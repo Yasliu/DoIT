@@ -243,16 +243,17 @@ function CategoryShelfComponent({
                   type="button"
                   onClick={() => onNewNote(shelf)}
                   data-slot="empty-shelf"
+                  data-drop-active={dropActive || undefined}
                   className={cx(
                     "w-full rounded-[18px] px-5 py-7 text-left transition-colors duration-200",
                     "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)] hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]",
                     dropActive && "bg-white/[0.04]",
                   )}
                 >
-                  <p className="text-[12.5px] text-ink-3">
+                  <p className="text-[13px] text-ink-3">
                     {dropActive ? "Release to move this note here." : text.emptyShelf}
                   </p>
-                  <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
+                  <p className="mt-1 text-[12px] text-ink-4">
                     {text.emptyShelfAction}
                   </p>
                 </button>
@@ -318,16 +319,17 @@ function CategoryShelfComponent({
                   type="button"
                   onClick={() => onNewNote(shelf)}
                   data-slot="empty-shelf"
+                  data-drop-active={dropActive || undefined}
                   className={cx(
                     "col-span-12 rounded-[18px] px-5 py-7 text-left transition-colors duration-200",
                     "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)] hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]",
                     dropActive && "bg-white/[0.04]",
                   )}
                 >
-                  <p className="text-[12.5px] text-ink-3">
+                  <p className="text-[13px] text-ink-3">
                     {dropActive ? "Release to move this note here." : text.emptyShelf}
                   </p>
-                  <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
+                  <p className="mt-1 text-[12px] text-ink-4">
                     {text.emptyShelfAction}
                   </p>
                 </button>

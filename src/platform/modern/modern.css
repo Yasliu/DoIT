@@ -536,14 +536,33 @@ html[data-design="modern"] .shelf-rule {
   background-color: var(--l-border);
   transform: none;
 }
-html[data-design="modern"] [data-slot="empty-shelf"] {
-  border: 1px dashed var(--l-border);
-  border-radius: var(--r-xl);
+/* An empty shelf or Board lane: a dashed, lightly filled box, its two lines centred. */
+html[data-design="modern"] :is([data-slot="empty-shelf"], .board-empty) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 108px;
   padding: 20px;
+  border: 1px dashed var(--l-border);
+  border-radius: var(--r-card);
+  background-color: color-mix(in oklab, var(--l-text) 2.5%, var(--l-canvas));
+  text-align: center;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out);
 }
-html[data-design="modern"] [data-slot="empty-shelf"]:hover {
+html[data-design="modern"] :is([data-slot="empty-shelf"], .board-empty):hover {
   border-color: var(--line-strong);
-  background-color: var(--hover);
+  background-color: color-mix(in oklab, var(--l-text) 4.5%, var(--l-canvas));
+}
+html[data-design="modern"][data-glass] :is([data-slot="empty-shelf"], .board-empty) {
+  background-color: color-mix(in oklab, var(--l-text) 3%, transparent);
+}
+html[data-design="modern"] [data-slot="empty-shelf"][data-drop-active] {
+  border-color: color-mix(in oklab, var(--l-accent) 55%, var(--l-border));
+  background-color: color-mix(in oklab, var(--l-accent) 5%, var(--l-canvas));
 }
 
 /* ---------- note cards ---------- */
@@ -2562,20 +2581,6 @@ html[data-design="modern"] .board-lane-icon {
 }
 html[data-design="modern"] .board-lane-icon[data-lane-icon="doing"] {
   color: var(--l-accent);
-}
-html[data-design="modern"] .board-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  width: 100%;
-  padding: 22px 16px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-xl);
-  text-align: left;
-  transition: background-color 150ms var(--ease-out);
-}
-html[data-design="modern"] .board-empty:hover {
-  background-color: var(--hover);
 }
 html[data-design="modern"] [data-lane] {
   position: relative;

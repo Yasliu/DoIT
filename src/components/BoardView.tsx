@@ -432,12 +432,10 @@ const BoardLaneColumn = React.memo(function BoardLaneColumn({
       <div data-board-scroll="y" className="board-a-body scroll">
         {notes.length === 0 ? (
           <button type="button" onClick={() => onNewNote(lane)} className="board-empty">
-            <span className="text-[12.5px] text-ink-3">
+            <span className="text-[13px] text-ink-3">
               {isDropOver ? `Release to move it to ${laneName(lane)}.` : `Nothing in ${laneName(lane)}.`}
             </span>
-            <span className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-4">
-              Drag a note here, or press +
-            </span>
+            <span className="mt-1 text-[12px] text-ink-4">Drag a note here, or press +</span>
           </button>
         ) : (
           runs.map((run, idx) => (
