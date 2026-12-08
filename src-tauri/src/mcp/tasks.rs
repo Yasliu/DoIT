@@ -69,7 +69,7 @@ fn starts_with_ignore_ascii_case(slice: &[char], pat: &str) -> bool {
     slice[..p.len()]
         .iter()
         .zip(&p)
-        .all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase())
+        .all(|(a, b)| a.eq_ignore_ascii_case(b))
 }
 
 /// Mirrors `stripIgnoredTagContexts` (`src/lib/tags.ts`): replaces inline code spans,
