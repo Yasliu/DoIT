@@ -2647,16 +2647,24 @@ html[data-design="modern"] .board-refused-label span:last-child {
   color: var(--l-text-muted);
   font-size: 11.5px;
 }
-/* The card in hand: the tile's own surface with an accent halo, lifted once as it leaves the lane.
-   The tilt is set on the ghost, never on an ancestor of the lanes. */
-html[data-design="modern"] .board-ghost {
+/* The card in hand, on the Board and the canvas: the tile's own surface with an accent halo, lifted
+   once as it leaves its place. The tilt is set on the ghost, never on an ancestor of the lanes. On
+   dark themes the halo is stronger, or it fades into the cards beneath. */
+html[data-design="modern"] {
+  --ghost-ring:
+    0 0 0 1px color-mix(in oklab, var(--l-accent) 30%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--l-accent) 14%, transparent);
+}
+html[data-design="modern"][data-appearance="dark"] {
+  --ghost-ring:
+    0 0 0 1px color-mix(in oklab, var(--l-accent) 75%, var(--l-text)),
+    0 0 0 4px color-mix(in oklab, var(--l-accent) 28%, transparent);
+}
+html[data-design="modern"] .drag-ghost {
   padding: 14px 16px 0;
   border-radius: var(--r-card);
   background: var(--l-surface);
-  box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--l-accent) 30%, transparent),
-    0 0 0 4px color-mix(in oklab, var(--l-accent) 14%, transparent),
-    var(--shadow-pop) !important;
+  box-shadow: var(--ghost-ring), var(--shadow-pop) !important;
   animation: board-lift 180ms var(--ease-out) both;
 }
 @keyframes board-lift {
@@ -2675,7 +2683,7 @@ html[data-design="modern"] [data-slot="ghost-route"] {
   line-height: 22px;
   color: var(--color-ink-4);
 }
-html[data-design="modern"] .board-ghost[data-refused] {
+html[data-design="modern"] .drag-ghost[data-refused] {
   animation: none;
   transform: none;
   box-shadow:
@@ -2683,7 +2691,7 @@ html[data-design="modern"] .board-ghost[data-refused] {
     var(--shadow-pop) !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-design="modern"] .board-ghost {
+  html[data-design="modern"] .drag-ghost {
     animation: none;
   }
 }
@@ -2804,7 +2812,7 @@ html[data-design="modern"][data-perf="low"] {
 html[data-design="modern"][data-perf="low"] :is([data-lane], [data-lane] .board-lane-head, [data-lane] .board-a-body) {
   transition: none;
 }
-html[data-design="modern"][data-perf="low"] .board-ghost {
+html[data-design="modern"][data-perf="low"] .drag-ghost {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transform: none;

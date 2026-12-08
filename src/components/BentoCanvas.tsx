@@ -621,14 +621,11 @@ export const BentoCanvas = React.memo(function BentoCanvas({
             className="pointer-events-none fixed z-[9999]"
             style={{ left: drag.x - drag.dx, top: drag.y - drag.dy, width: drag.w }}
           >
-            <div
-              className="glass rounded-[18px] px-4 py-3.5 border border-white/20 shadow-[0_25px_60px_rgba(0,0,0,0.95)]"
-              style={{ transform: "rotate(1.4deg) scale(1.02)", opacity: 0.96 }}
-            >
-              <div className="truncate text-[14px] font-medium tracking-[-0.01em] text-ink-1">
+            <div className="drag-ghost">
+              <div className="truncate text-[14px] font-[560] leading-5 tracking-[-0.014em] text-ink-1">
                 {drag.note.title || "Untitled"}
               </div>
-              <div className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-4">
+              <div data-slot="ghost-route" className="truncate">
                 {drag.note.category} → {over ?? "…"}
               </div>
             </div>

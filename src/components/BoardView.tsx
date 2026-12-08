@@ -332,7 +332,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
                 willChange: "transform",
               }}
             >
-              <div className="board-ghost" data-refused={(drag.note.format === "txt" && drag.over && drag.over !== "todo") || undefined}>
+              <div className="drag-ghost" data-refused={(drag.note.format === "txt" && drag.over && drag.over !== "todo") || undefined}>
                 <div className="truncate text-[14px] font-[560] leading-5 tracking-[-0.014em] text-ink-1">
                   {cleanText(drag.note.title) || "Untitled"}
                 </div>
