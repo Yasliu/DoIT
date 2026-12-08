@@ -78,12 +78,38 @@ html[data-design="modern"] {
   --r-lg: 10px; /* menus, dock pill, dock search */
   --r-xl: 12px; /* window frame, cards, settings groups */
   --r-2xl: 14px; /* dialogs, Spotlight, open note, dock panel */
+  --r-card: 16px; /* note tiles, empty lanes and shelves, the drag ghost */
   --r-full: 999px; /* chips, switches, window buttons */
 }
 
 html[data-design="modern"][data-appearance="dark"] {
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.02);
+}
+
+/* Tiles are set apart by a soft halo, not a border. Declared on <html> only: the chassis re-declares
+   the tokens block, which would put the light values back under a dark theme. Blur layers don't
+   show on dark, so dark and low-end keep only the rings; boxy comes last and voids the rest. */
+html[data-design="modern"] {
+  --card-ring: 0 0 0 3px color-mix(in oklab, var(--l-border) 28%, transparent);
+  --card-ring-hover: 0 0 0 3px color-mix(in oklab, var(--l-border) 45%, transparent);
+  --shadow-card: var(--card-ring), 0 1px 2px rgb(0 0 0 / 0.05), 0 2px 4px rgb(0 0 0 / 0.04);
+  --shadow-card-hover: var(--card-ring-hover), 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 12px rgb(0 0 0 / 0.07);
+}
+html[data-design="modern"][data-appearance="dark"] {
+  --card-ring: 0 0 0 1px var(--l-border), 0 0 0 3px color-mix(in oklab, var(--l-border) 35%, transparent);
+  --card-ring-hover: 0 0 0 1px var(--line-strong), 0 0 0 3px color-mix(in oklab, var(--l-border) 55%, transparent);
+  --shadow-card: var(--card-ring);
+  --shadow-card-hover: var(--card-ring-hover);
+}
+html[data-design="modern"][data-perf="low"] {
+  --shadow-card: var(--card-ring);
+  --shadow-card-hover: var(--card-ring-hover);
+}
+html[data-design="modern"][data-shape="boxy"] {
+  --r-card: 2px;
+  --shadow-card: 0 0 0 1px var(--line-strong);
+  --shadow-card-hover: 0 0 0 1px color-mix(in oklab, var(--l-text) 40%, var(--l-border));
 }
 
 /* Boxy: near-square corners and hairline edges instead of soft shadows, over any theme. Shadows
@@ -501,6 +527,11 @@ html[data-design="modern"] [data-slot="shelf-count"] {
   font-size: 12px;
   color: var(--l-text-muted);
 }
+/* Room for the tiles' halo and focus ring, which the shelf's collapse clip would cut off. */
+html[data-design="modern"] [data-slot="shelf-clip"] {
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
 html[data-design="modern"] .shelf-rule {
   background-color: var(--l-border);
   transform: none;
@@ -517,34 +548,37 @@ html[data-design="modern"] [data-slot="empty-shelf"]:hover {
 
 /* ---------- note cards ---------- */
 
+/* index.html resets every box-shadow and outline with !important, so the tile, its chips and the
+   Board's drag states mark theirs !important to draw at all. */
 html[data-design="modern"] .card {
-  border-radius: var(--r-xl);
+  border-radius: var(--r-card);
   padding: 16px;
   background-color: var(--l-surface);
-  border: 1px solid var(--l-border);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  box-shadow: var(--shadow-card) !important;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transition:
-    border-color 150ms var(--ease-out),
-    transform 180ms var(--ease-out);
+    box-shadow 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
 }
 html[data-design="modern"] .card::before {
   display: none;
   content: none;
 }
-@media (hover: hover) and (pointer: fine) {
-  html[data-design="modern"] .card:not([data-dragging="true"]):hover {
-    transform: translate3d(0, -1.5px, 0);
-  }
-}
 html[data-design="modern"] .card[data-pressed="true"]:not([data-dragging="true"]) {
   transform: scale(0.995);
 }
+/* Hover deepens the shadow; nothing moves. */
 html[data-design="modern"] .card:hover {
   background-color: var(--l-surface);
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-raise);
+  box-shadow: var(--shadow-card-hover) !important;
+}
+html[data-design="modern"] .card:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1px var(--l-focus),
+    0 0 0 4px color-mix(in oklab, var(--l-focus) 18%, transparent) !important;
 }
 html[data-design="modern"] .card[data-dragging="true"] {
   opacity: 0.4;
@@ -2685,7 +2719,8 @@ html[data-design="modern"] .board-a-body {
   gap: 14px;
   flex: 1 1 0;
   min-height: 0;
-  padding: 6px 2px 120px;
+  /* 4 px each side: room for a tile's halo and focus ring inside the scroller. */
+  padding: 4px 4px 120px;
   overflow-y: auto;
   overscroll-behavior: contain;
   contain: layout paint;
@@ -2774,9 +2809,8 @@ html[data-design="modern"][data-perf="low"] .board-ghost {
 html[data-design="modern"][data-perf="low"] :is(h1, h2, h3, p) {
   text-wrap: wrap;
 }
-html[data-design="modern"][data-perf="low"] .card:not([data-dragging="true"]):hover {
-  transform: none;
-  box-shadow: none;
+html[data-design="modern"][data-perf="low"] .card {
+  transition: none;
 }
 html[data-design="modern"][data-perf="low"] .glass-sheet {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.28) !important;

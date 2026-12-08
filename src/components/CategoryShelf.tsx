@@ -235,7 +235,7 @@ function CategoryShelfComponent({
           transition: "grid-template-rows 200ms cubic-bezier(0.23,1,0.32,1)",
         }}
       >
-        <div className="min-h-0 overflow-hidden">
+        <div data-slot="shelf-clip" className="min-h-0 overflow-hidden">
           {columns !== undefined ? (
             notes.length === 0 ? (
               <div data-slot="shelf-grid" data-masonry="true" className="pb-1 pt-2">
