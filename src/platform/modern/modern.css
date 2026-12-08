@@ -2568,7 +2568,7 @@ html[data-design="modern"] .board-lane-head {
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  padding: 4px 4px 12px;
+  padding: 12px 16px;
 }
 html[data-design="modern"] :is([data-slot="lane-add"], [data-slot="lane-settle"]) {
   border-radius: var(--r-md);
@@ -2594,30 +2594,34 @@ html[data-design="modern"] .board-lane-icon[data-lane-icon="doing"] {
 html[data-design="modern"] [data-lane] {
   position: relative;
 }
-/* The lane under a dragged card: a dashed edge round the lane, and a tint on its body, since the
-   body's opaque backing (which keeps WebKitGTK's scroll layer fast) would cover a lane fill. The
-   scroller itself never takes a radius. */
-html[data-design="modern"] :is([data-lane][data-drop-over], [data-lane][data-refused]) {
-  outline: 1px dashed color-mix(in oklab, var(--l-accent) 55%, var(--l-border)) !important;
-  outline-offset: -1px;
+/* The lane under a dragged card: its head and body take a tint (the body's opaque backing, which
+   keeps WebKitGTK's scroll layer fast, would cover a lane fill), and a dashed frame sits inside the
+   column. The frame is its own box so the lane never takes a radius: that would bend the dividers
+   where they meet the top rule. The scroller never takes one either. */
+html[data-design="modern"] :is([data-lane][data-drop-over], [data-lane][data-refused])::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed color-mix(in oklab, var(--l-accent) 55%, var(--l-border));
   border-radius: var(--r-card);
+  pointer-events: none;
 }
-html[data-design="modern"] [data-lane][data-refused] {
-  outline-color: var(--line-strong) !important;
+html[data-design="modern"] [data-lane][data-refused]::after {
+  border-color: var(--line-strong);
 }
-html[data-design="modern"] [data-lane] .board-a-body {
+html[data-design="modern"] [data-lane] :is(.board-lane-head, .board-a-body) {
   transition: background-color 150ms var(--ease-out);
 }
-html[data-design="modern"] [data-lane][data-drop-over] .board-a-body {
+html[data-design="modern"] [data-lane][data-drop-over] :is(.board-lane-head, .board-a-body) {
   background-color: color-mix(in oklab, var(--l-accent) 5%, var(--l-canvas));
 }
-html[data-design="modern"][data-glass] [data-lane][data-drop-over] .board-a-body {
+html[data-design="modern"][data-glass] [data-lane][data-drop-over] :is(.board-lane-head, .board-a-body) {
   background-color: color-mix(in oklab, var(--l-accent) 6%, transparent);
 }
-html[data-design="modern"] [data-lane][data-refused] .board-a-body {
+html[data-design="modern"] [data-lane][data-refused] :is(.board-lane-head, .board-a-body) {
   background-color: color-mix(in oklab, var(--l-text) 4%, var(--l-canvas));
 }
-html[data-design="modern"][data-glass] [data-lane][data-refused] .board-a-body {
+html[data-design="modern"][data-glass] [data-lane][data-refused] :is(.board-lane-head, .board-a-body) {
   background-color: color-mix(in oklab, var(--l-text) 4%, transparent);
 }
 html[data-design="modern"] [data-lane][data-refused] > :not(.board-refused-label) {
@@ -2683,15 +2687,17 @@ html[data-design="modern"] .board-ghost[data-refused] {
     animation: none;
   }
 }
-/* Flat columns divided by hairlines. No sibling combinators: the low-end rules ban a bare `*` after
-   `+` or `~`, so the divider goes on every lane but the last. */
+/* Flat columns under one top rule, divided by hairlines that run from the rule to the bottom of the
+   view and stay put while a lane scrolls. The rule sits on the row, so it doesn't scroll sideways.
+   No sibling combinators: the low-end rules ban a bare `*` after `+` or `~`, so the divider goes on
+   every lane but the last. */
 html[data-design="modern"] .board-a-row {
   display: flex;
   gap: 0;
   flex: 1 1 0;
   min-height: 0;
   margin-top: 24px;
-  padding-bottom: 12px;
+  border-top: 1px solid var(--l-border);
   overflow-x: auto;
   overflow-y: hidden;
   /* No scroll snap: it pulls each step of a drag's edge scroll back, so Done is never reached. */
@@ -2703,7 +2709,7 @@ html[data-design="modern"] .board-a-lane {
   flex: 1 0 300px;
   max-width: 440px;
   min-height: 0;
-  padding: 0 12px;
+  padding: 0;
   border-radius: 0;
   background: none;
   contain: layout style;
@@ -2711,15 +2717,16 @@ html[data-design="modern"] .board-a-lane {
 html[data-design="modern"] .board-a-lane:not(:last-child) {
   border-right: 1px solid var(--l-border);
 }
-/* Cards sit 16 px from the divider (12 px lane + 4 px body); runs of shelves are 24 px apart. */
+/* The head and body run from line to line, so a drop tint fills the column; their padding holds
+   cards 16 px off the lines, with room for a tile's halo and focus ring inside the scroller. Runs
+   of shelves are 24 px apart. */
 html[data-design="modern"] .board-a-body {
   display: flex;
   flex-direction: column;
   gap: 24px;
   flex: 1 1 0;
   min-height: 0;
-  /* 4 px each side: room for a tile's halo and focus ring inside the scroller. */
-  padding: 4px 4px 120px;
+  padding: 4px 16px 120px;
   overflow-y: auto;
   overscroll-behavior: contain;
   contain: layout paint;
@@ -2794,7 +2801,7 @@ html[data-design="modern"][data-perf="low"] {
   --shadow-raise: none;
   --shadow-pop: 0 6px 18px rgb(0 0 0 / 0.28);
 }
-html[data-design="modern"][data-perf="low"] [data-lane] {
+html[data-design="modern"][data-perf="low"] :is([data-lane], [data-lane] .board-lane-head, [data-lane] .board-a-body) {
   transition: none;
 }
 html[data-design="modern"][data-perf="low"] .board-ghost {
