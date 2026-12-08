@@ -560,8 +560,12 @@ export function useWorkspace(options?: WorkspaceOptions) {
       );
       try {
         const saved = await tauriApi.updateNoteLane(id, lane);
+        // Only what the lane write changed: the backend's copy can predate a save still waiting
+        // here (a switch to Text, typing), and taking all of it would undo that in memory.
         if (saved) {
-          setNotes((prev) => prev.map((note) => (note.id === id ? saved : note)));
+          setNotes((prev) =>
+            prev.map((note) => (note.id === id ? { ...note, lane: saved.lane, file_version: saved.file_version } : note)),
+          );
         }
       } catch (err) {
         console.error("lane move failed, resyncing", err);

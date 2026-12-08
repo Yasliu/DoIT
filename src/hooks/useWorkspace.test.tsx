@@ -11,6 +11,7 @@ const { api, handlers } = vi.hoisted(() => ({
     getShelves: vi.fn(async () => []),
     saveNote: vi.fn(async (note: unknown) => note),
     deleteNote: vi.fn(async () => undefined),
+    updateNoteLane: vi.fn(async (): Promise<unknown> => null),
   },
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
@@ -193,4 +194,34 @@ it("undoing a switch to Text brings back Markdown and the lane, keeping what was
 
   const restored = workspace.notes.find((n) => n.id === "n4");
   expect(restored).toMatchObject({ format: "md", lane: "doing", content: line("typed in Text mode") });
+});
+
+it("a lane move takes only the lane from the backend, keeping a change whose save is still waiting", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const note: NoteItem = {
+    id: "n5",
+    title: "Plan",
+    content: [],
+    category: "Work",
+    last_edited: 1,
+    grid_coordinates: { x: 0, y: 0, w: 320, h: 220 },
+    format: "md",
+    lane: "doing",
+    file_version: "v1",
+  };
+  api.getNotes.mockResolvedValue([note]);
+  let workspace!: Workspace;
+  const Probe = () => {
+    workspace = useWorkspace();
+    return null;
+  };
+  await act(async () => createRoot(document.createElement("div")).render(<Probe />));
+
+  // The sheet switches the note to Text; that save waits out its debounce. The backend's copy
+  // still says Markdown when it answers the lane move.
+  act(() => workspace.patch({ ...note, format: "txt" }));
+  api.updateNoteLane.mockResolvedValueOnce({ ...note, lane: undefined, file_version: "v2" });
+  await act(async () => workspace.moveLane("n5", null));
+
+  expect(workspace.notes.find((n) => n.id === "n5")).toMatchObject({ format: "txt", lane: undefined, file_version: "v2" });
 });
