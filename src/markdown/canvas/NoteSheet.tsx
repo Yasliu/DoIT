@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SHELF_NAME_MAX } from "../../api/tauriBridge";
 import type { NoteItem } from "../../api/tauriBridge";
 import { tauriApi } from "../../api/tauriBridge";
+import { useDraftFollowsNote } from "../../editor/useDraftFollowsNote";
 import { fontStack } from "../editor/fonts";
 import { EditorOverlays, NoteBody, NoteGallery, Toolbar, useNoteEditor, useZoom } from "../editor";
 import { contentToMarkdown, placeCaretAtEditorStart } from "../../lib/format";
@@ -124,26 +125,7 @@ export function NoteSheet({
   };
   const edit = (patch: Partial<NoteItem>) => commit({ ...draftRef.current, ...patch, last_edited: Date.now() });
 
-  // The card's menu can settle or move this note while it is open; the next save must not undo it.
-  useEffect(() => {
-    if (!!draftRef.current.is_settled === !!note.is_settled) return;
-    draftRef.current = { ...draftRef.current, is_settled: note.is_settled };
-    setDraft(draftRef.current);
-  }, [note.is_settled]);
-  useEffect(() => {
-    if (draftRef.current.category === note.category) return;
-    draftRef.current = { ...draftRef.current, category: note.category };
-    setDraft(draftRef.current);
-  }, [note.category]);
-  useEffect(() => {
-    if (draftRef.current.lane === note.lane) return;
-    draftRef.current = { ...draftRef.current, lane: note.lane };
-    setDraft(draftRef.current);
-  }, [note.lane]);
-  useEffect(() => {
-    if (draftRef.current.file_version === note.file_version) return;
-    draftRef.current = { ...draftRef.current, file_version: note.file_version };
-  }, [note.file_version]);
+  useDraftFollowsNote(note, draftRef, setDraft);
 
   const external = !!draft.source_path;
   const rawMode = draft.format === "txt";
