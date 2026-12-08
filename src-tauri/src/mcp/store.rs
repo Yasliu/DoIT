@@ -482,13 +482,20 @@ pub fn list_shelves(ctx: &StoreContext) -> Result<Vec<ShelfSummary>, String> {
         .collect())
 }
 
+/// A list filter's lane, if one was given: one of `LANES`, matched as `normalized_lane` places notes.
+fn lane_filter(lane: Option<&str>) -> Result<Option<&'static str>, String> {
+    lane.map(str::trim).filter(|s| !s.is_empty()).map(parse_lane).transpose()
+}
+
 pub fn list_notes(
     ctx: &StoreContext,
     shelf: Option<&str>,
     tag: Option<&str>,
     query: Option<&str>,
+    lane: Option<&str>,
     include_settled: bool,
 ) -> Result<ListNotesResult, String> {
+    let lane_want = lane_filter(lane)?;
     let ws = load_workspace(ctx)?;
     let shelf_filter = shelf.map(str::trim).filter(|s| !s.is_empty());
     let tag_filter = tag.map(|t| t.trim().trim_start_matches('#').to_ascii_lowercase()).filter(|s| !s.is_empty());
@@ -499,6 +506,7 @@ pub fn list_notes(
         .iter()
         .filter(|n| include_settled || n.is_settled != Some(true))
         .filter(|n| shelf_filter.is_none_or(|s| n.category.eq_ignore_ascii_case(s)))
+        .filter(|n| lane_want.is_none_or(|l| normalized_lane(n) == l))
         .filter_map(|n| {
             let tags = extract_note_tags(&n.title, &n.content);
             if let Some(ref tf) = tag_filter {
@@ -598,15 +606,21 @@ pub fn read_note(ctx: &StoreContext, note_id: &str) -> Result<ReadNoteResult, St
     })
 }
 
-pub fn list_tasks(
-    ctx: &StoreContext,
-    due_filter: Option<&str>,
-    shelf_filter: Option<&str>,
-    note_id_filter: Option<&str>,
-    tag_filter: Option<&str>,
-    include_completed: bool,
-    today: NaiveDate,
-) -> Result<ListTasksResult, String> {
+/// What `list_tasks` narrows to, as an agent gave it.
+#[derive(Debug, Default)]
+pub struct TaskFilter<'a> {
+    pub due: Option<&'a str>,
+    pub shelf: Option<&'a str>,
+    pub note_id: Option<&'a str>,
+    pub tag: Option<&'a str>,
+    pub lane: Option<&'a str>,
+    pub include_completed: bool,
+}
+
+pub fn list_tasks(ctx: &StoreContext, filter: &TaskFilter, today: NaiveDate) -> Result<ListTasksResult, String> {
+    let TaskFilter { due: due_filter, shelf: shelf_filter, note_id: note_id_filter, tag: tag_filter, include_completed, .. } =
+        *filter;
+    let lane_want = lane_filter(filter.lane)?;
     if let Some(df) = due_filter {
         let lower = df.trim().to_ascii_lowercase();
         if !matches!(lower.as_str(), "overdue" | "today" | "upcoming" | "later" | "none" | "any") {
@@ -633,6 +647,9 @@ pub fn list_tasks(
             if !note.category.eq_ignore_ascii_case(sw) {
                 continue;
             }
+        }
+        if lane_want.is_some_and(|l| normalized_lane(note) != l) {
+            continue;
         }
         let Some(path) = ws.file_map.get(&note.id) else { continue };
         let Ok(raw) = fs::read_to_string(path) else { continue };

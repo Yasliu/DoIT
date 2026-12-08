@@ -169,8 +169,9 @@ fn dispatch_tool_call(
             let shelf = args.get("shelf").and_then(Value::as_str);
             let tag = args.get("tag").and_then(Value::as_str);
             let query = args.get("query").and_then(Value::as_str);
+            let lane = args.get("lane").and_then(Value::as_str);
             let include_settled = args.get("include_settled").and_then(Value::as_bool).unwrap_or(false);
-            match store::list_notes(ctx, shelf, tag, query, include_settled) {
+            match store::list_notes(ctx, shelf, tag, query, lane, include_settled) {
                 Ok(res) => Ok(json!(res)),
                 Err(e) => Err(Ok(e)),
             }
@@ -185,12 +186,16 @@ fn dispatch_tool_call(
             }
         }
         "list_tasks" => {
-            let due = args.get("due").and_then(Value::as_str);
-            let shelf = args.get("shelf").and_then(Value::as_str);
-            let note_id = args.get("note_id").and_then(Value::as_str);
-            let tag = args.get("tag").and_then(Value::as_str);
-            let include_completed = args.get("include_completed").and_then(Value::as_bool).unwrap_or(false);
-            match store::list_tasks(ctx, due, shelf, note_id, tag, include_completed, today) {
+            let text = |key: &str| args.get(key).and_then(Value::as_str);
+            let filter = store::TaskFilter {
+                due: text("due"),
+                shelf: text("shelf"),
+                note_id: text("note_id"),
+                tag: text("tag"),
+                lane: text("lane"),
+                include_completed: args.get("include_completed").and_then(Value::as_bool).unwrap_or(false),
+            };
+            match store::list_tasks(ctx, &filter, today) {
                 Ok(res) => Ok(json!(res)),
                 Err(e) => Err(Ok(e)),
             }
@@ -296,6 +301,7 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
                     "shelf": { "type": "string", "description": "Filter by shelf name." },
                     "tag": { "type": "string", "description": "Filter by #tag (with or without leading #)." },
                     "query": { "type": "string", "description": "Case-insensitive substring match against note title or body." },
+                    "lane": lane_filter_schema(),
                     "include_settled": { "type": "boolean", "description": "Include settled notes (false by default)." }
                 },
                 "additionalProperties": false
@@ -341,6 +347,7 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
                     "shelf": { "type": "string", "description": "Filter by shelf name." },
                     "note_id": { "type": "string", "description": "Filter to one note id." },
                     "tag": { "type": "string", "description": "Filter by #tag on the task line." },
+                    "lane": lane_filter_schema(),
                     "include_completed": { "type": "boolean", "description": "Include completed tasks (false by default)." }
                 },
                 "additionalProperties": false
@@ -444,6 +451,14 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
     }
 
     tools
+}
+
+fn lane_filter_schema() -> Value {
+    json!({
+        "type": "string",
+        "enum": ["todo", "doing", "done"],
+        "description": "Filter by Board lane. Text notes and lane values DoIT doesn't know count as todo."
+    })
 }
 
 fn supported_versions() -> Vec<&'static str> {
@@ -719,6 +734,31 @@ mod tests {
         assert_eq!(settled["text"], "That note is settled; it keeps its lane until it's brought back.");
         let text = tool(&ctx, false, "set_lane", json!({ "note_id": text_id, "lane": "doing" }));
         assert_eq!(text["text"], "Text notes have no lane and stay in To do; switch it to Markdown in DoIT.");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_notes_and_list_tasks_filter_by_lane_as_the_board_places_notes() {
+        let (ctx, dir) = temp_ctx("lane-filter");
+        write_note(&dir, "Work - Plan d - 2026-12-01 - 0.md", &note_md("d", "lane: \"Doing\"\n"));
+        write_note(&dir, "Work - Plan f - 2026-12-01 - 0.md", &note_md("f", "lane: \"done\"\n"));
+        write_note(&dir, "Work - Plan u - 2026-12-01 - 0.md", &note_md("u", "lane: \"blocked\"\n"));
+        write_note(&dir, "Work - Shopping - 2026-12-01 - 0.txt", "- [ ] task in txt\n");
+        let ids = |lane: &str| {
+            let notes = tool(&ctx, false, "list_notes", json!({ "lane": lane }))["notes"].clone();
+            let mut titles: Vec<String> = notes.as_array().unwrap().iter().map(|n| n["title"].as_str().unwrap().to_string()).collect();
+            titles.sort();
+            titles
+        };
+        let tasks = |lane: &str| {
+            let listed = tool(&ctx, false, "list_tasks", json!({ "lane": lane }))["tasks"].clone();
+            listed.as_array().unwrap().iter().map(|t| t["text"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+
+        assert_eq!(ids("doing"), ["Plan d"]);
+        assert_eq!(ids("todo"), ["Plan u", "Shopping"]);
+        assert_eq!(tasks("done"), ["task in f"]);
+        assert_eq!(tool(&ctx, false, "list_tasks", json!({ "lane": "later" }))["isError"], true);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
