@@ -62,6 +62,11 @@ export interface BoardViewProps {
   lanes: LaneActions;
   /** Asks before deleting a lane the user made. */
   onDeleteLane: (lane: Lane) => void;
+  /**
+   * The note last moved by keys, a menu or the open note's lane button: kept on its new lane's
+   * first page, so it is drawn and can take focus even where that lane runs long.
+   */
+  keepNoteId?: string | null;
 }
 
 interface DragMeta {
@@ -346,6 +351,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
                 pressedId={pressed}
                 draggingId={drag?.note.id ?? null}
                 landedId={landed}
+                keepId={landed ?? props.keepNoteId ?? null}
                 isDropOver={dropOver(lane.id)}
                 isRefused={refused(lane.id)}
                 handlers={handlers}
@@ -410,6 +416,8 @@ interface BoardLaneColumnProps {
   pressedId: string | null;
   draggingId: string | null;
   landedId: string | null;
+  /** A note that stays on the first page, wherever it sorts: one just dropped or moved here. */
+  keepId: string | null;
   isDropOver: boolean;
   isRefused: boolean;
   handlers: {
@@ -437,6 +445,7 @@ const BoardLaneColumn = React.memo(function BoardLaneColumn({
   pressedId,
   draggingId,
   landedId,
+  keepId,
   isDropOver,
   isRefused,
   handlers,
@@ -445,7 +454,7 @@ const BoardLaneColumn = React.memo(function BoardLaneColumn({
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(lane.name);
-  const page = useMemo(() => pageOf(notes, shown, landedId), [notes, shown, landedId]);
+  const page = useMemo(() => pageOf(notes, shown, keepId), [notes, shown, keepId]);
   const runs = useMemo(() => groupLaneByShelf(page), [page]);
   const hidden = notes.length - page.length;
   const problem = renaming ? laneNameProblem(lanes, draft, lane.id) : null;

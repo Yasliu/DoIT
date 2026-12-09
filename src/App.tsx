@@ -70,6 +70,8 @@ export default function App() {
   const { notes, shelves, state, create, patch, remove, restore, moveCategory, deleteCategory, createCategory, renameCategory, reorderNote } = workspace;
   const laneState = useLanes(notes);
   const [laneToDelete, setLaneToDelete] = useState<Lane | null>(null);
+  /** The note last moved to a lane by keys or a menu (see BoardView's `keepNoteId`). */
+  const [boardKeepId, setBoardKeepId] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLElement | null>(null);
   const deletedRef = useRef<NoteItem[]>([]);
@@ -384,6 +386,8 @@ export default function App() {
       }
       const previous = laneOf(note);
       void workspace.moveLane(note.id, target === "todo" ? null : target);
+      // Drawn on its new lane's first page, however long that lane is, so it can take focus.
+      setBoardKeepId(note.id);
       if (announce) {
         notify(target === "todo" ? "Back in To do." : `Moved to ${laneName(laneState.lanes, target)}.`, {
           label: "Undo",
@@ -958,6 +962,7 @@ export default function App() {
                     onRefuseText={refuseTextLane}
                     lanes={laneState}
                     onDeleteLane={setLaneToDelete}
+                    keepNoteId={boardKeepId}
                   />
                 ) : (
                   <BentoCanvas

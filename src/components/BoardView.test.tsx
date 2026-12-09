@@ -162,3 +162,50 @@ describe("the Board's drag", () => {
     host.remove();
   });
 });
+
+describe("a long lane", () => {
+  it("still draws a note just moved into it by keys or a menu, so it can take focus", () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const noop = () => {};
+    const many = Array.from({ length: 40 }, (_, i) => note(`n${i}`));
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    const render = (keepNoteId: string | null) =>
+      act(() =>
+        root.render(
+          <BoardView
+            notes={many}
+            shelves={["Work"]}
+            active={null}
+            activeTag={null}
+            loading={false}
+            openId={null}
+            onLayoutChange={noop}
+            onSelectTag={noop}
+            onOpen={noop}
+            onToggleItem={noop}
+            onContextMenu={noop}
+            onToggleSettled={noop}
+            onNewNote={noop}
+            onSettleAll={noop}
+            onMoveLane={noop}
+            onKeyMoveLane={noop}
+            onMoveShelf={noop}
+            onRefuseText={noop}
+            lanes={lanes()}
+            onDeleteLane={noop}
+            keepNoteId={keepNoteId}
+          />,
+        ),
+      );
+    render(null);
+    const drawn = new Set([...host.querySelectorAll('[data-lane="todo"] [data-note-id]')].map((el) => el.getAttribute("data-note-id")));
+    const pastFirstPage = many.find((n) => !drawn.has(n.id))!;
+    expect(pastFirstPage).toBeDefined();
+
+    render(pastFirstPage.id);
+    expect(host.querySelector(`[data-lane="todo"] [data-note-id="${pastFirstPage.id}"]`)).not.toBeNull();
+    act(() => root.unmount());
+    host.remove();
+  });
+});
