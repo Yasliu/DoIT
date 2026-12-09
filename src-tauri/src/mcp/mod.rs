@@ -165,6 +165,10 @@ fn dispatch_tool_call(
             Ok(shelves) => Ok(json!({ "shelves": shelves })),
             Err(e) => Err(Ok(e)),
         },
+        "list_lanes" => match store::list_lanes(ctx) {
+            Ok(lanes) => Ok(json!({ "lanes": lanes })),
+            Err(e) => Err(Ok(e)),
+        },
         "list_notes" => {
             let shelf = args.get("shelf").and_then(Value::as_str);
             let tag = args.get("tag").and_then(Value::as_str);
@@ -279,6 +283,22 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
             "name": "list_shelves",
             "title": "List shelves",
             "description": "Lists DoIT shelves in display order with active (unsettled) note counts.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }),
+        json!({
+            "name": "list_lanes",
+            "title": "List lanes",
+            "description": "Lists the Board's lanes: id, name, whether the lane is on the Board or off it, and its active (unsettled) note count. On-Board lanes come first, in Board order. set_lane and the lane filters take these ids.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -430,12 +450,12 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
             json!({
                 "name": "set_lane",
                 "title": "Set Board lane",
-                "description": "Moves a note to a Board lane: todo, doing, or done. A note stays in Done until the user settles it in DoIT. Text notes have no lane and stay in To do. Moving a note never ticks its tasks and doesn't change when it was last edited.",
+                "description": "Moves a note to a Board lane, by the lane's id from list_lanes (todo, doing, done, later, waiting, reference, or one the user made); the lane can be on the Board or off it. A note stays in Done until the user settles it in DoIT. Text notes have no lane and stay in To do. Moving a note never ticks its tasks and doesn't change when it was last edited.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "note_id": { "type": "string", "description": "Note id." },
-                        "lane": { "type": "string", "enum": ["todo", "doing", "done"], "description": "Target Board lane." }
+                        "lane": { "type": "string", "description": "Target lane's id, from list_lanes." }
                     },
                     "required": ["note_id", "lane"],
                     "additionalProperties": false
@@ -456,8 +476,7 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
 fn lane_filter_schema() -> Value {
     json!({
         "type": "string",
-        "enum": ["todo", "doing", "done"],
-        "description": "Filter by Board lane. Text notes and lane values DoIT doesn't know count as todo."
+        "description": "Filter by Board lane, by its id from list_lanes. Text notes count as todo."
     })
 }
 
@@ -539,8 +558,8 @@ mod tests {
 
         let all_tools = call(&ctx, false, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().len();
         let ro_tools = call(&ctx, true, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().len();
-        assert_eq!(all_tools, 8);
-        assert_eq!(ro_tools, 4);
+        assert_eq!(all_tools, 9);
+        assert_eq!(ro_tools, 5);
 
         let denied = call(&ctx, true, "tools/call", json!({ "name": "create_note", "arguments": { "title": "X" } }));
         assert_eq!(denied["error"]["code"], -32602);
@@ -662,7 +681,7 @@ mod tests {
         let unknown = write_note(&dir, "Work - Plan b - 2026-12-01 - 0.md", &note_md("b", "lane: \"blocked\"\n"));
         let text = write_note(&dir, "Work - Shopping - 2026-12-01 - 0.txt", "milk\n");
         let text_id = tool(&ctx, false, "list_notes", json!({ "query": "milk" }))["notes"][0]["id"].clone();
-        let cases = [(&cased, json!("a"), "doing"), (&unknown, json!("b"), "todo"), (&text, text_id, "todo")];
+        let cases = [(&cased, json!("a"), "doing"), (&unknown, json!("b"), "blocked"), (&text, text_id, "todo")];
         for (path, _, _) in &cases {
             set_modified_ms(path, OLD_MS);
         }
@@ -756,9 +775,35 @@ mod tests {
         };
 
         assert_eq!(ids("doing"), ["Plan d"]);
-        assert_eq!(ids("todo"), ["Plan u", "Shopping"]);
+        // A lane value DoIT doesn't know is a lane of its own, not To do.
+        assert_eq!(ids("todo"), ["Shopping"]);
+        assert_eq!(ids("blocked"), ["Plan u"]);
         assert_eq!(tasks("done"), ["task in f"]);
-        assert_eq!(tool(&ctx, false, "list_tasks", json!({ "lane": "later" }))["isError"], true);
+        assert!(ids("later").is_empty());
+        assert_eq!(tool(&ctx, false, "list_tasks", json!({ "lane": "someday" }))["isError"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_lanes_shows_board_lanes_first_and_set_lane_takes_only_their_ids() {
+        let (ctx, dir) = temp_ctx("lane-list");
+        write_note(&dir, "Work - Plan a - 2026-12-01 - 0.md", &note_md("a", ""));
+        write_note(&dir, "Work - Plan b - 2026-12-01 - 0.md", &note_md("b", "lane: \"on-hold\"\n"));
+        let lanes = tool(&ctx, false, "list_lanes", json!({}))["lanes"].clone();
+        let rows: Vec<(String, String, bool, u64)> = lanes
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| (l["id"].as_str().unwrap().into(), l["name"].as_str().unwrap().into(), l["on_board"].as_bool().unwrap(), l["count"].as_u64().unwrap()))
+            .collect();
+        assert_eq!(rows[0], ("todo".into(), "To do".into(), true, 1));
+        assert_eq!(rows[3], ("later".into(), "Later".into(), false, 0));
+        assert_eq!(rows.last().unwrap(), &("on-hold".into(), "On hold".into(), false, 1));
+
+        let moved = tool(&ctx, false, "set_lane", json!({ "note_id": "a", "lane": "Waiting" }));
+        assert_eq!((moved["lane"].as_str(), moved["previous_lane"].as_str()), (Some("waiting"), Some("todo")));
+        let typo = tool(&ctx, false, "set_lane", json!({ "note_id": "a", "lane": "wating" }));
+        assert!(typo["text"].as_str().unwrap().starts_with("Unknown lane \"wating\". Lanes: \"todo\""), "{typo}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

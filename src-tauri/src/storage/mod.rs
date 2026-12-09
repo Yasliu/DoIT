@@ -1,5 +1,6 @@
 pub mod activity;
 mod attachments;
+pub mod lanes;
 pub mod shelves;
 pub mod templates;
 pub mod trash;
@@ -647,15 +648,15 @@ impl StorageManager {
         }
     }
 
-    /// Moves a note to another Board lane without touching `last_edited`.
+    /// Moves a note to another Board lane (any lane's id; None or "todo" is To do) without touching
+    /// `last_edited`.
     pub fn update_lane(&self, id: &str, lane: Option<String>) -> Result<NoteItem, String> {
-        let normalized = match lane.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            None => None,
-            Some(v) if v.eq_ignore_ascii_case("todo") => None,
-            Some(v) if v.eq_ignore_ascii_case("doing") => Some("doing".to_string()),
-            Some(v) if v.eq_ignore_ascii_case("done") => Some("done".to_string()),
-            Some(other) => return Err(format!("Unknown lane: {other}")),
-        };
+        let normalized = lane.as_deref().and_then(lanes::normalize_id);
+        if let Some(lane) = &normalized {
+            if !lanes::is_writable_id(lane) {
+                return Err(format!("Not a lane id: {lane}"));
+            }
+        }
         enum Lookup {
             External(NoteItem),
             Updated(NoteItem),

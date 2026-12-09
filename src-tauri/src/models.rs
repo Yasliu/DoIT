@@ -72,7 +72,7 @@ pub struct NoteItem {
     /// Put away: hidden from the canvas and the shelves, still found by search.
     #[serde(default)]
     pub is_settled: Option<bool>,
-    /// Board lane written in frontmatter ("doing" | "done" | preserved unknown value; None is To do).
+    /// Board lane id as written in frontmatter, kept as written (see `storage::lanes`; None is To do).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lane: Option<String>,
     /// Source file format: "md" (default) or "txt"
@@ -188,6 +188,22 @@ pub struct AppSettings {
     /// Canvas arrangement: `"shelf"` (default when None) or `"board"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas_layout: Option<String>,
+    /// The Board's lanes in order (see `storage::lanes`); None until the user changes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes: Option<Vec<SavedLane>>,
+    /// The Board's Off the board panel; None is shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes_panel: Option<bool>,
+}
+
+/// A lane as settings.json stores it: a preset by id, a lane the user made with its name.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SavedLane {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub shown: bool,
 }
 
 fn default_dock_on_close() -> bool {
@@ -289,6 +305,8 @@ impl Default for AppSettings {
             due_reminders: None,
             performance_mode: None,
             canvas_layout: None,
+            lanes: None,
+            lanes_panel: None,
         }
     }
 }

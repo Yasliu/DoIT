@@ -18,7 +18,7 @@ use crate::models::{
     clean_yaml_scalar, compute_note_filename, content_version, parse_todo_line, AppSettings,
     ContentItem, GridCoordinates, NoteItem,
 };
-use crate::storage::{shelves::Shelves, StorageManager};
+use crate::storage::{lanes, shelves::Shelves, StorageManager};
 
 use super::tasks::{
     classify_due_date, compare_open_tasks, expand_natural_due_dates_in_text, extract_note_tags,
@@ -44,6 +44,8 @@ impl Default for StoreContext {
 pub struct LoadedWorkspace {
     pub notes_dir: PathBuf,
     pub shelves: Shelves,
+    /// Every Board lane, as the app shows them (see `storage::lanes`).
+    pub lanes: Vec<lanes::Lane>,
     pub notes: Vec<NoteItem>,
     pub file_map: HashMap<String, PathBuf>,
 }
@@ -68,7 +70,7 @@ pub struct NoteSummary {
     pub id: String,
     pub title: String,
     pub shelf: String,
-    pub lane: &'static str,
+    pub lane: String,
     pub tags: Vec<String>,
     pub open_task_count: usize,
     pub settled: bool,
@@ -97,7 +99,7 @@ pub struct ReadNoteResult {
     pub id: String,
     pub title: String,
     pub shelf: String,
-    pub lane: &'static str,
+    pub lane: String,
     pub tags: Vec<String>,
     pub settled: bool,
     pub last_edited: i64,
@@ -154,30 +156,47 @@ pub struct CompleteTaskResult {
 pub struct SetLaneResult {
     pub note_id: String,
     pub title: String,
-    pub lane: &'static str,
-    pub previous_lane: &'static str,
+    pub lane: String,
+    pub previous_lane: String,
 }
 
-const LANES: [&str; 3] = ["todo", "doing", "done"];
+/// A lane given by an agent, as one of the workspace's lane ids; an unknown value lists them, so a
+/// typo never makes a new lane.
+fn parse_lane(known: &[lanes::Lane], lane: &str) -> Result<String, String> {
+    let id = lanes::normalize_id(lane).unwrap_or_else(|| "todo".to_string());
+    if known.iter().any(|l| l.id == id) {
+        return Ok(id);
+    }
+    let valid = known.iter().map(|l| format!("\"{}\"", l.id)).collect::<Vec<_>>().join(", ");
+    Err(format!("Unknown lane \"{}\". Lanes: {valid}. Call list_lanes for their names.", lane.trim()))
+}
 
-/// A lane given by an agent, as one of `LANES`; an unknown value lists the three.
-fn parse_lane(lane: &str) -> Result<&'static str, String> {
-    let trimmed = lane.trim();
-    LANES
+/// The lane a note sits in, as the Board places it.
+pub fn normalized_lane(note: &NoteItem) -> String {
+    lanes::lane_of(note)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LaneSummary {
+    pub id: String,
+    pub name: String,
+    pub on_board: bool,
+    pub count: usize,
+}
+
+/// Every lane in Board order, those on the Board first, with its active (unsettled) note count.
+pub fn list_lanes(ctx: &StoreContext) -> Result<Vec<LaneSummary>, String> {
+    let ws = load_workspace(ctx)?;
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for note in ws.notes.iter().filter(|n| n.is_settled != Some(true)) {
+        *counts.entry(normalized_lane(note)).or_insert(0) += 1;
+    }
+    let (on, off): (Vec<_>, Vec<_>) = ws.lanes.into_iter().partition(|l| l.on_board);
+    Ok(on
         .into_iter()
-        .find(|known| trimmed.eq_ignore_ascii_case(known))
-        .ok_or_else(|| format!("Unknown lane \"{trimmed}\". Use \"todo\", \"doing\", or \"done\"."))
-}
-
-pub fn normalized_lane(note: &NoteItem) -> &'static str {
-    if note.file_extension() == "txt" {
-        return "todo";
-    }
-    match note.lane.as_deref().map(str::trim) {
-        Some(v) if v.eq_ignore_ascii_case("doing") => "doing",
-        Some(v) if v.eq_ignore_ascii_case("done") => "done",
-        _ => "todo",
-    }
+        .chain(off)
+        .map(|l| LaneSummary { count: counts.get(&l.id).copied().unwrap_or(0), id: l.id, name: l.name, on_board: l.on_board })
+        .collect())
 }
 
 pub fn peek_notes_folder(ctx: &StoreContext) -> String {
@@ -211,10 +230,12 @@ pub fn load_workspace(ctx: &StoreContext) -> Result<LoadedWorkspace, String> {
         &settings.category_icons.clone().unwrap_or_default(),
         notes.iter().map(|n| n.category.as_str()),
     );
+    let lanes = lanes::resolve(settings.lanes.as_deref(), &notes);
 
     Ok(LoadedWorkspace {
         notes_dir,
         shelves,
+        lanes,
         notes,
         file_map,
     })
@@ -481,9 +502,9 @@ pub fn list_shelves(ctx: &StoreContext) -> Result<Vec<ShelfSummary>, String> {
         .collect())
 }
 
-/// A list filter's lane, if one was given: one of `LANES`, matched as `normalized_lane` places notes.
-fn lane_filter(lane: Option<&str>) -> Result<Option<&'static str>, String> {
-    lane.map(str::trim).filter(|s| !s.is_empty()).map(parse_lane).transpose()
+/// A list filter's lane, if one was given: a lane's id, matched as `normalized_lane` places notes.
+fn lane_filter(known: &[lanes::Lane], lane: Option<&str>) -> Result<Option<String>, String> {
+    lane.map(str::trim).filter(|s| !s.is_empty()).map(|l| parse_lane(known, l)).transpose()
 }
 
 pub fn list_notes(
@@ -494,8 +515,8 @@ pub fn list_notes(
     lane: Option<&str>,
     include_settled: bool,
 ) -> Result<ListNotesResult, String> {
-    let lane_want = lane_filter(lane)?;
     let ws = load_workspace(ctx)?;
+    let lane_want = lane_filter(&ws.lanes, lane)?;
     let shelf_filter = shelf.map(str::trim).filter(|s| !s.is_empty());
     let tag_filter = tag.map(|t| t.trim().trim_start_matches('#').to_ascii_lowercase()).filter(|s| !s.is_empty());
     let query_filter = query.map(|q| q.trim().to_ascii_lowercase()).filter(|s| !s.is_empty());
@@ -505,7 +526,7 @@ pub fn list_notes(
         .iter()
         .filter(|n| include_settled || n.is_settled != Some(true))
         .filter(|n| shelf_filter.is_none_or(|s| n.category.eq_ignore_ascii_case(s)))
-        .filter(|n| lane_want.is_none_or(|l| normalized_lane(n) == l))
+        .filter(|n| lane_want.as_deref().is_none_or(|l| normalized_lane(n) == l))
         .filter_map(|n| {
             let tags = extract_note_tags(&n.title, &n.content);
             if let Some(ref tf) = tag_filter {
@@ -619,7 +640,6 @@ pub struct TaskFilter<'a> {
 pub fn list_tasks(ctx: &StoreContext, filter: &TaskFilter, today: NaiveDate) -> Result<ListTasksResult, String> {
     let TaskFilter { due: due_filter, shelf: shelf_filter, note_id: note_id_filter, tag: tag_filter, include_completed, .. } =
         *filter;
-    let lane_want = lane_filter(filter.lane)?;
     if let Some(df) = due_filter {
         let lower = df.trim().to_ascii_lowercase();
         if !matches!(lower.as_str(), "overdue" | "today" | "upcoming" | "later" | "none" | "any") {
@@ -630,6 +650,7 @@ pub fn list_tasks(ctx: &StoreContext, filter: &TaskFilter, today: NaiveDate) -> 
     }
 
     let ws = load_workspace(ctx)?;
+    let lane_want = lane_filter(&ws.lanes, filter.lane)?;
     let due_want = due_filter.map(|s| s.trim().to_ascii_lowercase());
     let shelf_want = shelf_filter.map(str::trim).filter(|s| !s.is_empty());
     let note_want = note_id_filter.map(str::trim).filter(|s| !s.is_empty());
@@ -647,7 +668,7 @@ pub fn list_tasks(ctx: &StoreContext, filter: &TaskFilter, today: NaiveDate) -> 
                 continue;
             }
         }
-        if lane_want.is_some_and(|l| normalized_lane(note) != l) {
+        if lane_want.as_deref().is_some_and(|l| normalized_lane(note) != l) {
             continue;
         }
         let Some(path) = ws.file_map.get(&note.id) else { continue };
@@ -1080,8 +1101,8 @@ pub fn complete_task(
 }
 
 pub fn set_lane(ctx: &StoreContext, note_id: &str, lane: &str) -> Result<SetLaneResult, String> {
-    let lane = parse_lane(lane)?;
     let ws = load_workspace(ctx)?;
+    let lane = parse_lane(&ws.lanes, lane)?;
     let note = ws
         .notes
         .iter()
@@ -1103,13 +1124,13 @@ pub fn set_lane(ctx: &StoreContext, note_id: &str, lane: &str) -> Result<SetLane
         }
         let previous = normalized_lane(&current);
         if previous == lane {
-            // `lane: "Doing"` stays as written for doing; `lane: "blocked"` and text notes for todo.
+            // `lane: "Doing"` stays as written for doing, and a text note as it is for todo.
             return Ok((raw.to_string(), previous));
         }
         if ext == "txt" {
             return Err("Text notes have no lane and stay in To do; switch it to Markdown in DoIT.".to_string());
         }
-        Ok((write_lane(raw, lane, current.last_edited), previous))
+        Ok((write_lane(raw, &lane, current.last_edited), previous))
     })?;
 
     Ok(SetLaneResult {
