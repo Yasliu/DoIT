@@ -1575,6 +1575,10 @@ html[data-design="modern"] .ui-menu-item:focus-visible,
   max-height: 280px;
   overflow-y: auto;
 }
+.ui-font-picker {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 
 /* The open note's shelf and lane, side by side at the top left. */
 .ui-sheet-chip {

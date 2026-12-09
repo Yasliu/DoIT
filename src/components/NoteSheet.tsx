@@ -1,22 +1,17 @@
 import { SHELF_NAME_MAX } from "../api/tauriBridge";
-import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  TextBIcon as Bold,
   CheckIcon as Check,
   CaretDownIcon as ChevronDown,
   CheckCircleIcon as CircleCheck,
   DotsThreeIcon as More,
   FilePdfIcon as FilePdf,
-  TextItalicIcon as Italic,
   LayoutIcon as Layout,
-  ListChecksIcon as ListChecks,
   MarkdownLogoIcon as MarkdownLogo,
   ArrowsOutIcon as Maximize2,
   ArrowsInIcon as Minimize2,
   PlusIcon as Plus,
   FloppyDiskIcon as Save,
-  SmileyIcon as Smile,
   TextAlignLeftIcon as PlainText,
   TrashIcon as Trash,
   TextTIcon as Type,
@@ -24,23 +19,24 @@ import {
   XIcon as X,
 } from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
-import { NOTE_FONTS, fontStack, tauriApi } from "../api/tauriBridge";
+import { fontStack, tauriApi } from "../api/tauriBridge";
 import { EditorOverlays, NoteBody, NoteGallery, useNoteEditor } from "../editor";
+import { EditedAgo } from "../editor/EditedAgo";
+import { FontPicker } from "../editor/FontPicker";
+import { NoteToolbar, type ToolbarSize } from "../editor/NoteToolbar";
 import { SlashMenu } from "../editor/SlashMenu";
 import { TaskLineActions } from "../editor/TaskLineActions";
 import { useDraftFollowsNote } from "../editor/useDraftFollowsNote";
 import { useNoteZoomListeners } from "../editor/useNoteEditor";
+import { useTaskPickers } from "../editor/useTaskPickers";
 import { AnchoredMenu, type AnchoredMenuItem } from "./AnchoredMenu";
-import { HeadingSelect } from "./HeadingSelect";
-import { InsertMenu, insertGroups, type InsertActions } from "./InsertMenu";
+import { insertGroups, type InsertActions } from "./InsertMenu";
 import { LaneIcon } from "./laneIcons";
 import { laneName, laneOf, type BoardLane, type Lane } from "../lib/boardLanes";
 import { minDrawerWidth } from "../lib/drawerWidth";
-import type { TaskPriority } from "../lib/taskPriority";
 import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
   applyTask,
-  applyHeading,
   insertTableAtCaret,
   insertCodeBlockAtCaret,
   applyOrderedList,
@@ -54,17 +50,13 @@ import {
   applySubscript,
   applySuperscript,
   placeCaretAtEditorStart,
-  setTaskLinePriority,
 } from "../lib/format";
 import { isModern } from "../platform";
 import { ModernConfirm } from "../platform/modern/ModernConfirm";
-import { DueDatePicker } from "./DueDatePicker";
 import { extractNoteTags } from "../lib/tags";
 import { dailyNoteTitle, extractCarryOverTasks, findLatestPriorDailyNote, isDailyNote } from "../lib/templates";
 import { contentToMarkdown } from "../lib/format";
-import { cleanText, cx, fullStamp, relativeShort, uid } from "../lib/text";
-
-let cachedSystemFonts: string[] | null = null;
+import { cleanText, cx, uid } from "../lib/text";
 
 interface NoteSheetProps {
   note: NoteItem;
@@ -103,24 +95,6 @@ interface NoteSheetProps {
   lanes?: readonly Lane[];
   onSelectLane?: (lane: BoardLane) => void;
 }
-
-/** "Edited 2m ago", kept current by a tick once a minute; the full date is in its tooltip. */
-function EditedAgo({ ts }: { ts: number }) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const id = window.setInterval(() => setTick((n) => n + 1), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-  const ago = relativeShort(ts);
-  const label = ago === "now" ? "Edited just now" : /^\d/.test(ago) ? `Edited ${ago} ago` : `Edited ${ago}`;
-  return <span title={fullStamp(ts)}>{label}</span>;
-}
-
-const PRIORITIES: { id: TaskPriority; label: string }[] = [
-  { id: "high", label: "High" },
-  { id: "normal", label: "Normal" },
-  { id: "low", label: "Low" },
-];
 
 type ToolbarRoom = "cramped" | "tight" | "roomy";
 
@@ -174,36 +148,16 @@ export function NoteSheet({
   const [draft, setDraft] = useState<NoteItem>(note);
   const draftRef = useRef(draft);
   const [fontOpen, setFontOpen] = useState(false);
-  const [systemFonts, setSystemFonts] = useState<string[]>(() => cachedSystemFonts ?? []);
   const onSettledRef = useRef(onSettled);
   onSettledRef.current = onSettled;
-  const [fontSearch, setFontSearch] = useState("");
-  const filteredSystemFonts = useMemo(() => {
-    if (!fontSearch.trim()) return systemFonts;
-    const q = fontSearch.toLowerCase();
-    return systemFonts.filter((f) => f.toLowerCase().includes(q));
-  }, [systemFonts, fontSearch]);
-  const fontMenuRef = useRef<HTMLDivElement>(null);
-  const [fontMenuStyle, setFontMenuStyle] = useState<React.CSSProperties>({});
-  /** The open header or task menu, and the button it hangs from. */
-  const [menu, setMenu] = useState<
-    | { kind: "lane" | "more"; anchor: DOMRect }
-    | { kind: "priority"; anchor: DOMRect; task: HTMLElement }
-    | null
-  >(null);
+  /** The open header menu, and the button it hangs from. */
+  const [menu, setMenu] = useState<{ kind: "lane" | "more"; anchor: DOMRect } | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [bodyHost, setBodyHost] = useState<HTMLDivElement | null>(null);
   const shelfMenuRef = useRef<HTMLDivElement>(null);
   const [shelfMenuStyle, setShelfMenuStyle] = useState<React.CSSProperties>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
-  /** `task` is the line a date goes on when it has none yet and the caret may be elsewhere. */
-  const [duePicker, setDuePicker] = useState<{
-    element: HTMLElement | null;
-    dueDate: string | null;
-    rect: DOMRect;
-    task?: HTMLElement;
-  } | null>(null);
   const [saveTplOpen, setSaveTplOpen] = useState(false);
   const [tplName, setTplName] = useState("");
   const [carryDismissed, setCarryDismissed] = useState(() => {
@@ -266,41 +220,11 @@ export function NoteSheet({
     // Text notes have no toolbar: it is measured again once one appears.
   }, [draft.format]);
 
-  const isTight = !isMaximized && room !== "roomy";
   const isVeryTight = !isMaximized && room === "cramped";
   // The header, the toolbar and the text share one column: the same side padding and width.
   const columnPad = isMaximized ? "px-8 md:px-12" : "px-6";
   const columnWidth = isMaximized ? "max-w-[960px]" : "max-w-[760px]";
-  const toolSize = isMaximized ? "!size-8.5" : isVeryTight ? "!size-6.5" : "!size-7";
-  const toolIcon = isMaximized ? 14.5 : isVeryTight ? 11.5 : 12.5;
-
-  // Load system fonts lazily only when the font dropdown opens, and cache for the session.
-  useEffect(() => {
-    if (!fontOpen || (cachedSystemFonts && cachedSystemFonts.length > 0)) return;
-    let cancelled = false;
-    void tauriApi.getSystemFonts().then((fonts) => {
-      if (cancelled || !fonts || fonts.length === 0) return;
-      cachedSystemFonts = fonts;
-      setSystemFonts(fonts);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [fontOpen]);
-
-  // Viewport detection hooks to ensure dropdowns never get clipped by window/panel boundaries
-  // The toolbar scrolls horizontally (overflow clips absolute children), so the menu is anchored to the
-  // trigger with fixed coordinates relative to the docked panel and capped to the panel's bottom edge.
-  useLayoutEffect(() => {
-    if (!fontOpen || !moreRef.current) return;
-    // viewport coordinates (the menu is portaled to <body>, so no clipping / containing-block surprises)
-    const r = moreRef.current.getBoundingClientRect();
-    const w = 260;
-    const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
-    const top = r.bottom + 6;
-    const maxHeight = Math.max(260, Math.min(520, window.innerHeight - top - 16));
-    setFontMenuStyle({ position: "fixed", left, top, right: "auto", maxHeight, width: `${w}px` });
-  }, [fontOpen]);
+  const toolbarSize: ToolbarSize = isMaximized ? "large" : isVeryTight ? "tight" : "sheet";
 
   useLayoutEffect(() => {
     if (shelfOpen && shelfMenuRef.current) {
@@ -619,11 +543,8 @@ export function NoteSheet({
     } catch {}
   };
 
-  const openLineDuePicker = () => {
-    const info = editor.inspectActiveDueDate();
-    const anchor = info.rect ?? toolbarRef.current?.getBoundingClientRect() ?? new DOMRect(120, 120, 40, 24);
-    setDuePicker({ element: info.element, dueDate: info.dueDate, rect: anchor });
-  };
+  const pickers = useTaskPickers(editor);
+  const openLineDuePicker = () => pickers.dueForCaretLine(toolbarRef.current?.getBoundingClientRect());
 
   const tasks = {
     total: body.filter((item) => item.is_todo).length,
@@ -713,40 +634,6 @@ export function NoteSheet({
         ]
       : []),
   ];
-
-  const priorityItems = (task: HTMLElement): AnchoredMenuItem[] => {
-    const current = (task.getAttribute("data-prio") as TaskPriority | null) ?? "normal";
-    return PRIORITIES.map((p) => ({
-      key: p.id,
-      label: p.label,
-      checked: p.id === current,
-      onSelect: () => {
-        if (!task.isConnected || p.id === current) return;
-        setTaskLinePriority(task, p.id);
-        editor.input();
-      },
-    }));
-  };
-
-  /** A task line's own due date, or (with none yet) a date put at the end of that line. */
-  const openTaskDuePicker = (task: HTMLElement, anchor: DOMRect) => {
-    const due = task.querySelector<HTMLElement>("span.md-due");
-    setDuePicker({ element: due, dueDate: due?.getAttribute("data-due") ?? null, rect: anchor, task });
-  };
-  const applyPickedDueDate = (next: string | null) => {
-    const picked = duePicker;
-    if (!picked) return;
-    if (!picked.element && picked.task?.isConnected) {
-      // setCurrentTaskDueDate works on the caret's line: put the caret at the end of that task.
-      const end = document.createRange();
-      end.selectNodeContents(picked.task);
-      end.collapse(false);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(end);
-    }
-    editor.applyDueDate(picked.element, next);
-  };
 
   return (
     <>
@@ -995,196 +882,7 @@ export function NoteSheet({
               isVeryTight ? "gap-0.5" : "gap-1",
             )}
           >
-            <HeadingSelect
-              compact={isTight}
-              large={isMaximized}
-              editorRef={editor.bodyRef}
-              onSelect={(level) => editor.run((ed) => applyHeading(ed, level))}
-            />
-            <span className={cx("h-3.5 w-px bg-[var(--l-border)] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
-            <>
-              {fontOpen && createPortal(
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      setFontOpen(false);
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFontOpen(false);
-                    }}
-                  />
-                  <div
-                    ref={fontMenuRef}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                    style={fontMenuStyle}
-                    className="z-50 w-[240px] max-h-[380px] sm:max-h-[440px] overflow-y-auto scrollbar-thin rounded-[14px] bg-[#14151a] border border-white/20 p-2 shadow-[0_25px_60px_rgba(0,0,0,0.95)] pointer-events-auto overscroll-contain flex flex-col"
-                  >
-                    <div className="shrink-0">
-                      <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-ink-4 px-2 py-1 select-none">
-                        Font Presets
-                      </div>
-                      {NOTE_FONTS.map((font) => (
-                        <button
-                          key={font.name}
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            edit({ font_family: font.name });
-                            if (editor.bodyRef.current) {
-                              editor.bodyRef.current.style.fontFamily = font.stack;
-                              editor.bodyRef.current.focus();
-                            }
-                            setFontOpen(false);
-                          }}
-                          className={cx(
-                            "flex h-7.5 w-full items-center justify-between rounded-md px-2 text-left text-[12.5px] cursor-pointer pointer-events-auto",
-                            font.name === draft.font_family
-                              ? "bg-white/[0.08] text-white"
-                              : "text-ink-2 hover:bg-white/[0.06] hover:text-white",
-                          )}
-                          style={{ fontFamily: font.stack }}
-                        >
-                          <span className="truncate">{font.label}</span>
-                          {font.name === draft.font_family && <Check size={11} />}
-                        </button>
-                      ))}
-                      <div className="my-1.5 h-px bg-white/10" />
-                    </div>
-
-                    <div className="flex flex-col flex-1">
-                      <div className="sticky -top-2 bg-[#14151a]/95 backdrop-blur-md z-10 pt-1 pb-1 px-1 border-b border-white/10 select-none shadow-sm -mx-1">
-                        <div className="flex items-center justify-between px-1 pb-1 select-none">
-                          <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-ink-4">
-                            System Fonts ({filteredSystemFonts.length})
-                          </span>
-                        </div>
-                        <div className="px-1 pb-1">
-                          <input
-                            type="text"
-                            value={fontSearch}
-                            onChange={(e) => setFontSearch(e.target.value)}
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onClick={(e) => e.stopPropagation()}
-                            placeholder="Search installed fonts..."
-                            className="w-full h-7 rounded-lg bg-white/[0.05] border border-white/15 px-2 text-[11px] text-ink-1 placeholder:text-ink-4 outline-none focus:border-white/30"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="pt-1.5 px-0.5 space-y-0.5">
-                        {filteredSystemFonts.length === 0 ? (
-                          <div className="px-2 py-3 text-center text-[11px] text-ink-4">
-                            {systemFonts.length === 0 ? "Loading system fonts..." : "No matching fonts found"}
-                          </div>
-                        ) : (
-                          filteredSystemFonts.map((fontName) => {
-                            const isCurrent = (draft.font_family || "").toLowerCase() === fontName.toLowerCase();
-                            return (
-                              <button
-                                key={fontName}
-                                type="button"
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                }}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  edit({ font_family: fontName });
-                                  if (editor.bodyRef.current) {
-                                    editor.bodyRef.current.style.fontFamily = fontStack(fontName);
-                                    editor.bodyRef.current.focus();
-                                  }
-                                  setFontOpen(false);
-                                }}
-                                className={cx(
-                                  "flex h-7 w-full items-center justify-between rounded-md px-2 text-left text-[12px] cursor-pointer pointer-events-auto",
-                                  isCurrent
-                                    ? "bg-white/[0.08] text-white"
-                                    : "text-ink-2 hover:bg-white/[0.06] hover:text-white",
-                                )}
-                                style={{ fontFamily: fontStack(fontName) }}
-                              >
-                                <span className="truncate">{fontName}</span>
-                                {isCurrent && <Check size={11} className="shrink-0 ml-1.5" />}
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </>,
- document.body,
- )}
-            </>
-
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => editor.format("bold")}
-              aria-label="Bold"
-              title="Bold (Ctrl+B)"
-              data-active={editor.bold || undefined}
-              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
-            >
-              <Bold size={toolIcon} weight="bold" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => editor.format("italic")}
-              aria-label="Italic"
-              title="Italic (Ctrl+I)"
-              data-active={editor.italic || undefined}
-              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
-            >
-              <Italic size={toolIcon} weight="bold" />
-            </button>
-
-            <span className={cx("h-3.5 w-px bg-[var(--l-border)] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={insertActions.onInsertTask}
-              aria-label="Checklist"
-              title="Checklist (Ctrl+L)"
-              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
-            >
-              <ListChecks size={toolIcon} weight="bold" />
-            </button>
-            <InsertMenu
-              editorRef={editor.bodyRef}
-              actions={insertActions}
-              large={isMaximized}
-              compact={isVeryTight}
-              onOpenChange={(isOpen) => {
-                if (isOpen) editor.closeEmojiPicker();
-              }}
-            />
-
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                editor.toggleEmojiPicker(rect);
-              }}
-              aria-label="Emoji"
-              title="Emoji (or type :name)"
-              data-active={Boolean(editor.emojiAnchor) || undefined}
-              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
-            >
-              <Smile size={toolIcon} weight="bold" />
-            </button>
+            <NoteToolbar editor={editor} actions={insertActions} size={toolbarSize} />
 
             <input
               ref={fileInputRef}
@@ -1351,16 +1049,14 @@ export function NoteSheet({
                 variant="sheet"
                 maximized={isMaximized}
                 onTagClick={onSelectTag}
-                onDueDateClick={(info) =>
-                  setDuePicker({ element: info.element, dueDate: info.currentDue, rect: info.rect })
-                }
+                onDueDateClick={pickers.dueForChip}
               />
               {!rawMode && (
                 <TaskLineActions
                   bodyRef={editor.bodyRef}
                   host={bodyHost}
-                  onDueDate={openTaskDuePicker}
-                  onPriority={(task, anchor) => setMenu({ kind: "priority", anchor, task })}
+                  onDueDate={pickers.dueForTask}
+                  onPriority={pickers.priorityForTask}
                 />
               )}
             </div>
@@ -1413,23 +1109,30 @@ export function NoteSheet({
 
       <EditorOverlays editor={editor} />
 
-      {duePicker && (
-        <DueDatePicker
-          anchor={duePicker.rect}
-          value={duePicker.dueDate}
-          onSelect={applyPickedDueDate}
-          onClose={() => setDuePicker(null)}
-        />
-      )}
+      {pickers.element}
 
       {menu && (
         <AnchoredMenu
           anchor={menu.anchor}
           align={menu.kind === "lane" ? "start" : "end"}
-          width={menu.kind === "priority" ? 160 : 216}
-          label={menu.kind === "lane" ? "Lane" : menu.kind === "priority" ? "Priority" : "Note options"}
-          items={menu.kind === "lane" ? laneItems() : menu.kind === "priority" ? priorityItems(menu.task) : moreItems()}
+          label={menu.kind === "lane" ? "Lane" : "Note options"}
+          items={menu.kind === "lane" ? laneItems() : moreItems()}
           onClose={() => setMenu(null)}
+        />
+      )}
+
+      {fontOpen && moreRef.current && (
+        <FontPicker
+          anchor={moreRef.current}
+          current={draft.font_family}
+          onPick={(name, stack) => {
+            edit({ font_family: name });
+            if (editor.bodyRef.current) {
+              editor.bodyRef.current.style.fontFamily = stack;
+              editor.bodyRef.current.focus();
+            }
+          }}
+          onClose={() => setFontOpen(false)}
         />
       )}
 
