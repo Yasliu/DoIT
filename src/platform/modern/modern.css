@@ -1947,7 +1947,7 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
 .ui-sidebar-header {
   gap: 6px;
 }
-/* New shelf: quiet, like the rows under it. New note lives in the canvas header. */
+/* Today and New shelf, side by side above the shelves. New note lives in the canvas header. */
 .ui-create {
   display: flex;
   flex: 1;
@@ -1995,6 +1995,18 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
 }
 .ui-sidebar[data-open="false"] .ui-create:hover {
   background-color: var(--ui-row-hover);
+}
+/* New shelf takes a soft accent: the canvas header's New note is the solid one. */
+.ui-sidebar .ui-create[data-accent] {
+  background-color: color-mix(in oklab, var(--l-accent) 12%, transparent);
+  color: color-mix(in oklab, var(--l-accent) 45%, var(--l-sidebar-foreground));
+}
+.ui-sidebar .ui-create[data-accent]:hover {
+  background-color: color-mix(in oklab, var(--l-accent) 20%, transparent);
+  color: color-mix(in oklab, var(--l-accent) 45%, var(--l-sidebar-foreground));
+}
+.ui-sidebar .ui-create[data-accent] svg {
+  color: currentColor;
 }
 
 /* Centred in the title bar; looks like a field, opens the palette. */

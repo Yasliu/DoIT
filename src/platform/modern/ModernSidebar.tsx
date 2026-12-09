@@ -155,7 +155,13 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
       </div>
 
       <div className="ui-sidebar-header">
-        <button type="button" className="ui-create" onClick={props.onNewShelf} title="New shelf" aria-label="New shelf">
+        {props.onToday && (
+          <button type="button" className="ui-create" onClick={props.onToday} title="Today's daily note (Ctrl D)" aria-label="Today's daily note">
+            <CalendarDays size={14} />
+            {open && <span>Today</span>}
+          </button>
+        )}
+        <button type="button" className="ui-create" data-accent="" onClick={props.onNewShelf} title="New shelf" aria-label="New shelf">
           <FolderPlus size={14} />
           {open && <span>New shelf</span>}
         </button>
@@ -163,23 +169,6 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
       <div className="ui-sidebar-rule" aria-hidden="true" />
 
       <nav ref={setListEl} className="ui-sidebar-list" data-more={moreBelow || undefined} aria-label="Shelves">
-        {props.onToday && (
-          <div className="ui-row-wrap">
-            <button
-              type="button"
-              className="ui-row"
-              onClick={props.onToday}
-              title="Today's daily note (Ctrl D)"
-              aria-label="Today's daily note"
-            >
-              <span className="ui-row-icon">
-                <CalendarDays size={14} />
-              </span>
-              {open && <span className="ui-row-label">Today</span>}
-              {open && <span className="ui-row-count">Ctrl D</span>}
-            </button>
-          </div>
-        )}
         <div className="ui-row-wrap">{row(null, "All notes", total, false)}</div>
         <Reorder.Group as="div" axis="y" values={order} onReorder={setOrder} className="flex flex-col gap-1">
           {order.map((shelf) => (
