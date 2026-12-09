@@ -118,6 +118,8 @@ describe.each([
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const noop = () => {};
     const onMoveLane = vi.fn();
+    // happy-dom lays nothing out: give the Board room for the panel beside its lanes.
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440);
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
     act(() =>
@@ -157,6 +159,7 @@ describe.each([
     act(() => void window.dispatchEvent(pointer("pointerup", 60)));
 
     expect(onMoveLane).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "waiting", true);
+    width.mockRestore();
     delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
     act(() => root.unmount());
     host.remove();

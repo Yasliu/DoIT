@@ -15,6 +15,7 @@ import type { LaneActions } from "../hooks/useLanes";
 import { useDragEdgeScroll } from "../hooks/useDragEdgeScroll";
 import { DRAG_LAYER, elementBeneathDragLayer, usePointerSession } from "../hooks/usePointerSession";
 import { useStableHandlers } from "../hooks/useStableHandlers";
+import { useWidthAtLeast } from "../hooks/useWidthAtLeast";
 import {
   canMoveToLane,
   groupBoardNotes,
@@ -94,6 +95,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef({ land: 0, beat: 0 });
   const revealLane = useRef<BoardLane | null>(null);
+  const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const edgeScroll = useDragEdgeScroll();
   const pointer = usePointerSession();
 
@@ -284,7 +286,9 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
   const textRefused = (lane: BoardLane | null) => Boolean(drag && lane && drag.note.format === "txt" && lane !== "todo");
   const refused = (lane: BoardLane) => Boolean(drag && drag.over === lane && textRefused(lane));
   const dropOver = (lane: BoardLane) => Boolean(drag && drag.over === lane && lane !== drag.from && !refused(lane));
-  const panelOpen = props.lanes.panelOpen;
+  // Three lanes at their 320 px minimum beside the 184 px panel; narrower, the panel and its toggle hide.
+  const roomy = useWidthAtLeast(frameEl, 3 * 320 + 184);
+  const panelOpen = props.lanes.panelOpen && roomy;
 
   return (
     <div className="relative h-full">
@@ -312,6 +316,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
               <PlusIcon size={14} />
               <span>New note</span>
             </button>
+            {roomy && (
             <button
               type="button"
               onClick={() => props.lanes.setPanelOpen(!panelOpen)}
@@ -324,10 +329,11 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
             >
               <SidebarSimpleIcon size={14} mirrored />
             </button>
+            )}
           </div>
         </div>
 
-        <div className="board-a-frame">
+        <div ref={setFrameEl} className="board-a-frame">
           <div ref={rowRef} data-board-scroll="x" className="board-a-row scroll" data-visible={visible.length}>
             {board.map((lane) => (
               <BoardLaneColumn

@@ -342,7 +342,6 @@ function NoteTileComponent({
               title={`Filter by #${tag}`}
               className="ui-card-tag"
             >
-              <span data-slot="tag-hash">#</span>
               {tag}
             </button>
           ))}
@@ -351,14 +350,12 @@ function NoteTileComponent({
               +{noteTags.length - 3}
             </span>
           )}
-          <span data-slot="card-stamp" className="ml-auto flex shrink-0 items-center pl-1.5">
-            {progress && (
-              <>
-                <span>{progress}</span>
-                <span data-slot="card-stamp-dot" aria-hidden="true">·</span>
-              </>
-            )}
-            <span data-slot="card-time">{relativeShort(note.last_edited)}</span>
+          {/* The "#" of each tag and the "·" before the time are drawn by CSS: two fewer elements per tile. */}
+          <span data-slot="card-stamp" className="ml-auto shrink-0 pl-1.5">
+            {progress}
+            <span data-slot="card-time" data-after={progress ? "" : undefined}>
+              {relativeShort(note.last_edited)}
+            </span>
           </span>
         </div>
       </div>

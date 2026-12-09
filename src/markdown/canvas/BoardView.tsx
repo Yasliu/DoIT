@@ -5,6 +5,7 @@ import type { NoteItem } from "../../api/tauriBridge";
 import { useDragEdgeScroll } from "../../hooks/useDragEdgeScroll";
 import { DRAG_LAYER, elementBeneathDragLayer, usePointerSession } from "../../hooks/usePointerSession";
 import { useStableHandlers } from "../../hooks/useStableHandlers";
+import { useWidthAtLeast } from "../../hooks/useWidthAtLeast";
 import type { LaneActions } from "../../hooks/useLanes";
 import {
   canMoveToLane,
@@ -81,6 +82,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
   const rowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef({ land: 0, beat: 0 });
   const revealLane = useRef<BoardLane | null>(null);
+  const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const edgeScroll = useDragEdgeScroll();
   const pointer = usePointerSession();
 
@@ -269,14 +271,16 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
   const textRefused = (lane: BoardLane | null) => Boolean(drag && lane && drag.note.format === "txt" && lane !== "todo");
   const refused = (lane: BoardLane) => Boolean(drag && drag.over === lane && textRefused(lane));
   const dropOver = (lane: BoardLane) => Boolean(drag && drag.over === lane && lane !== drag.from && !refused(lane));
-  const panelOpen = props.lanes.panelOpen;
+  // Three lanes at their 260 px minimum, their gaps, and the off the board column; narrower, it hides.
+  const roomy = useWidthAtLeast(frameEl, 3 * 260 + 3 * 14 + 210);
+  const panelOpen = props.lanes.panelOpen && roomy;
   const title = props.active ? cleanText(props.active) : "All notes";
 
   return (
     <div className="relative h-full bg-background">
       <div
         data-slot="canvas-stage"
-        className="tm-board-stage mx-auto flex h-full w-full max-w-[1280px] min-h-0 flex-col px-6 pt-12 sm:px-12"
+        className="mx-auto flex h-full w-full max-w-[1280px] min-h-0 flex-col px-6 pt-12 sm:px-12"
       >
         <header className="flex flex-wrap items-center justify-between gap-6">
           <div className="flex min-w-0 flex-wrap items-baseline gap-3">
@@ -313,6 +317,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
             <Btn variant="primary" onClick={() => props.onNewNote()} title="New note (Ctrl+N)">
               + new note
             </Btn>
+            {roomy && (
             <button
               type="button"
               data-panel-toggle=""
@@ -323,6 +328,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
             >
               off the board
             </button>
+            )}
           </div>
         </header>
 
@@ -351,7 +357,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
           </div>
         )}
 
-        <div className="tm-board-frame">
+        <div ref={setFrameEl} className="tm-board-frame">
           <div ref={rowRef} data-board-scroll="x" className="tm-board-row">
             {board.map((l) => (
               <MarkdownBoardLane

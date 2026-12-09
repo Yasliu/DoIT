@@ -166,10 +166,7 @@
   }
 
   /* Board view: the lanes on the Board as monospace columns, isolated from Modern styles, and the
-     off the board column beside them. It hides when the Board is too narrow for three lanes too. */
-  .tm-board-stage {
-    container: tm-board / inline-size;
-  }
+     off the board column beside them (BoardView leaves it out when there's no room for it). */
   .tm-board-frame {
     display: flex;
     gap: 14px;
@@ -201,12 +198,6 @@
   .tm-board-off[data-over] {
     border: 1px dashed var(--graph-accent);
     background-color: var(--select);
-  }
-  @container tm-board (max-width: 1029px) {
-    .tm-board-off,
-    .tm-board-toggle {
-      display: none;
-    }
   }
   .tm-board-off-row {
     display: flex;

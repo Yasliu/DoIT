@@ -639,8 +639,10 @@ html[data-design="modern"] [data-slot="card-stamp"] {
   color: var(--color-ink-4);
   font-variant-numeric: tabular-nums;
 }
-html[data-design="modern"] [data-slot="card-stamp-dot"] {
+html[data-design="modern"] [data-slot="card-time"][data-after]::before {
+  content: "·";
   margin-inline: 6px;
+  color: var(--color-ink-4);
 }
 html[data-design="modern"] [data-slot="card-time"] {
   transition: color 150ms var(--ease-out);
@@ -831,7 +833,8 @@ html[data-design="modern"] :is(.ui-card-tag, .ui-card-tag-more) {
 html[data-design="modern"] .ui-card-tag {
   cursor: pointer;
 }
-html[data-design="modern"] [data-slot="tag-hash"] {
+html[data-design="modern"] .ui-card-tag::before {
+  content: "#";
   color: var(--color-ink-4);
 }
 /* Overview rows. */
@@ -2832,7 +2835,6 @@ html[data-design="modern"] .drag-ghost[data-refused] {
 html[data-design="modern"] [data-slot="canvas-stage"][data-board] {
   --stage-pad: 24px;
   padding-inline: var(--stage-pad);
-  container: board / inline-size;
 }
 @media (max-width: 639px) {
   html[data-design="modern"] [data-slot="canvas-stage"][data-board] {
@@ -2940,8 +2942,8 @@ html[data-design="modern"] .btn[data-panel-toggle][aria-pressed="true"] {
 
 /* ---------- Off the board ---------- */
 
-/* The lanes kept off the Board, at its right edge under the same top rule. It hides (with its
-   toggle) when the Board is too narrow for three lanes beside it. */
+/* The lanes kept off the Board, at its right edge under the same top rule. BoardView leaves it out
+   (with its toggle) when the Board is too narrow for three lanes beside it. */
 html[data-design="modern"] .board-off {
   position: relative;
   display: flex;
@@ -2952,11 +2954,6 @@ html[data-design="modern"] .board-off {
   padding: 16px;
   border-left: 1px solid var(--l-border);
   transition: background-color 150ms var(--ease-out);
-}
-@container board (max-width: 1095px) {
-  html[data-design="modern"] :is(.board-off, .btn[data-panel-toggle]) {
-    display: none;
-  }
 }
 html[data-design="modern"] .board-off[data-over] {
   background-color: color-mix(in oklab, var(--l-accent) 5%, var(--l-canvas));
