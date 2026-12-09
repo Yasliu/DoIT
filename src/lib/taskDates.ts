@@ -70,6 +70,18 @@ export function extractTaskDueDate(text: string): string | null {
   return null;
 }
 
+/** The earliest due date on a note's open tasks, or null when none of them has one. */
+export function nextOpenDueDate(content: readonly { text: string; is_todo: boolean; completed: boolean }[]): string | null {
+  let next: string | null = null;
+  for (const item of content) {
+    if (!item.is_todo || item.completed) continue;
+    const due = extractTaskDueDate(item.text);
+    // Date keys sort as text.
+    if (due && (next === null || due < next)) next = due;
+  }
+  return next;
+}
+
 /** Removes any valid inline @YYYY-MM-DD due-date tokens outside inline code. */
 export function stripTaskDueDate(text: string): string {
   if (!text) return "";

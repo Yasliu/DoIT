@@ -99,6 +99,7 @@ export function TrayCompanion() {
     patch,
     create,
     openOrCreateDailyNote,
+    quickAddTask,
     remove,
     moveCategory,
     createCategory,
@@ -909,6 +910,10 @@ export function TrayCompanion() {
           shelvesOpen={drawerOpen}
           onToggleShelves={() => setDrawerOpen((v) => !v)}
           onOpen={openNoteById}
+          onQuickAdd={(text) => {
+            const target = quickAddTask(text);
+            if (target) showDockToast(`Added to ${cleanText(target.title) || "Quick Tasks"}.`);
+          }}
           onNoteMenu={(event, note) => {
             event.preventDefault();
             event.stopPropagation();
@@ -1117,7 +1122,8 @@ export function TrayCompanion() {
       <EditorOverlays editor={editor} />
 
       {dockToast && (
-        <div className="pointer-events-none fixed inset-x-3 bottom-3 z-[120] flex justify-center">
+        // Above the list's Add a task field, which a toast at the very bottom would cover.
+        <div className={cx("pointer-events-none fixed inset-x-3 z-[120] flex justify-center", activeNote ? "bottom-3" : "bottom-14")}>
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#14151a]/95 px-3 py-1.5 text-[11px] text-ink-2 shadow-lg whitespace-normal">
             <span>{dockToast}</span>
             <button

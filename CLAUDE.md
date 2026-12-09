@@ -13,9 +13,11 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
   - `components/`, `styles/globals.css`, and `platform/modern/` (the modern look and the
     components it swaps in). The classic components are still in the tree but unreachable. The
     Board is `components/BoardView.tsx`, with `OffBoardPanel` beside its lanes.
-  - `editor/`: the note editor (`useNoteEditor`, `bodyReader`, `NoteBody`, the `/` menu in
-    `SlashMenu`, a task line's date and priority buttons in `TaskLineActions`). The sheet around
-    it is `components/NoteSheet.tsx`.
+  - `editor/`: the note editor (`useNoteEditor`, `bodyReader`, `NoteBody`) and the parts both
+    editors share: `NoteToolbar`, `FontPicker`, the `/` menu (`SlashMenu`), a task line's date and
+    priority buttons (`TaskLineActions`, `useTaskPickers`). The canvas wraps it in
+    `components/NoteSheet.tsx`, the dock panel in `components/TrayCompanion.tsx` (its list is
+    `platform/modern/ModernDockHome.tsx`).
   - `platform/`: the frontend's seam for OS and design. `isLinux` is for real OS behaviour only.
 - `src-tauri/src/`: Rust backend.
   - `lib.rs`: app setup, tray icon, window events, command registration.

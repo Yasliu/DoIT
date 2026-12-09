@@ -1846,8 +1846,54 @@ html[data-design="modern"] :is([data-slot="dock-canvas"], [data-slot="dock-close
   transition: background-color 120ms var(--ease-out);
 }
 .ui-dock-row:hover,
-.ui-dock-row:focus-visible {
+.ui-dock-row:focus-visible,
+.ui-dock-row[data-active] {
   background-color: var(--hover);
+}
+/* The row the search's Enter opens: a fill and an inset accent edge, as a list's keyboard row. */
+.ui-dock-row[data-active] {
+  box-shadow: inset 2px 0 0 var(--l-accent);
+}
+/* The shelf filter: one line that scrolls sideways rather than wrapping. */
+.ui-dock-shelves {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-inline: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.ui-dock-shelves::-webkit-scrollbar {
+  display: none;
+}
+.ui-dock-shelves .ui-chip {
+  flex-shrink: 0;
+}
+/* Add a task: a quiet field at the foot of the list. */
+.ui-dock-capture {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-lg);
+  background-color: var(--l-surface);
+  cursor: text;
+  transition: border-color 120ms var(--ease-out);
+}
+.ui-dock-capture:focus-within {
+  border-color: color-mix(in oklab, var(--l-focus) 55%, var(--l-border));
+}
+.ui-dock-capture input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--l-text);
+  font-size: 13.5px;
 }
 
 /* Same as the cards: no decorative accent bar on the open note. */
