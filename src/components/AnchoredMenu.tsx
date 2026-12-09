@@ -1,53 +1,81 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { CheckIcon } from "@phosphor-icons/react";
 import { useReturnFocus } from "../hooks/useReturnFocus";
 import { cx } from "../lib/text";
 
 export type AnchoredMenuItem =
-  | { key: string; label: string; icon: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean }
+  | {
+      key: string;
+      label: string;
+      icon?: ReactNode;
+      onSelect: () => void;
+      danger?: boolean;
+      disabled?: boolean;
+      /** One of a set of choices: shown with a tick when it is the current one. */
+      checked?: boolean;
+    }
+  | { caption: string }
+  | { note: string }
   | "separator";
 
 const WIDTH = 216;
 const ITEM_HEIGHT = 32;
+const CAPTION_HEIGHT = 24;
+const NOTE_HEIGHT = 44;
 
 /**
- * A small menu under the button that opened it, right-aligned to it, flipped above when there's
- * no room below. Escape or a click outside closes it; the arrow keys move between items.
+ * A small menu under the button that opened it, aligned to its right edge (or its left with
+ * `align="start"`), flipped above when there's no room below. Escape or a click outside closes it;
+ * the arrow keys move between items.
  */
 export function AnchoredMenu({
   anchor,
   items,
   label,
   onClose,
+  align = "end",
+  width = WIDTH,
 }: {
   anchor: DOMRect;
   items: AnchoredMenuItem[];
   label: string;
   onClose: () => void;
+  align?: "start" | "end";
+  width?: number;
 }) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useReturnFocus();
 
+  // Once, on open: a parent that renders again while the menu is open must not move focus in it.
   useEffect(() => {
-    menuRef.current?.querySelector<HTMLElement>("[role=menuitem]:not([aria-disabled])")?.focus();
+    const menu = menuRef.current;
+    const enabled = () => [...(menu?.querySelectorAll<HTMLElement>("[role^=menuitem]:not([aria-disabled])") ?? [])];
+    (menu?.querySelector<HTMLElement>("[aria-checked=true]:not([aria-disabled])") ?? enabled()[0])?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        closeRef.current();
       }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
-      const all = [...(menuRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not([aria-disabled])") ?? [])];
+      const all = enabled();
       const at = all.indexOf(document.activeElement as HTMLElement);
       all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  }, []);
 
-  const height = items.reduce((h, it) => h + (it === "separator" ? 9 : ITEM_HEIGHT), 10);
-  const left = Math.max(8, Math.min(anchor.right - WIDTH, window.innerWidth - WIDTH - 8));
+  const height = items.reduce(
+    (h, it) => h + (it === "separator" ? 9 : "caption" in it ? CAPTION_HEIGHT : "note" in it ? NOTE_HEIGHT : ITEM_HEIGHT),
+    10,
+  );
+  const edge = align === "end" ? anchor.right - width : anchor.left;
+  const left = Math.max(8, Math.min(edge, window.innerWidth - width - 8));
   const below = anchor.bottom + 6;
   const top = below + height > window.innerHeight - 8 ? Math.max(8, anchor.top - 6 - height) : below;
 
@@ -59,16 +87,18 @@ export function AnchoredMenu({
         role="menu"
         aria-label={label}
         className="ui-menu"
-        style={{ position: "fixed", left, top, width: WIDTH, zIndex: 95, transformOrigin: "top right" }}
+        style={{ position: "fixed", left, top, width, zIndex: 95, transformOrigin: align === "end" ? "top right" : "top left" }}
       >
-        {items.map((it, i) =>
-          it === "separator" ? (
-            <div key={`sep-${i}`} className="mx-2 my-1 h-px bg-[var(--l-border)]" />
-          ) : (
+        {items.map((it, i) => {
+          if (it === "separator") return <div key={`sep-${i}`} className="mx-2 my-1 h-px bg-[var(--l-border)]" />;
+          if ("caption" in it) return <div key={`cap-${i}`} className="board-menu-caption">{it.caption}</div>;
+          if ("note" in it) return <p key={`note-${i}`} className="board-menu-hint">{it.note}</p>;
+          return (
             <button
               key={it.key}
               type="button"
-              role="menuitem"
+              role={it.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={it.checked}
               aria-disabled={it.disabled || undefined}
               className={cx("ui-menu-item", it.danger && "ui-menu-danger", it.disabled && "board-menu-disabled")}
               onClick={() => {
@@ -78,10 +108,11 @@ export function AnchoredMenu({
               }}
             >
               {it.icon}
-              {it.label}
+              <span className="min-w-0 flex-1 truncate">{it.label}</span>
+              {it.checked && <CheckIcon size={14} className="shrink-0" />}
             </button>
-          ),
-        )}
+          );
+        })}
       </div>
     </>,
     document.body,
