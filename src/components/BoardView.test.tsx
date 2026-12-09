@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import type { NoteItem } from "../api/tauriBridge";
+import type { LaneActions } from "../hooks/useLanes";
+import { resolveLanes } from "../lib/boardLanes";
 import { BoardView as MarkdownBoardView } from "../markdown/canvas/BoardView";
 import { BoardView } from "./BoardView";
 
@@ -15,6 +17,23 @@ const note = (id: string, lane?: string): NoteItem => ({
   grid_coordinates: { x: 0, y: 0, w: 320, h: 220 },
   ...(lane ? { lane } : {}),
 });
+
+/** The default lanes: To do, Doing and Done on the Board, Later, Waiting and Reference off it. */
+const lanes = (): LaneActions => {
+  const noop = () => {};
+  return {
+    lanes: resolveLanes(null, []),
+    panelOpen: true,
+    setPanelOpen: noop,
+    show: noop,
+    hide: noop,
+    showAll: noop,
+    create: (name) => ({ id: name, name, shown: false, preset: false }),
+    rename: noop,
+    remove: () => null,
+    restore: noop,
+  };
+};
 
 const pointer = (type: string, x: number) =>
   new PointerEvent(type, {
@@ -60,6 +79,8 @@ describe.each([
           onKeyMoveLane={noop}
           onMoveShelf={noop}
           onRefuseText={noop}
+          lanes={lanes()}
+          onDeleteLane={noop}
         />,
       ),
     );
@@ -88,6 +109,54 @@ describe.each([
 
     added.mockRestore();
     removed.mockRestore();
+    delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("moves a note dropped on a lane off the board into it, and announces the move", () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const noop = () => {};
+    const onMoveLane = vi.fn();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    act(() =>
+      root.render(
+        <View
+          notes={[note("a")]}
+          shelves={["Work"]}
+          active={null}
+          activeTag={null}
+          loading={false}
+          openId={null}
+          onLayoutChange={noop}
+          onSelectTag={noop}
+          onOpen={noop}
+          onToggleItem={noop}
+          onContextMenu={noop}
+          onToggleSettled={noop}
+          onNewNote={noop}
+          onSettleAll={noop}
+          onMoveLane={onMoveLane}
+          onKeyMoveLane={noop}
+          onMoveShelf={noop}
+          onRefuseText={noop}
+          lanes={lanes()}
+          onDeleteLane={noop}
+        />,
+      ),
+    );
+    const card = host.querySelector('[data-lane="todo"] [data-note-id="a"]')!;
+    const waiting = host.querySelector<HTMLElement>('[data-off-lane="waiting"]')!;
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [waiting] });
+
+    act(() => void card.dispatchEvent(pointer("pointerdown", 10)));
+    act(() => void window.dispatchEvent(pointer("pointermove", 40)));
+    act(() => void window.dispatchEvent(pointer("pointermove", 60)));
+    expect(waiting.hasAttribute("data-over")).toBe(true);
+    act(() => void window.dispatchEvent(pointer("pointerup", 60)));
+
+    expect(onMoveLane).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "waiting", true);
     delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
     act(() => root.unmount());
     host.remove();

@@ -28,7 +28,8 @@ import { useCanvasFlip } from "./hooks/useCanvasFlip";
 import { useStableHandlers } from "./hooks/useStableHandlers";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { dismissBootScreen } from "./lib/bootScreen";
-import { adjacentLane, canMoveToLane, laneName, laneOf, unknownWrittenLane, type BoardLane } from "./lib/boardLanes";
+import { adjacentLane, canMoveToLane, laneName, laneOf, type BoardLane, type Lane } from "./lib/boardLanes";
+import { useLanes } from "./hooks/useLanes";
 import { toLocalDateKey } from "./lib/taskDates";
 import { computeWorkspaceTags } from "./lib/tags";
 import { dailyNoteTitle, type NoteTemplate } from "./lib/templates";
@@ -43,6 +44,7 @@ import { ModernSpotlight } from "./platform/modern/ModernSpotlight";
 import { ModernNewNoteDialog } from "./platform/modern/ModernNewNoteDialog";
 import { ModernNewShelfDialog } from "./platform/modern/ModernNewShelfDialog";
 import { ModernNoteMenu } from "./platform/modern/ModernNoteMenu";
+import { ModernConfirm } from "./platform/modern/ModernConfirm";
 import { ModernShelfPicker } from "./platform/modern/ModernShelfPicker";
 
 interface OpenNote {
@@ -87,6 +89,8 @@ export default function App() {
   const notifyRef = useRef<Notify | null>(null);
   const workspace = useWorkspace({ onNotify: (msg) => notifyRef.current?.(msg) });
   const { notes, shelves, state, create, patch, remove, restore, moveCategory, deleteCategory, createCategory, renameCategory, reorderNote } = workspace;
+  const laneState = useLanes(notes);
+  const [laneToDelete, setLaneToDelete] = useState<Lane | null>(null);
 
   const canvasRef = useRef<HTMLElement | null>(null);
   const deletedRef = useRef<NoteItem[]>([]);
@@ -392,24 +396,52 @@ export default function App() {
         }
         return;
       }
+      const previous = laneOf(note);
       void workspace.moveLane(note.id, target === "todo" ? null : target);
-      if (announce) notify(target === "todo" ? "Back in To do." : `Moved to ${laneName(target)}.`);
+      if (announce) {
+        notify(target === "todo" ? "Back in To do." : `Moved to ${laneName(laneState.lanes, target)}.`, {
+          label: "Undo",
+          run: () => void workspace.moveLane(note.id, previous === "todo" ? null : previous),
+        });
+      }
       requestAnimationFrame(() => {
         const el = document.querySelector<HTMLElement>(`[data-note-id="${note.id}"]`);
         el?.focus({ preventScroll: true });
         el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
       });
     },
-    [notify, openTile, originFromCanvas, workspace],
+    [laneState.lanes, notify, openTile, originFromCanvas, workspace],
   );
 
   const keyMoveLane = useCallback(
     (note: NoteItem, delta: -1 | 1) => {
-      const next = adjacentLane(laneOf(note), delta);
+      const next = adjacentLane(laneState.lanes, laneOf(note), delta);
       if (!next) return;
       moveNoteToLane(note, next, true);
     },
-    [moveNoteToLane],
+    [laneState.lanes, moveNoteToLane],
+  );
+
+  /** Deletes a lane the user made once they confirm: its notes, settled ones too, go back to To do. */
+  const deleteLane = useCallback(
+    (lane: Lane) => {
+      const affected = notes.filter((n) => !n.source_path && laneOf(n) === lane.id);
+      affected.forEach((n) => void workspace.moveLane(n.id, null));
+      const removed = laneState.remove(lane.id);
+      notify(
+        affected.length === 0
+          ? `Deleted ${lane.name}.`
+          : `Deleted ${lane.name}. ${affected.length === 1 ? "Its note is" : `Its ${affected.length} notes are`} back in To do.`,
+        {
+          label: "Undo",
+          run: () => {
+            if (removed) laneState.restore(removed);
+            affected.forEach((n) => void workspace.moveLane(n.id, lane.id));
+          },
+        },
+      );
+    },
+    [laneState, notes, notify, workspace],
   );
 
   const settleAllFromDone = useCallback(
@@ -937,6 +969,8 @@ export default function App() {
                       }
                     }}
                     onRefuseText={refuseTextLane}
+                    lanes={laneState}
+                    onDeleteLane={setLaneToDelete}
                   />
                 ) : (
                   <BentoCanvas
@@ -1078,13 +1112,31 @@ export default function App() {
         </div>
       </div>
 
+      {laneToDelete && (
+        <ModernConfirm
+          title={`Delete ${laneToDelete.name}?`}
+          body={(() => {
+            const count = notes.filter((n) => !n.source_path && laneOf(n) === laneToDelete.id).length;
+            return count === 0
+              ? "It has no notes."
+              : `${count === 1 ? "Its note goes" : `Its ${count} notes go`} back to To do, settled ones included.`;
+          })()}
+          confirmLabel="Delete lane"
+          onConfirm={() => {
+            deleteLane(laneToDelete);
+            setLaneToDelete(null);
+          }}
+          onCancel={() => setLaneToDelete(null)}
+        />
+      )}
+
       {contextMenu && isModern && (
         <ModernNoteMenu
           x={contextMenu.x}
           y={contextMenu.y}
           settled={!!contextMenu.note.is_settled}
           lane={canvasLayout === "board" && !showSettled && !contextMenu.note.source_path ? laneOf(contextMenu.note) : undefined}
-          unknownLane={unknownWrittenLane(contextMenu.note)}
+          lanes={laneState.lanes}
           isTextNote={contextMenu.note.format === "txt"}
           onSelectLane={
             canvasLayout === "board" && !showSettled && !contextMenu.note.source_path

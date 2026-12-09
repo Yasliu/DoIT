@@ -1,4 +1,4 @@
-import { adjacentLane, BOARD_LANES, laneName, type BoardLane } from "../../lib/boardLanes";
+import { adjacentLane, type BoardLane, type Lane } from "../../lib/boardLanes";
 import type { MenuItem } from "../ui";
 
 export interface NoteMenuActions {
@@ -8,7 +8,8 @@ export interface NoteMenuActions {
   boardLane?: {
     current: BoardLane;
     isText: boolean;
-    unknown?: string | null;
+    /** Every lane: those on the Board are listed first, then those off it. */
+    lanes: readonly Lane[];
     onPick: (lane: BoardLane) => void;
   };
   onToggleSettled?: () => void;
@@ -18,7 +19,12 @@ export interface NoteMenuActions {
   onDelete: () => void;
 }
 
-const LANE_GLYPH: Record<BoardLane, string> = { todo: "◌", doing: "◐", done: "●" };
+const LANE_GLYPH: Record<string, string> = { todo: "◌", doing: "◐", done: "●", later: "◔", waiting: "◒", reference: "▤" };
+
+/** A lane's one-character mark in this design; lanes the user made get a ring. */
+export function laneGlyph(lane: BoardLane): string {
+  return LANE_GLYPH[lane] ?? "○";
+}
 
 /** What a right-click on a note offers, on the canvas and in the dock. */
 export function noteMenuItems(a: NoteMenuActions): MenuItem[] {
@@ -27,28 +33,29 @@ export function noteMenuItems(a: NoteMenuActions): MenuItem[] {
 
   let afterLaneSection: string | undefined;
   if (a.boardLane) {
-    const { current, isText, onPick } = a.boardLane;
-    const prev = adjacentLane(current, -1);
-    const next = adjacentLane(current, 1);
-    for (const { id } of BOARD_LANES) {
-      const isCurrent = id === current;
+    const { current, isText, lanes, onPick } = a.boardLane;
+    const prev = adjacentLane(lanes, current, -1);
+    const next = adjacentLane(lanes, current, 1);
+    const ordered = [...lanes.filter((l) => l.shown), ...lanes.filter((l) => !l.shown)];
+    ordered.forEach((l, i) => {
+      const isCurrent = l.id === current;
       const hint = isCurrent
         ? "•"
-        : !isText && id === prev
+        : !isText && l.id === prev
           ? "Alt ←"
-          : !isText && id === next
+          : !isText && l.id === next
             ? "Alt →"
             : undefined;
       items.push({
-        key: `lane:${id}`,
-        glyph: LANE_GLYPH[id],
-        label: laneName(id).toLowerCase(),
+        key: `lane:${l.id}`,
+        glyph: laneGlyph(l.id),
+        label: l.name.toLowerCase(),
         hint,
-        disabled: isText,
-        section: id === "todo" ? "lane" : undefined,
-        run: () => onPick(id),
+        disabled: isText && l.id !== "todo",
+        section: i === 0 ? "lane" : !l.shown && ordered[i - 1]?.shown ? "off the board" : undefined,
+        run: () => onPick(l.id),
       });
-    }
+    });
     afterLaneSection = " ";
   }
 

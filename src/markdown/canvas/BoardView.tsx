@@ -5,21 +5,25 @@ import type { NoteItem } from "../../api/tauriBridge";
 import { useDragEdgeScroll } from "../../hooks/useDragEdgeScroll";
 import { DRAG_LAYER, elementBeneathDragLayer, usePointerSession } from "../../hooks/usePointerSession";
 import { useStableHandlers } from "../../hooks/useStableHandlers";
+import type { LaneActions } from "../../hooks/useLanes";
 import {
-  BOARD_LANES,
   canMoveToLane,
   groupBoardNotes,
   groupLaneByShelf,
   laneName,
+  laneNameProblem,
   laneOf,
   settleableDoneNotes,
+  shownLanes,
   type BoardLane,
+  type Lane,
 } from "../../lib/boardLanes";
 import { SHELF_PAGE, pageOf } from "../../lib/shelfPage";
 import { computeWorkspaceTags } from "../../lib/tags";
 import { cleanText } from "../../lib/text";
-import { Btn } from "../ui";
+import { Btn, Menu, type MenuItem } from "../ui";
 import { NoteCard } from "./NoteCard";
+import { laneGlyph } from "./noteMenu";
 
 export interface MarkdownBoardViewProps {
   notes: NoteItem[];
@@ -36,29 +40,36 @@ export interface MarkdownBoardViewProps {
   onToggleSettled: (note: NoteItem) => void;
   onNewNote: (lane?: BoardLane) => void;
   onSettleAll: (notes: NoteItem[]) => void;
-  onMoveLane: (note: NoteItem, lane: BoardLane) => void;
+  onMoveLane: (note: NoteItem, lane: BoardLane, announce?: boolean) => void;
   onKeyMoveLane: (note: NoteItem, delta: -1 | 1) => void;
   onMoveShelf: (note: NoteItem, shelf: string, copy?: boolean) => void;
   onRefuseText: (note: NoteItem) => void;
+  /** The lanes and what can be done to them (see `useLanes`). */
+  lanes: LaneActions;
+  /** Asks before deleting a lane the user made. */
+  onDeleteLane: (lane: Lane) => void;
 }
-
-const LANE_GLYPH: Record<BoardLane, string> = { todo: "◌", doing: "◐", done: "●" };
 
 interface DragMeta {
   note: NoteItem;
   from: BoardLane;
+  /** The lane under the pointer: a column, or a row in the off the board column. */
   over: BoardLane | null;
+  overOff: boolean;
   shelf: string | null;
 }
 
 /**
- * ILOVEMARKDOWN Board view: three monospace columns (`to do`, `doing`, `done`), shelf rules inside,
- * keyboard `Alt+ArrowLeft/Right`, and isolated styles from `canvas.css`.
+ * ILOVEMARKDOWN Board view: the lanes on the Board as monospace columns (`to do`, `doing`, `done`,
+ * and any the user puts there), shelf rules inside, keyboard `Alt+ArrowLeft/Right`, the rest in an
+ * `off the board` column, and isolated styles from `canvas.css`.
  */
 export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewProps) {
+  const allLanes = props.lanes.lanes;
+  const board = useMemo(() => shownLanes(allLanes), [allLanes]);
   const { by } = useMemo(
-    () => groupBoardNotes(props.notes, props.shelves, props.active, props.activeTag),
-    [props.notes, props.shelves, props.active, props.activeTag],
+    () => groupBoardNotes(props.notes, props.shelves, props.active, props.activeTag, allLanes),
+    [props.notes, props.shelves, props.active, props.activeTag, allLanes],
   );
   const topTags = useMemo(() => computeWorkspaceTags(props.notes, false).slice(0, 12), [props.notes]);
 
@@ -69,6 +80,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef({ land: 0, beat: 0 });
+  const revealLane = useRef<BoardLane | null>(null);
   const edgeScroll = useDragEdgeScroll();
   const pointer = usePointerSession();
 
@@ -100,6 +112,16 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
     return () => window.clearTimeout(t);
   }, [props.openId]);
 
+  // A lane just put on the Board from the off the board column scrolls into view.
+  useEffect(() => {
+    const id = revealLane.current;
+    if (!id) return;
+    revealLane.current = null;
+    rowRef.current
+      ?.querySelector<HTMLElement>(`[data-lane="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [board]);
+
   const arm = useCallback(
     (event: ReactPointerEvent, note: NoteItem) => {
       if (event.button !== 0) return;
@@ -114,6 +136,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
       let done = false;
       let sidebarTarget: HTMLElement | null = null;
       let lastOver: BoardLane | null = null;
+      let lastOff = false;
       let lastShelf: string | null = null;
 
       window.clearTimeout(timers.current.beat);
@@ -126,9 +149,12 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
 
       const readTarget = (x: number, y: number) => {
         const under = elementBeneathDragLayer(x, y);
-        const lane = ((under?.closest("[data-lane]") as HTMLElement | null)?.dataset.lane ?? null) as BoardLane | null;
+        const offRow = under?.closest("[data-off-lane]") as HTMLElement | null;
+        const overOff = Boolean(under?.closest("[data-off-board]"));
+        const column = under?.closest("[data-lane]") as HTMLElement | null;
+        const lane = (offRow?.dataset.offLane ?? column?.dataset.lane ?? null) as BoardLane | null;
         const shelfEl = under?.closest("[data-shelf]") as HTMLElement | null;
-        return { lane, shelfEl, shelf: shelfEl?.dataset.shelf ?? null };
+        return { lane, overOff, shelfEl, shelf: shelfEl?.dataset.shelf ?? null };
       };
 
       const detach = () => {
@@ -146,7 +172,7 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
         if (e.pointerId !== pointerId || done) return;
         if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
 
-        const { lane, shelf, shelfEl } = readTarget(e.clientX, e.clientY);
+        const { lane, overOff, shelf, shelfEl } = readTarget(e.clientX, e.clientY);
         if (shelfEl !== sidebarTarget) {
           sidebarTarget?.removeAttribute("data-drop-over");
           sidebarTarget = shelfEl;
@@ -160,17 +186,19 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
           window.getSelection()?.removeAllRanges();
           dragPos.current = { x: e.clientX, y: e.clientY };
           lastOver = lane;
+          lastOff = overOff;
           lastShelf = shelf;
-          setDrag({ note, from, over: lane, shelf });
+          setDrag({ note, from, over: lane, overOff, shelf });
         } else {
           dragPos.current = { x: e.clientX, y: e.clientY };
           if (ghostRef.current) {
             ghostRef.current.style.transform = `translate3d(${e.clientX + 14}px, ${e.clientY + 10}px, 0)`;
           }
-          if (lane !== lastOver || shelf !== lastShelf) {
+          if (lane !== lastOver || overOff !== lastOff || shelf !== lastShelf) {
             lastOver = lane;
+            lastOff = overOff;
             lastShelf = shelf;
-            setDrag((prev) => (prev ? { ...prev, over: lane, shelf } : prev));
+            setDrag((prev) => (prev ? { ...prev, over: lane, overOff, shelf } : prev));
           }
         }
       };
@@ -200,7 +228,10 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
           cur.onRefuseText(note);
           return;
         }
-        cur.onMoveLane(note, lane);
+        // A note dropped off the Board leaves the view, so the move is announced with undo.
+        const onBoard = cur.lanes.lanes.some((l) => l.id === lane && l.shown);
+        cur.onMoveLane(note, lane, !onBoard);
+        if (!onBoard) return;
         setLanded(note.id);
         window.clearTimeout(timers.current.land);
         timers.current.land = window.setTimeout(() => setLanded(null), 700);
@@ -228,19 +259,24 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
     onToggleSettled: props.onToggleSettled,
     onSelectTag: (tag: string) => props.onSelectTag(tag),
     onMoveLane: props.onKeyMoveLane,
+    onNewNote: (lane: BoardLane) => props.onNewNote(lane),
+    onSettleAll: props.onSettleAll,
+    onHideLane: props.lanes.hide,
+    onRenameLane: props.lanes.rename,
+    onDeleteLane: props.onDeleteLane,
   });
 
-  const refused = (lane: BoardLane) =>
-    Boolean(drag && drag.over === lane && drag.note.format === "txt" && lane !== "todo");
-  const dropOver = (lane: BoardLane) =>
-    Boolean(drag && drag.over === lane && lane !== drag.from && !refused(lane));
+  const textRefused = (lane: BoardLane | null) => Boolean(drag && lane && drag.note.format === "txt" && lane !== "todo");
+  const refused = (lane: BoardLane) => Boolean(drag && drag.over === lane && textRefused(lane));
+  const dropOver = (lane: BoardLane) => Boolean(drag && drag.over === lane && lane !== drag.from && !refused(lane));
+  const panelOpen = props.lanes.panelOpen;
   const title = props.active ? cleanText(props.active) : "All notes";
 
   return (
     <div className="relative h-full bg-background">
       <div
         data-slot="canvas-stage"
-        className="mx-auto flex h-full w-full max-w-[1280px] min-h-0 flex-col px-6 pt-12 sm:px-12"
+        className="tm-board-stage mx-auto flex h-full w-full max-w-[1280px] min-h-0 flex-col px-6 pt-12 sm:px-12"
       >
         <header className="flex flex-wrap items-center justify-between gap-6">
           <div className="flex min-w-0 flex-wrap items-baseline gap-3">
@@ -277,6 +313,16 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
             <Btn variant="primary" onClick={() => props.onNewNote()} title="New note (Ctrl+N)">
               + new note
             </Btn>
+            <button
+              type="button"
+              data-panel-toggle=""
+              aria-pressed={panelOpen}
+              onClick={() => props.lanes.setPanelOpen(!panelOpen)}
+              className={`tm-board-toggle px-2 py-1 text-[12px] transition-colors ${panelOpen ? "bg-invert font-medium text-background" : "text-graph-muted hover:bg-hover hover:text-foreground"}`}
+              title={panelOpen ? "hide off the board" : "show off the board"}
+            >
+              off the board
+            </button>
           </div>
         </header>
 
@@ -305,23 +351,38 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
           </div>
         )}
 
-        <div ref={rowRef} data-board-scroll="x" className="tm-board-row">
-          {BOARD_LANES.map((l) => (
-            <MarkdownBoardLane
-              key={l.id}
-              lane={l.id}
-              notes={by[l.id]}
-              singleShelf={Boolean(props.active)}
-              pressedId={pressed}
-              draggingId={drag?.note.id ?? null}
-              landedId={landed}
-              isDropOver={dropOver(l.id)}
-              isRefused={refused(l.id)}
-              onNewNote={props.onNewNote}
-              onSettleAll={props.onSettleAll}
-              handlers={handlers}
+        <div className="tm-board-frame">
+          <div ref={rowRef} data-board-scroll="x" className="tm-board-row">
+            {board.map((l) => (
+              <MarkdownBoardLane
+                key={l.id}
+                lane={l}
+                lanes={allLanes}
+                notes={by[l.id] ?? []}
+                singleShelf={Boolean(props.active)}
+                pressedId={pressed}
+                draggingId={drag?.note.id ?? null}
+                landedId={landed}
+                isDropOver={dropOver(l.id)}
+                isRefused={refused(l.id)}
+                handlers={handlers}
+              />
+            ))}
+          </div>
+          {panelOpen && (
+            <OffBoardColumn
+              lanes={allLanes}
+              counts={by}
+              dropOver={Boolean(drag?.overOff)}
+              dropLane={drag?.overOff && !textRefused(drag.over) && drag.over !== drag.from ? drag.over : null}
+              onShow={(id) => {
+                revealLane.current = id;
+                props.lanes.show(id);
+              }}
+              onShowAll={props.lanes.showAll}
+              onCreate={(name) => props.lanes.create(name)}
             />
-          ))}
+          )}
         </div>
       </div>
 
@@ -340,10 +401,10 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
               <div className="tm-layer graph-frame max-w-[300px] px-[2ch] py-2">
                 <div className="truncate font-semibold">{cleanText(drag.note.title) || "untitled"}</div>
                 <div className="mt-1 text-[12px] text-graph-accent">
-                  {drag.note.format === "txt" && drag.over && drag.over !== "todo"
+                  {textRefused(drag.over)
                     ? "text notes stay in to do"
-                    : `${laneName(drag.from).toLowerCase()} → ${
-                        drag.shelf ? `shelf ${cleanText(drag.shelf)}` : drag.over ? laneName(drag.over).toLowerCase() : "…"
+                    : `${laneName(allLanes, drag.from).toLowerCase()} → ${
+                        drag.shelf ? `shelf ${cleanText(drag.shelf)}` : drag.over ? laneName(allLanes, drag.over).toLowerCase() : "…"
                       }`}
                 </div>
               </div>
@@ -356,7 +417,9 @@ export const BoardView = React.memo(function BoardView(props: MarkdownBoardViewP
 });
 
 interface MarkdownBoardLaneProps {
-  lane: BoardLane;
+  lane: Lane;
+  /** Every lane, so a rename can be checked against the others' names. */
+  lanes: readonly Lane[];
   notes: NoteItem[];
   singleShelf: boolean;
   pressedId: string | null;
@@ -364,8 +427,6 @@ interface MarkdownBoardLaneProps {
   landedId: string | null;
   isDropOver: boolean;
   isRefused: boolean;
-  onNewNote: (lane: BoardLane) => void;
-  onSettleAll: (notes: NoteItem[]) => void;
   handlers: {
     onOpen: (note: NoteItem, rect: DOMRect, maximize?: boolean) => void;
     onArm: (event: ReactPointerEvent, note: NoteItem) => void;
@@ -374,11 +435,17 @@ interface MarkdownBoardLaneProps {
     onToggleSettled: (note: NoteItem) => void;
     onSelectTag: (tag: string) => void;
     onMoveLane: (note: NoteItem, delta: -1 | 1) => void;
+    onNewNote: (lane: BoardLane) => void;
+    onSettleAll: (notes: NoteItem[]) => void;
+    onHideLane: (lane: BoardLane) => void;
+    onRenameLane: (lane: BoardLane, name: string) => void;
+    onDeleteLane: (lane: Lane) => void;
   };
 }
 
 const MarkdownBoardLane = React.memo(function MarkdownBoardLane({
   lane,
+  lanes,
   notes,
   singleShelf,
   pressedId,
@@ -386,53 +453,105 @@ const MarkdownBoardLane = React.memo(function MarkdownBoardLane({
   landedId,
   isDropOver,
   isRefused,
-  onNewNote,
-  onSettleAll,
   handlers,
 }: MarkdownBoardLaneProps) {
   const [shown, setShown] = useState(SHELF_PAGE);
+  const [menu, setMenu] = useState<DOMRect | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(lane.name);
   const page = useMemo(() => pageOf(notes, shown, landedId), [notes, shown, landedId]);
   const runs = useMemo(() => groupLaneByShelf(page), [page]);
   const hidden = notes.length - page.length;
-  const label = laneName(lane).toLowerCase();
+  const label = lane.name.toLowerCase();
+  const problem = renaming ? laneNameProblem(lanes, draft, lane.id) : null;
+
+  const finishRename = (save: boolean) => {
+    if (save && !problem && draft.trim() !== lane.name) handlers.onRenameLane(lane.id, draft);
+    setRenaming(false);
+  };
+
+  const menuItems = (): MenuItem[] => {
+    const settleable = settleableDoneNotes(notes);
+    const items: MenuItem[] = [{ key: "new", glyph: "+", label: `note in ${label}`, run: () => handlers.onNewNote(lane.id) }];
+    if (lane.id === "done") {
+      items.push({ key: "settle", glyph: "✓", label: "settle all", disabled: settleable.length === 0, run: () => handlers.onSettleAll(settleable) });
+    }
+    if (!lane.preset) {
+      items.push({
+        key: "rename",
+        glyph: "✎",
+        label: "rename lane",
+        run: () => {
+          setDraft(lane.name);
+          setRenaming(true);
+        },
+      });
+    }
+    if (lane.id !== "todo") items.push({ key: "hide", glyph: "⇥", label: "hide from board", run: () => handlers.onHideLane(lane.id) });
+    if (!lane.preset) {
+      items.push({ key: "delete", glyph: "⌫", label: "delete lane…", danger: true, section: " ", run: () => handlers.onDeleteLane(lane) });
+    }
+    return items;
+  };
 
   return (
     <section
-      data-lane={lane}
+      data-lane={lane.id}
       data-drop-over={isDropOver || undefined}
       data-refused={isRefused || undefined}
       className="tm-board-lane"
     >
       <div className="flex items-center gap-[1ch] px-1 py-1 text-[13px]">
-        <span className={lane === "doing" ? "text-graph-accent" : "text-graph-muted"} aria-hidden="true">
-          {LANE_GLYPH[lane]}
+        <span className={lane.id === "doing" ? "text-graph-accent" : "text-graph-muted"} aria-hidden="true">
+          {laneGlyph(lane.id)}
         </span>
-        <h2 className="font-semibold text-foreground">{label}</h2>
+        {renaming ? (
+          <input
+            autoFocus
+            className="tm-board-rename"
+            value={draft}
+            maxLength={40}
+            aria-label="Lane name"
+            aria-invalid={Boolean(problem) || undefined}
+            title={problem ?? undefined}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") finishRename(true);
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                finishRename(false);
+              }
+            }}
+            onBlur={() => finishRename(true)}
+          />
+        ) : (
+          <h2 className="truncate font-semibold text-foreground">{label}</h2>
+        )}
         <span className="tabular-nums text-graph-muted">{notes.length}</span>
         <span className="tm-rule" aria-hidden="true" />
-        {lane === "done" && notes.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onSettleAll(settleableDoneNotes(notes))}
-            className="shrink-0 whitespace-nowrap text-[12px] text-graph-muted transition-colors hover:text-graph-accent"
-            title="Put every note in done away. Search still finds them."
-          >
-            settle all
-          </button>
-        )}
         <button
           type="button"
-          onClick={() => onNewNote(lane)}
+          onClick={() => handlers.onNewNote(lane.id)}
           className="shrink-0 whitespace-nowrap text-[12px] text-graph-accent transition-colors hover:underline"
           aria-label={`New note in ${label}`}
         >
           + note
         </button>
+        <button
+          type="button"
+          onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}
+          className="shrink-0 px-[0.5ch] text-[12px] text-graph-muted transition-colors hover:text-foreground"
+          aria-label={`${label} options`}
+          title={`${label} options`}
+        >
+          ···
+        </button>
       </div>
+      {menu && <Menu at={menu} items={menuItems()} onClose={() => setMenu(null)} />}
 
       <div data-board-scroll="y" className="tm-board-body">
         {notes.length === 0 ? (
-          <button type="button" onClick={() => onNewNote(lane)} className="tm-board-empty">
+          <button type="button" onClick={() => handlers.onNewNote(lane.id)} className="tm-board-empty">
             <span className="text-[12.5px] text-foreground">
               {isDropOver ? "drop to move it here" : `nothing in ${label}`}
             </span>
@@ -483,3 +602,91 @@ const MarkdownBoardLane = React.memo(function MarkdownBoardLane({
     </section>
   );
 });
+
+interface OffBoardColumnProps {
+  lanes: readonly Lane[];
+  counts: Record<BoardLane, NoteItem[]>;
+  dropOver: boolean;
+  dropLane: BoardLane | null;
+  onShow: (id: BoardLane) => void;
+  onShowAll: () => void;
+  onCreate: (name: string) => void;
+}
+
+/** The lanes kept off the Board, in text: click one to put it on the Board, drop a note to move it there. */
+function OffBoardColumn({ lanes, counts, dropOver, dropLane, onShow, onShowAll, onCreate }: OffBoardColumnProps) {
+  const off = lanes.filter((l) => !l.shown);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const problem = name.trim() ? laneNameProblem(lanes, name) : null;
+  const finish = (save: boolean) => {
+    if (save && name.trim() && !problem) onCreate(name);
+    setNaming(false);
+    setName("");
+  };
+
+  return (
+    <aside data-off-board="" data-over={dropOver || undefined} className="tm-board-off" aria-label="Off the board">
+      <div className="flex items-center gap-[1ch] px-1 py-1 text-[13px]">
+        <h2 className="font-semibold text-foreground">off the board</h2>
+        <span className="tm-rule" aria-hidden="true" />
+        <button
+          type="button"
+          disabled={off.length === 0}
+          onClick={onShowAll}
+          className="shrink-0 whitespace-nowrap text-[12px] text-graph-muted transition-colors hover:text-graph-accent disabled:opacity-40"
+        >
+          show all
+        </button>
+      </div>
+      <div className="mt-2 flex flex-col">
+        {off.map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            data-off-lane={l.id}
+            data-over={dropLane === l.id || undefined}
+            className="tm-board-off-row"
+            title={`put ${l.name.toLowerCase()} on the board`}
+            onClick={() => onShow(l.id)}
+          >
+            <span className="text-graph-muted" aria-hidden="true">
+              {laneGlyph(l.id)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-left">{l.name.toLowerCase()}</span>
+            <span className="tabular-nums text-graph-muted">{counts[l.id]?.length ?? 0}</span>
+          </button>
+        ))}
+        {naming ? (
+          <input
+            autoFocus
+            className="tm-board-rename mt-1"
+            value={name}
+            maxLength={40}
+            placeholder="lane name"
+            aria-label="New lane name"
+            aria-invalid={Boolean(problem) || undefined}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") finish(true);
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                finish(false);
+              }
+            }}
+            onBlur={() => finish(true)}
+          />
+        ) : (
+          <button type="button" className="tm-board-off-row text-graph-accent" onClick={() => setNaming(true)}>
+            <span aria-hidden="true">+</span>
+            <span className="flex-1 text-left">new lane</span>
+          </button>
+        )}
+        {naming && problem && <p className="mt-1 px-1 text-[11.5px] text-graph-accent">{problem.toLowerCase()}</p>}
+      </div>
+      <p className="mt-auto px-1 pb-3 text-[11.5px] leading-snug text-graph-muted">
+        drop a note on a lane to move it there. click a lane to put it on the board.
+      </p>
+    </aside>
+  );
+}

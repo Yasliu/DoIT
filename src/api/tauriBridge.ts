@@ -178,6 +178,17 @@ export interface AppSettings {
   performance_mode?: PerformanceMode;
   /** The canvas shows the Board when "board"; By shelf, the default, has no key ("shelf" is read too). */
   canvas_layout?: "shelf" | "board" | null;
+  /** The Board's lanes in order: presets by id, the user's lanes with names. Absent until one changes. */
+  lanes?: SavedLane[] | null;
+  /** The Board's Off the board panel; shown when absent. */
+  lanes_panel?: boolean | null;
+}
+
+/** A lane as settings keep it (see `lib/boardLanes`). */
+export interface SavedLane {
+  id: string;
+  name?: string;
+  shown?: boolean;
 }
 
 export interface ActivityDayRecord {

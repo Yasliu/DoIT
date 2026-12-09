@@ -9,8 +9,9 @@ import {
   SidebarSimpleIcon as PanelRightOpen,
   TrashIcon as Trash2,
   ArrowUUpLeftIcon as Undo2,
+  CheckIcon as Check,
 } from "@phosphor-icons/react";
-import { BOARD_LANES, type BoardLane } from "../../lib/boardLanes";
+import { type BoardLane, type Lane } from "../../lib/boardLanes";
 import { cx } from "../../lib/text";
 
 interface ModernNoteMenuProps {
@@ -27,7 +28,8 @@ interface ModernNoteMenuProps {
   onDelete: () => void;
   /** Present only while the Board is visible for non-settled vault notes. */
   lane?: BoardLane;
-  unknownLane?: string | null;
+  /** Every lane: those on the Board are listed first, then those off it. */
+  lanes?: readonly Lane[];
   isTextNote?: boolean;
   onSelectLane?: (lane: BoardLane) => void;
 }
@@ -52,7 +54,7 @@ export function ModernNoteMenu({
   onCopyText,
   onDelete,
   lane,
-  unknownLane,
+  lanes = [],
   isTextNote = false,
   onSelectLane,
 }: ModernNoteMenuProps) {
@@ -82,10 +84,34 @@ export function ModernNoteMenu({
   };
   const showLane = Boolean(onSelectLane && lane);
   const menuWidth = showLane ? BOARD_WIDTH : WIDTH;
-  const laneRows = showLane ? (isTextNote ? 3 : 2) : 0;
+  const onBoard = lanes.filter((l) => l.shown);
+  const offBoard = lanes.filter((l) => !l.shown);
+  const laneRows = showLane ? 2 + lanes.length + (offBoard.length > 0 ? 1 : 0) + (isTextNote ? 1 : 0) : 0;
   const left = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
   const items = 3 + laneRows + [onOpenFull, onToggleSettled, onCopy, onCopyText].filter(Boolean).length;
   const top = Math.max(8, Math.min(y, window.innerHeight - items * ITEM_HEIGHT - MENU_CHROME - 8));
+
+  const laneItem = (l: Lane) => {
+    const active = l.id === lane;
+    return (
+      <button
+        key={l.id}
+        type="button"
+        role="menuitemradio"
+        aria-checked={active}
+        aria-disabled={(isTextNote && l.id !== "todo") || undefined}
+        className={cx("ui-menu-item board-menu-lane", isTextNote && l.id !== "todo" && "board-menu-disabled")}
+        onClick={() => {
+          if (isTextNote) return;
+          onClose();
+          if (!active) onSelectLane?.(l.id);
+        }}
+      >
+        <span className="flex-1 truncate">{l.name}</span>
+        {active && <Check size={14} />}
+      </button>
+    );
+  };
 
   return createPortal(
     <>
@@ -93,35 +119,10 @@ export function ModernNoteMenu({
       <div ref={menuRef} role="menu" className="ui-menu" style={{ position: "fixed", left, top, width: menuWidth, zIndex: 95, transformOrigin: "top left" }}>
         {showLane && onSelectLane && lane && (
           <div role="group" aria-label="Lane" className="board-menu-group">
-            {unknownLane && !isTextNote && (
-              <div className="board-menu-caption">Lane · “{unknownLane}” in the file</div>
-            )}
-            <div className="board-menu-row">
-              <span className="board-menu-caption !p-0">Lane</span>
-              <div className="board-menu-seg">
-                {BOARD_LANES.map((l) => {
-                  const active = l.id === lane;
-                  return (
-                    <button
-                      key={l.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active}
-                      aria-disabled={isTextNote || undefined}
-                      data-on={active || undefined}
-                      className={cx("board-menu-seg-btn", isTextNote && "board-menu-disabled")}
-                      onClick={() => {
-                        if (isTextNote) return;
-                        onClose();
-                        if (!active) onSelectLane(l.id);
-                      }}
-                    >
-                      {l.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <div className="board-menu-caption">Lane</div>
+            {onBoard.map(laneItem)}
+            {offBoard.length > 0 && <div className="board-menu-caption">Off the board</div>}
+            {offBoard.map(laneItem)}
             {isTextNote && (
               <p className="board-menu-hint">Text notes stay in To do. Switch it to Markdown to move it.</p>
             )}

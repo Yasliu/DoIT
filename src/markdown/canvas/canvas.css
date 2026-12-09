@@ -165,24 +165,85 @@
     transition: none;
   }
 
-  /* Board view: three monospace columns isolated from Modern styles. */
-  .tm-board-row {
+  /* Board view: the lanes on the Board as monospace columns, isolated from Modern styles, and the
+     off the board column beside them. It hides when the Board is too narrow for three lanes too. */
+  .tm-board-stage {
+    container: tm-board / inline-size;
+  }
+  .tm-board-frame {
     display: flex;
     gap: 14px;
     flex: 1 1 0;
     min-height: 0;
     margin-top: 24px;
     padding-bottom: 12px;
+  }
+  .tm-board-row {
+    display: flex;
+    gap: 14px;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
     overflow-x: auto;
     overflow-y: hidden;
     /* No scroll snap: it pulls each step of a drag's edge scroll back, so done is never reached. */
     overscroll-behavior-x: contain;
   }
+  .tm-board-off {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 26ch;
+    flex-shrink: 0;
+    padding: 8px 10px 0;
+    border: 1px dashed var(--graph-faint);
+  }
+  .tm-board-off[data-over] {
+    border: 1px dashed var(--graph-accent);
+    background-color: var(--select);
+  }
+  @container tm-board (max-width: 1029px) {
+    .tm-board-off,
+    .tm-board-toggle {
+      display: none;
+    }
+  }
+  .tm-board-off-row {
+    display: flex;
+    align-items: center;
+    gap: 1ch;
+    padding: 3px 4px;
+    font-size: 12.5px;
+    color: var(--foreground);
+    transition: background-color 140ms var(--ease);
+  }
+  .tm-board-off-row:hover {
+    background-color: var(--hover);
+  }
+  .tm-board-off-row[data-over] {
+    background-color: var(--select);
+    outline: 1px dashed var(--graph-accent);
+  }
+  .tm-board-rename {
+    min-width: 0;
+    flex: 0 1 18ch;
+    padding: 0 0.5ch;
+    border: 1px solid var(--graph-accent);
+    background-color: var(--background);
+    color: var(--foreground);
+    font: inherit;
+  }
+  .tm-board-rename[aria-invalid] {
+    border-style: dashed;
+  }
+  html[data-design="markdown"][data-perf="low"] .tm-board-off-row {
+    transition: none;
+  }
   .tm-board-lane {
     position: relative;
     display: flex;
     flex-direction: column;
-    flex: 1 0 300px;
+    flex: 1 0 260px;
     max-width: 440px;
     min-height: 0;
     padding: 8px 10px 0;

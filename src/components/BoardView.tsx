@@ -3,30 +3,38 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import {
   CheckCircleIcon,
-  CircleDashedIcon,
-  CircleHalfIcon,
-  CircleIcon,
+  DotsThreeIcon,
+  EyeSlashIcon,
+  PencilSimpleIcon,
   PlusIcon,
+  SidebarSimpleIcon,
+  TrashIcon,
 } from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
+import type { LaneActions } from "../hooks/useLanes";
 import { useDragEdgeScroll } from "../hooks/useDragEdgeScroll";
 import { DRAG_LAYER, elementBeneathDragLayer, usePointerSession } from "../hooks/usePointerSession";
 import { useStableHandlers } from "../hooks/useStableHandlers";
 import {
-  BOARD_LANES,
   canMoveToLane,
   groupBoardNotes,
   groupLaneByShelf,
   laneName,
+  laneNameProblem,
   laneOf,
   settleableDoneNotes,
+  shownLanes,
   type BoardLane,
+  type Lane,
 } from "../lib/boardLanes";
 import { SHELF_PAGE, pageOf } from "../lib/shelfPage";
 import { computeWorkspaceTags } from "../lib/tags";
 import { accentFor, cleanText, longDate } from "../lib/text";
+import { AnchoredMenu, type AnchoredMenuItem } from "./AnchoredMenu";
+import { LaneIcon } from "./laneIcons";
 import { LayoutToggle } from "./LayoutToggle";
 import { NoteTile } from "./NoteTile";
+import { OffBoardPanel } from "./OffBoardPanel";
 import { TagFilter } from "./TagFilter";
 
 export interface BoardViewProps {
@@ -49,27 +57,33 @@ export interface BoardViewProps {
   onKeyMoveLane: (note: NoteItem, delta: -1 | 1) => void;
   onMoveShelf: (note: NoteItem, shelf: string, copy?: boolean) => void;
   onRefuseText: (note: NoteItem) => void;
+  /** The lanes and what can be done to them (see `useLanes`). */
+  lanes: LaneActions;
+  /** Asks before deleting a lane the user made. */
+  onDeleteLane: (lane: Lane) => void;
 }
-
-const LANE_ICON = { todo: CircleDashedIcon, doing: CircleHalfIcon, done: CircleIcon } as const;
 
 interface DragMeta {
   note: NoteItem;
   from: BoardLane;
   dx: number;
   w: number;
+  /** The lane under the pointer: a column on the Board, or a row in the Off the board panel. */
   over: BoardLane | null;
+  /** The pointer is over the Off the board panel. */
+  overOff: boolean;
   shelf: string | null;
 }
 
-/**
- * Three-column Board projection (`To do`, `Doing`, `Done`) over existing desk notes in the Modern design.
- */
+/** The Board in the default design: the lanes on the Board as columns, the rest in a panel beside them. */
 export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
+  const allLanes = props.lanes.lanes;
+  const board = useMemo(() => shownLanes(allLanes), [allLanes]);
   const { visible, by } = useMemo(
-    () => groupBoardNotes(props.notes, props.shelves, props.active, props.activeTag),
-    [props.notes, props.shelves, props.active, props.activeTag],
+    () => groupBoardNotes(props.notes, props.shelves, props.active, props.activeTag, allLanes),
+    [props.notes, props.shelves, props.active, props.activeTag, allLanes],
   );
+  const counts = useMemo(() => Object.fromEntries(allLanes.map((l) => [l.id, by[l.id]?.length ?? 0])), [allLanes, by]);
   const tags = useMemo(() => computeWorkspaceTags(props.notes, false), [props.notes]);
 
   const [drag, setDrag] = useState<DragMeta | null>(null);
@@ -79,6 +93,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef({ land: 0, beat: 0 });
+  const revealLane = useRef<BoardLane | null>(null);
   const edgeScroll = useDragEdgeScroll();
   const pointer = usePointerSession();
 
@@ -110,6 +125,16 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
     return () => window.clearTimeout(t);
   }, [props.openId]);
 
+  // A lane just put on the Board from the panel scrolls into view.
+  useEffect(() => {
+    const id = revealLane.current;
+    if (!id) return;
+    revealLane.current = null;
+    rowRef.current
+      ?.querySelector<HTMLElement>(`[data-lane="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [board]);
+
   const arm = useCallback(
     (event: ReactPointerEvent, note: NoteItem) => {
       if (event.button !== 0) return;
@@ -124,6 +149,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
       let done = false;
       let sidebarTarget: HTMLElement | null = null;
       let lastOver: BoardLane | null = null;
+      let lastOff = false;
       let lastShelf: string | null = null;
 
       window.clearTimeout(timers.current.beat);
@@ -136,9 +162,12 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
 
       const readTarget = (x: number, y: number) => {
         const under = elementBeneathDragLayer(x, y);
-        const lane = ((under?.closest("[data-lane]") as HTMLElement | null)?.dataset.lane ?? null) as BoardLane | null;
+        const offRow = under?.closest("[data-off-lane]") as HTMLElement | null;
+        const overOff = Boolean(under?.closest("[data-off-board]"));
+        const column = under?.closest("[data-lane]") as HTMLElement | null;
+        const lane = (offRow?.dataset.offLane ?? column?.dataset.lane ?? null) as BoardLane | null;
         const shelfEl = under?.closest("[data-shelf]") as HTMLElement | null;
-        return { lane, shelfEl, shelf: shelfEl?.dataset.shelf ?? null };
+        return { lane, overOff, shelfEl, shelf: shelfEl?.dataset.shelf ?? null };
       };
 
       const detach = () => {
@@ -156,7 +185,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
         if (e.pointerId !== pointerId || done) return;
         if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
 
-        const { lane, shelf, shelfEl } = readTarget(e.clientX, e.clientY);
+        const { lane, overOff, shelf, shelfEl } = readTarget(e.clientX, e.clientY);
         if (shelfEl !== sidebarTarget) {
           sidebarTarget?.removeAttribute("data-drop-over");
           sidebarTarget = shelfEl;
@@ -172,17 +201,19 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
           const dx = Math.min(Math.max(24, startX - rect.left), w - 24);
           dragPos.current = { x: e.clientX, y: e.clientY };
           lastOver = lane;
+          lastOff = overOff;
           lastShelf = shelf;
-          setDrag({ note, from, dx, w, over: lane, shelf });
+          setDrag({ note, from, dx, w, over: lane, overOff, shelf });
         } else {
           dragPos.current = { x: e.clientX, y: e.clientY };
           if (ghostRef.current) {
             ghostRef.current.style.transform = `translate3d(${e.clientX - Math.min(Math.max(24, startX - rect.left), Math.min(Math.max(rect.width, 220), 300) - 24)}px, ${e.clientY - 27}px, 0)`;
           }
-          if (lane !== lastOver || shelf !== lastShelf) {
+          if (lane !== lastOver || overOff !== lastOff || shelf !== lastShelf) {
             lastOver = lane;
+            lastOff = overOff;
             lastShelf = shelf;
-            setDrag((prev) => (prev ? { ...prev, over: lane, shelf } : prev));
+            setDrag((prev) => (prev ? { ...prev, over: lane, overOff, shelf } : prev));
           }
         }
       };
@@ -212,7 +243,10 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
           cur.onRefuseText(note);
           return;
         }
-        cur.onMoveLane(note, lane, false);
+        // A note dropped off the Board leaves the view, so the move is announced with Undo.
+        const onBoard = cur.lanes.lanes.some((l) => l.id === lane && l.shown);
+        cur.onMoveLane(note, lane, !onBoard);
+        if (!onBoard) return;
         setLanded(note.id);
         window.clearTimeout(timers.current.land);
         timers.current.land = window.setTimeout(() => setLanded(null), 700);
@@ -240,12 +274,17 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
     onToggleSettled: props.onToggleSettled,
     onSelectTag: (tag: string) => props.onSelectTag(tag),
     onMoveLane: props.onKeyMoveLane,
+    onNewNote: (lane: BoardLane) => props.onNewNote(lane),
+    onSettleAll: props.onSettleAll,
+    onHideLane: props.lanes.hide,
+    onRenameLane: props.lanes.rename,
+    onDeleteLane: props.onDeleteLane,
   });
 
-  const refused = (lane: BoardLane) =>
-    Boolean(drag && drag.over === lane && drag.note.format === "txt" && lane !== "todo");
-  const dropOver = (lane: BoardLane) =>
-    Boolean(drag && drag.over === lane && lane !== drag.from && !refused(lane));
+  const textRefused = (lane: BoardLane | null) => Boolean(drag && lane && drag.note.format === "txt" && lane !== "todo");
+  const refused = (lane: BoardLane) => Boolean(drag && drag.over === lane && textRefused(lane));
+  const dropOver = (lane: BoardLane) => Boolean(drag && drag.over === lane && lane !== drag.from && !refused(lane));
+  const panelOpen = props.lanes.panelOpen;
 
   return (
     <div className="relative h-full">
@@ -258,7 +297,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
           <p data-slot="page-meta" className="mt-2.5 max-w-[52ch] text-[12.5px] leading-relaxed text-ink-3">
             {props.loading
               ? "Opening your notes…"
-              : `${by.todo.length} to do · ${by.doing.length} doing · ${by.done.length} done`}
+              : board.map((l) => `${by[l.id]?.length ?? 0} ${l.name.toLowerCase()}`).join(" · ")}
           </p>
         </header>
 
@@ -273,27 +312,54 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
               <PlusIcon size={14} />
               <span>New note</span>
             </button>
+            <button
+              type="button"
+              onClick={() => props.lanes.setPanelOpen(!panelOpen)}
+              className="btn"
+              data-slot="header-action"
+              data-panel-toggle=""
+              aria-pressed={panelOpen}
+              aria-label={panelOpen ? "Hide Off the board" : "Show Off the board"}
+              title={panelOpen ? "Hide Off the board" : "Show Off the board"}
+            >
+              <SidebarSimpleIcon size={14} mirrored />
+            </button>
           </div>
         </div>
 
-        <div ref={rowRef} data-board-scroll="x" className="board-a-row scroll" data-visible={visible.length}>
-          {BOARD_LANES.map((laneDef) => (
-            <BoardLaneColumn
-              key={laneDef.id}
-              lane={laneDef.id}
-              notes={by[laneDef.id]}
-              shelves={props.shelves}
-              singleShelf={Boolean(props.active)}
-              pressedId={pressed}
-              draggingId={drag?.note.id ?? null}
-              landedId={landed}
-              isDropOver={dropOver(laneDef.id)}
-              isRefused={refused(laneDef.id)}
-              onNewNote={props.onNewNote}
-              onSettleAll={props.onSettleAll}
-              handlers={handlers}
+        <div className="board-a-frame">
+          <div ref={rowRef} data-board-scroll="x" className="board-a-row scroll" data-visible={visible.length}>
+            {board.map((lane) => (
+              <BoardLaneColumn
+                key={lane.id}
+                lane={lane}
+                lanes={allLanes}
+                notes={by[lane.id] ?? []}
+                shelves={props.shelves}
+                singleShelf={Boolean(props.active)}
+                pressedId={pressed}
+                draggingId={drag?.note.id ?? null}
+                landedId={landed}
+                isDropOver={dropOver(lane.id)}
+                isRefused={refused(lane.id)}
+                handlers={handlers}
+              />
+            ))}
+          </div>
+          {panelOpen && (
+            <OffBoardPanel
+              lanes={allLanes}
+              counts={counts}
+              dropOver={Boolean(drag?.overOff)}
+              dropLane={drag?.overOff && !textRefused(drag.over) && drag.over !== drag.from ? drag.over : null}
+              onShow={(id) => {
+                revealLane.current = id;
+                props.lanes.show(id);
+              }}
+              onShowAll={props.lanes.showAll}
+              onCreate={(name) => props.lanes.create(name)}
             />
-          ))}
+          )}
         </div>
       </div>
 
@@ -310,14 +376,14 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
                 willChange: "transform",
               }}
             >
-              <div className="drag-ghost" data-refused={(drag.note.format === "txt" && drag.over && drag.over !== "todo") || undefined}>
+              <div className="drag-ghost" data-refused={textRefused(drag.over) || undefined}>
                 <div className="truncate text-[14px] font-[560] leading-5 tracking-[-0.014em] text-ink-1">
                   {cleanText(drag.note.title) || "Untitled"}
                 </div>
                 <div data-slot="ghost-route" className="truncate">
-                  {drag.note.format === "txt" && drag.over && drag.over !== "todo"
+                  {textRefused(drag.over)
                     ? "Text notes stay in To do"
-                    : `${laneName(drag.from)} → ${drag.shelf ? `shelf ${drag.shelf}` : drag.over ? laneName(drag.over) : "…"}`}
+                    : `${laneName(allLanes, drag.from)} → ${drag.shelf ? `shelf ${drag.shelf}` : drag.over ? laneName(allLanes, drag.over) : "…"}`}
                 </div>
               </div>
             </div>
@@ -329,7 +395,9 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
 });
 
 interface BoardLaneColumnProps {
-  lane: BoardLane;
+  lane: Lane;
+  /** Every lane, so a rename can be checked against the others' names. */
+  lanes: readonly Lane[];
   notes: NoteItem[];
   shelves: string[];
   singleShelf: boolean;
@@ -338,8 +406,6 @@ interface BoardLaneColumnProps {
   landedId: string | null;
   isDropOver: boolean;
   isRefused: boolean;
-  onNewNote: (lane: BoardLane) => void;
-  onSettleAll: (notes: NoteItem[]) => void;
   handlers: {
     onOpen: (note: NoteItem, rect: DOMRect, maximize?: boolean) => void;
     onArm: (event: ReactPointerEvent, note: NoteItem) => void;
@@ -348,11 +414,17 @@ interface BoardLaneColumnProps {
     onToggleSettled: (note: NoteItem) => void;
     onSelectTag: (tag: string) => void;
     onMoveLane: (note: NoteItem, delta: -1 | 1) => void;
+    onNewNote: (lane: BoardLane) => void;
+    onSettleAll: (notes: NoteItem[]) => void;
+    onHideLane: (lane: BoardLane) => void;
+    onRenameLane: (lane: BoardLane, name: string) => void;
+    onDeleteLane: (lane: Lane) => void;
   };
 }
 
 const BoardLaneColumn = React.memo(function BoardLaneColumn({
   lane,
+  lanes,
   notes,
   shelves,
   singleShelf,
@@ -361,57 +433,124 @@ const BoardLaneColumn = React.memo(function BoardLaneColumn({
   landedId,
   isDropOver,
   isRefused,
-  onNewNote,
-  onSettleAll,
   handlers,
 }: BoardLaneColumnProps) {
   const [shown, setShown] = useState(SHELF_PAGE);
+  const [menu, setMenu] = useState<DOMRect | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(lane.name);
   const page = useMemo(() => pageOf(notes, shown, landedId), [notes, shown, landedId]);
   const runs = useMemo(() => groupLaneByShelf(page), [page]);
   const hidden = notes.length - page.length;
-  const Icon = LANE_ICON[lane];
+  const problem = renaming ? laneNameProblem(lanes, draft, lane.id) : null;
+
+  const finishRename = (save: boolean) => {
+    if (save && !problem && draft.trim() !== lane.name) handlers.onRenameLane(lane.id, draft);
+    setRenaming(false);
+  };
+
+  const menuItems = (): AnchoredMenuItem[] => {
+    const settleable = settleableDoneNotes(notes);
+    const items: AnchoredMenuItem[] = [
+      { key: "new", label: `New note in ${lane.name}`, icon: <PlusIcon size={15} />, onSelect: () => handlers.onNewNote(lane.id) },
+    ];
+    if (lane.id === "done") {
+      items.push({
+        key: "settle",
+        label: "Settle all",
+        icon: <CheckCircleIcon size={15} />,
+        disabled: settleable.length === 0,
+        onSelect: () => handlers.onSettleAll(settleable),
+      });
+    }
+    if (!lane.preset) {
+      items.push({
+        key: "rename",
+        label: "Rename lane",
+        icon: <PencilSimpleIcon size={15} />,
+        onSelect: () => {
+          setDraft(lane.name);
+          setRenaming(true);
+        },
+      });
+    }
+    if (lane.id !== "todo") {
+      items.push({ key: "hide", label: "Hide from board", icon: <EyeSlashIcon size={15} />, onSelect: () => handlers.onHideLane(lane.id) });
+    }
+    if (!lane.preset) {
+      items.push("separator", {
+        key: "delete",
+        label: "Delete lane…",
+        icon: <TrashIcon size={15} />,
+        danger: true,
+        onSelect: () => handlers.onDeleteLane(lane),
+      });
+    }
+    return items;
+  };
 
   return (
     <section
-      data-lane={lane}
+      data-lane={lane.id}
       data-drop-over={isDropOver || undefined}
       data-refused={isRefused || undefined}
       className="board-a-lane"
     >
       <div data-slot="lane-head" className="board-lane-head">
-        <Icon size={14} weight={lane === "done" ? "fill" : "regular"} className="board-lane-icon" data-lane-icon={lane} />
-        <h2 className="text-[14px] font-[560] tracking-[-0.008em] text-ink-1">{laneName(lane)}</h2>
+        <LaneIcon lane={lane.id} className="board-lane-icon" />
+        {renaming ? (
+          <input
+            autoFocus
+            className="board-lane-rename"
+            value={draft}
+            maxLength={40}
+            aria-label="Lane name"
+            aria-invalid={Boolean(problem) || undefined}
+            title={problem ?? undefined}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") finishRename(true);
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                finishRename(false);
+              }
+            }}
+            onBlur={() => finishRename(true)}
+          />
+        ) : (
+          <h2 className="truncate text-[14px] font-[560] tracking-[-0.008em] text-ink-1">{lane.name}</h2>
+        )}
         <span className="text-[13px] font-medium tabular-nums text-ink-4">{notes.length}</span>
         <span className="flex-1" />
-        {lane === "done" && notes.length > 0 && (
-          <button
-            type="button"
-            data-slot="lane-settle"
-            className="ghost !h-6 !px-1.5 whitespace-nowrap"
-            onClick={() => onSettleAll(settleableDoneNotes(notes))}
-            title="Put every note in Done away. Search still finds them."
-          >
-            <CheckCircleIcon size={13} />
-            <span>Settle all</span>
-          </button>
-        )}
         <button
           type="button"
           data-slot="lane-add"
           className="ghost !size-6 !p-0 !inline-flex !items-center !justify-center"
-          onClick={() => onNewNote(lane)}
-          aria-label={`New note in ${laneName(lane)}`}
-          title={`New note in ${laneName(lane)}`}
+          onClick={() => handlers.onNewNote(lane.id)}
+          aria-label={`New note in ${lane.name}`}
+          title={`New note in ${lane.name}`}
         >
           <PlusIcon size={14} />
         </button>
+        <button
+          type="button"
+          data-slot="lane-add"
+          data-open={menu ? "" : undefined}
+          className="ghost !size-6 !p-0 !inline-flex !items-center !justify-center"
+          onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}
+          aria-label={`${lane.name} options`}
+          title={`${lane.name} options`}
+        >
+          <DotsThreeIcon size={14} />
+        </button>
       </div>
+      {menu && <AnchoredMenu anchor={menu} items={menuItems()} label={`${lane.name} options`} onClose={() => setMenu(null)} />}
 
       <div data-board-scroll="y" className="board-a-body scroll">
         {notes.length === 0 ? (
-          <button type="button" onClick={() => onNewNote(lane)} className="board-empty">
+          <button type="button" onClick={() => handlers.onNewNote(lane.id)} className="board-empty">
             <span className="text-[13px] text-ink-3">
-              {isDropOver ? `Release to move it to ${laneName(lane)}.` : `Nothing in ${laneName(lane)}.`}
+              {isDropOver ? `Release to move it to ${lane.name}.` : `Nothing in ${lane.name}.`}
             </span>
             <span className="mt-1 text-[12px] text-ink-4">Drag a note here, or press +</span>
           </button>
