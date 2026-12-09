@@ -44,9 +44,9 @@
       }
       /* No tap flash. Shadows and focus outlines are each design's own: the modern design resets
          them and opts in per component (modern.css), the classic one resets them in globals.css. */
-      html:not([data-design="markdown"]) *,
-      html:not([data-design="markdown"]) *::before,
-      html:not([data-design="markdown"]) *::after {
+      *,
+      *::before,
+      *::after {
         -webkit-tap-highlight-color: transparent !important;
       }
     </style>

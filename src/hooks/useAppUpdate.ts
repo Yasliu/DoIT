@@ -80,7 +80,7 @@ const reasonOf = (err: unknown) =>
   (typeof err === "string" ? err : (err as { message?: string } | null)?.message) || "The update failed. Try again in a moment.";
 
 /**
- * Everything about updating DoIT, for either design to draw: the background check, Settings' "Check
+ * Everything about updating DoIT, for the UI to draw: the background check, Settings' "Check
  * for updates" (`doit:check-updates`, answered through `notify`), download, install and restart,
  * and the "What's new" after an update (`doit:show-release-log` opens it).
  */

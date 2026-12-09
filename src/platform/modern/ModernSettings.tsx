@@ -25,7 +25,6 @@ import { cx } from "../../lib/text";
 import {
   applyPerformanceProfile,
   applyThemeSettings,
-  designIsOptional,
   formatDeviceProfileHint,
   isLinux,
   normalizePerformanceMode,
@@ -34,7 +33,6 @@ import {
   resolveLowEnd,
   type PerfMode,
 } from "..";
-import { useMarkdownFlag } from "../DesignSwitch";
 import {
   APPEARANCES,
   type Appearance,
@@ -179,7 +177,6 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
   const [profile, setProfile] = useState<DeviceProfile | null>(null);
   const [mcpInfo, setMcpInfo] = useState<McpSetupInfo | null>(null);
   const [copiedAgent, setCopiedAgent] = useState<string | null>(null);
-  const markdownFlag = useMarkdownFlag();
 
   useEffect(() => {
     void tauriApi.getSettings().then((res) => {
@@ -725,33 +722,6 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
             </div>
           </div>
         </Section>
-
-        {designIsOptional && (
-          <Section title="Experimental">
-            <Row
-              label={
-                <span className="flex items-center gap-2">
-                  ILOVEMARKDOWN
-                  <span className="rounded-full border border-[color-mix(in_oklab,var(--l-error)_40%,transparent)] bg-[color-mix(in_oklab,var(--l-error)_10%,transparent)] px-1.5 text-[10.5px] font-semibold leading-[16px] text-[var(--l-error)]">
-                    May break
-                  </span>
-                </span>
-              }
-              hint={
-                markdownFlag.pending
-                  ? "Restart DoIT to switch."
-                  : "A monospace look, with figures you can put in notes. Takes effect after a restart."
-              }
-            >
-              {markdownFlag.pending && (
-                <button type="button" className="btn" data-variant="primary" onClick={markdownFlag.restart}>
-                  Restart now
-                </button>
-              )}
-              <Switch label="ILOVEMARKDOWN" on={markdownFlag.on} onChange={markdownFlag.set} />
-            </Row>
-          </Section>
-        )}
 
         <Section title="About">
           <Row label={`DoIT ${version}`} hint="Updates are checked in the background.">

@@ -90,8 +90,6 @@ export interface PillLook {
   border_width: number;
   text: [number, number, number, number];
   letter_spacing: number;
-  /** Dash and gap lengths for a dotted edge; a solid edge when absent. */
-  dash?: [number, number];
 }
 
 /** A newer release a check found: `notes` is its release notes, in Markdown. */
@@ -170,8 +168,6 @@ export interface AppSettings {
   glass?: boolean;
   /** Modern design only: near-square corners and hairline edges. */
   boxy?: boolean;
-  /** "markdown" turns on the ILOVEMARKDOWN feature flag; anything else is the default design. */
-  design?: "classic" | "modern" | "markdown";
   /** Gentle daily toast summary when tasks are due today or overdue. */
   due_reminders?: boolean;
   /** Low-end GPU/VRAM optimization override: "auto", "low", or "high". */

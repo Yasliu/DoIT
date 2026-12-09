@@ -25,7 +25,6 @@ import {
   setMarkdownBaseDir,
   settleImageBlocks,
 } from "./format";
-import { enableFigureBlocks } from "../markdown/figures";
 import { densityOf, plainPreview, previewLine } from "./text";
 
 const image = (attrs: Record<string, string>) => ({ getAttribute: (name: string) => attrs[name] ?? null }) as unknown as HTMLImageElement;
@@ -427,21 +426,13 @@ describe("list nesting and moving lines", () => {
   });
 });
 
-describe("figure blocks", () => {
-  enableFigureBlocks();
-  const note = ["Before", '::graph-check{title="launch"}', "- [x] write notes", "- [ ] ship", "::", "- [ ] my own task"].join("\n");
-
-  it("survive the editor unchanged, drawn as one block", () => {
+describe("a `::tag … ::` block left by the old figure feature", () => {
+  it("shows as its own lines and survives the editor unchanged", () => {
+    const note = ["Before", '::graph-check{title="launch"}', "- [x] write notes", "::", "After"].join("\n");
     const editor = document.createElement("div");
     editor.innerHTML = markdownToHtml(note);
-    expect(editor.querySelectorAll(".md-figure")).toHaveLength(1);
+    expect(editor.textContent).toContain('::graph-check{title="launch"}');
     expect(htmlToMarkdown(editor)).toBe(note);
-  });
-
-  it("keep their checkboxes out of the card's task map", () => {
-    const content = markdownToContent(note, [], () => Math.random().toString(36));
-    const own = content.find((item) => item.text === "my own task")!;
-    expect(previewMarkup(content).taskIds).toEqual([own.id]);
   });
 });
 

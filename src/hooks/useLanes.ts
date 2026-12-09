@@ -28,7 +28,7 @@ export interface LaneActions {
 }
 
 /**
- * The Board's lanes, shared by both designs: the list kept in settings, plus any lane a note names
+ * The Board's lanes: the list kept in settings, plus any lane a note names
  * that the list doesn't know yet. A change saves the whole list, lanes found on notes included.
  */
 export function useLanes(notes: readonly NoteItem[]): LaneActions {

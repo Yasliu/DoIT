@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { NoteItem } from "../api/tauriBridge";
 import type { LaneActions } from "../hooks/useLanes";
 import { resolveLanes } from "../lib/boardLanes";
-import { BoardView as MarkdownBoardView } from "../markdown/canvas/BoardView";
 import { BoardView } from "./BoardView";
 
 const note = (id: string, lane?: string): NoteItem => ({
@@ -46,10 +45,8 @@ const pointer = (type: string, x: number) =>
     clientY: 10,
   });
 
-describe.each([
-  ["modern", BoardView],
-  ["ILOVEMARKDOWN", MarkdownBoardView],
-])("the %s Board's drag", (_design, View) => {
+describe("the Board's drag", () => {
+  const View = BoardView;
   // WebKitGTK restyles the whole page when a window pointer listener comes or goes, or when an
   // inherited style changes on <body>: a drop at 312 cards took 167 ms instead of 37 ms.
   it("moves the note to the lane it is dropped on, adding no window listener and no <body> cursor", () => {

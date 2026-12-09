@@ -1,21 +1,17 @@
 /**
  * Dev builds in a plain browser only: stands in for the Rust backend with a fixed dataset, so the UI
  * can be checked against demo and worst-case data without a Tauri build. `?data=` picks the dataset
- * (demo, worst, empty, one, huge) and `?design=` the design (modern, markdown). Imported first in `main.tsx`,
- * because the design is read from storage the moment `platform` loads.
+ * (demo, worst, empty, one, huge). Imported first in `main.tsx`, because some modules call the
+ * backend the moment they load.
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { DATASETS, dataset, type DatasetName } from "./fixtures";
 
-const DESIGN_CACHE_KEY = "doit.design"; // platform/index.ts
-
 function install() {
   const params = new URLSearchParams(window.location.search);
   const name: DatasetName = DATASETS.find((d) => d === params.get("data")) ?? "demo";
-  const design = params.get("design") === "markdown" ? "markdown" : "modern";
-  localStorage.setItem(DESIGN_CACHE_KEY, design);
   localStorage.removeItem("doit.settings");
-  // `?glass=1` starts with the default design's Glass look on (a setting, so it goes where the bridge
+  // `?glass=1` starts with the Glass look on (a setting, so it goes where the bridge
   // keeps settings in a browser).
   const palette = params.get("palette");
   const appearance = params.get("appearance");

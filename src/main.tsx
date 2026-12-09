@@ -1,10 +1,13 @@
-// Dev in a plain browser only (see the module); first, because `platform` reads the design on load.
+// Dev in a plain browser only (see the module); first, so its stand-in backend answers every call.
 import "./dev/preview";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { MotionConfig } from "motion/react";
-import { isMarkdown, markPlatform, pick } from "./platform";
-import { reportPillLook } from "./platform/pillLook";
+import "./styles/globals.css";
+import "./platform/modern/modern.css";
+import App from "./App";
+import { TrayCompanion } from "./components/TrayCompanion";
+import { markPlatform } from "./platform";
 import { listenZoomWheel } from "./lib/zoomWheel";
 
 markPlatform();
@@ -31,20 +34,9 @@ if (rootEl) {
 
 const isTrayWindow = window.location.search.includes("window=tray");
 
-// One design per run: each module brings its own styles, so the other's never reach the page.
-// One loader per design: an if/else or ternary over two imports gets merged into one preload with
-// a single (wrong) stylesheet, so they stay separate functions.
-const designs = {
-  markdown: () => import("./markdown"),
-  modern: () => import("./defaultDesign"),
-};
-
-void designs[isMarkdown ? "markdown" : "modern"]().then(({ Canvas, Dock }) => {
-  if ("__TAURI_INTERNALS__" in window) reportPillLook();
-  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-    <React.StrictMode>
-      {/* The modern design honours the system's reduced-motion setting for spring animations too. */}
-      <MotionConfig reducedMotion={pick("never", "user")}>{isTrayWindow ? <Dock /> : <Canvas />}</MotionConfig>
-    </React.StrictMode>,
-  );
-});
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+  <React.StrictMode>
+    {/* Spring animations honour the system's reduced-motion setting too. */}
+    <MotionConfig reducedMotion="user">{isTrayWindow ? <TrayCompanion /> : <App />}</MotionConfig>
+  </React.StrictMode>,
+);
