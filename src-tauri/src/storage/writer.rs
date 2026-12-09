@@ -62,6 +62,12 @@ impl SelfWriteTracker {
         self.record(path, FileStamp::of(path));
     }
 
+    /// DoIT did not write `path` after all (its save was refused): changes to it are someone else's.
+    pub fn forget(&self, path: &Path) {
+        let key = normalize_watch_key(path);
+        self.recent.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    }
+
     fn record(&self, path: &Path, stamp: Option<FileStamp>) {
         let key = normalize_watch_key(path);
         let now = Instant::now();
@@ -284,6 +290,12 @@ fn apply(
                         .get(&job.id)
                         .is_some_and(|v| v == &disk_ver);
                     if disk_ver != *expected && !matches_last_self {
+                        // Nothing gets written, so the watcher must see the next outside edit of
+                        // these files for what it is, not take it for this save.
+                        tracker.forget(path);
+                        if let Some(old) = &job.on_disk {
+                            tracker.forget(old);
+                        }
                         let handler = on_conflict.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         if let (Some(handler), Some(attempted)) = (handler, job.attempted.take()) {
                             handler(job.id.clone(), existing.to_path_buf(), attempted);
@@ -358,10 +370,11 @@ fn write_atomically(path: &Path, content: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use crate::models::{content_version, NoteItem};
 
-    use super::NoteWriter;
+    use super::{NoteWriter, SelfWriteTracker};
 
     fn sample_note(id: &str) -> NoteItem {
         let mut n = NoteItem::from_file("v1", "Work - Plan - 2026-12-08 - 0", "md", 10);
@@ -414,7 +427,8 @@ mod tests {
 
         let conflicts = Arc::new(Mutex::new(Vec::<String>::new()));
         let captured = conflicts.clone();
-        let writer = NoteWriter::new();
+        let tracker = SelfWriteTracker::default();
+        let writer = NoteWriter::new_with_tracker(tracker.clone());
         writer.set_conflict_handler(Arc::new(move |id, _, _| {
             captured.lock().unwrap().push(id);
         }));
@@ -431,6 +445,8 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "outside edit");
         assert_eq!(&*conflicts.lock().unwrap(), &["n1"]);
+        // The refused save wrote nothing, so the next outside edit of the file is not taken for DoIT's.
+        assert!(!tracker.was_self_written(&path, Duration::from_secs(3)));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
