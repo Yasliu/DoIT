@@ -85,7 +85,7 @@ Drop any `.md` or `.txt` files into your note repository folder, hit **Sync Repo
 
 ## Connect an agent
 
-From DoIT 1.2.7, an AI agent such as Claude Code, Codex, Cursor or Antigravity can work with your notes: find and read them, list what's due, add notes and tasks, tick tasks off, and move a note between the Board's lanes. It never rewrites what you wrote, moves a note to another shelf, settles a note or deletes anything.
+From DoIT 1.2.7, an AI agent such as Claude Code, Codex, Cursor or Antigravity can work with your notes: find and read them, list what's due, add notes and tasks, tick tasks off, move a note between the Board's lanes, and make or delete shelves. Deleting a shelf works as it does in DoIT: its notes move to Uncategorized. An agent never rewrites what you wrote, settles a note or deletes one.
 
 Open **Settings → Agents** for the command to give each agent, with this install's path filled in. Add `--read-only` after `mcp` to let an agent read but not write. Your agent asks before using DoIT until you allow it there, and after DoIT updates you reconnect it in your agent (`/mcp` in Claude Code).
 

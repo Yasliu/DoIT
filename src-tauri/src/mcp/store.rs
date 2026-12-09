@@ -1,8 +1,9 @@
 //! Disk-direct note and shelf access for `doit mcp`.
 //!
-//! Never constructs `StorageManager`, never writes `settings.json`, `activity.json`, or trash,
-//! and never creates folders. Every tool call reads `settings.json` and the notes folder fresh from
-//! disk and edits existing files atomically in place.
+//! Never constructs `StorageManager`, never writes `activity.json` or trash, and never creates
+//! folders. `settings.json` is written only to change the shelf list (`create_shelf`,
+//! `delete_shelf`), keeping every other setting as it is. Every tool call reads `settings.json` and
+//! the notes folder fresh from disk and edits existing files atomically in place.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -18,7 +19,11 @@ use crate::models::{
     clean_yaml_scalar, compute_note_filename, content_version, parse_todo_line, AppSettings,
     ContentItem, GridCoordinates, NoteItem,
 };
-use crate::storage::{lanes, shelves::Shelves, StorageManager};
+use crate::storage::{
+    lanes,
+    shelves::{Shelves, UNCATEGORIZED},
+    StorageManager,
+};
 
 use super::tasks::{
     classify_due_date, compare_open_tasks, expand_natural_due_dates_in_text, extract_note_tags,
@@ -158,6 +163,21 @@ pub struct SetLaneResult {
     pub title: String,
     pub lane: String,
     pub previous_lane: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CreateShelfResult {
+    /// The shelf's name as stored; a shelf that already existed keeps its own spelling.
+    pub shelf: String,
+    /// False when a shelf by that name (in any case) was already there.
+    pub created: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeleteShelfResult {
+    pub shelf: String,
+    /// How many of its notes, settled ones included, now sit on Uncategorized.
+    pub moved_to_uncategorized: usize,
 }
 
 /// A lane given by an agent, as one of the workspace's lane ids; an unknown value lists them, so a
@@ -815,20 +835,7 @@ pub fn create_note(
     let ws = load_workspace(ctx)?;
     let chosen_shelf = match shelf.map(str::trim).filter(|s| !s.is_empty()) {
         None => "Uncategorized".to_string(),
-        Some(wanted) => ws
-            .shelves
-            .find(wanted)
-            .map(str::to_string)
-            .ok_or_else(|| {
-                let valid = ws
-                    .shelves
-                    .list()
-                    .iter()
-                    .map(|s| s.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("Unknown shelf \"{wanted}\". Available shelves: {valid}")
-            })?,
+        Some(wanted) => ws.shelves.find(wanted).map(str::to_string).ok_or_else(|| unknown_shelf(&ws, wanted))?,
     };
 
     let raw_body = body.unwrap_or("");
@@ -1145,6 +1152,120 @@ pub fn set_lane(ctx: &StoreContext, note_id: &str, lane: &str) -> Result<SetLane
     })
 }
 
+/// A shelf an agent named that doesn't exist, with the ones that do, so a typo never makes one.
+fn unknown_shelf(ws: &LoadedWorkspace, wanted: &str) -> String {
+    let valid = ws.shelves.list().iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
+    format!("Unknown shelf \"{wanted}\". Available shelves: {valid}")
+}
+
+/// Makes an empty shelf, as DoIT's New shelf does; one that already exists is left as it is.
+pub fn create_shelf(ctx: &StoreContext, name: &str) -> Result<CreateShelfResult, String> {
+    change_shelf_list(ctx, |shelves| {
+        let created = shelves.create(name)?;
+        let shelf = shelves.find(name).unwrap_or(name).trim().to_string();
+        Ok(CreateShelfResult { shelf, created })
+    })
+}
+
+/// Deletes a shelf as DoIT does: none of its notes is deleted, every one (settled ones too) goes to
+/// Uncategorized. A Markdown note gets `category: "Uncategorized"`, keeping its text and edit time;
+/// a text note, whose shelf is the first part of its file name, is renamed. The notes move first,
+/// so the shelf never leaves the list while a note still names it.
+pub fn delete_shelf(ctx: &StoreContext, name: &str) -> Result<DeleteShelfResult, String> {
+    let ws = load_workspace(ctx)?;
+    let shelf = ws.shelves.find(name.trim()).map(str::to_string).ok_or_else(|| unknown_shelf(&ws, name))?;
+    if shelf.eq_ignore_ascii_case(UNCATEGORIZED) {
+        return Err("Uncategorized always exists; it can't be deleted.".to_string());
+    }
+
+    let mut moved = 0;
+    for note in ws.notes.iter().filter(|n| n.category.eq_ignore_ascii_case(&shelf)) {
+        let Some(path) = ws.file_map.get(&note.id) else { continue };
+        if note_ext_of_path(path) == "txt" {
+            refile_text_note(path)?;
+        } else {
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("note").to_string();
+            modify_note_in_place(&ws.notes_dir, path, |raw| {
+                let current = NoteItem::from_file(raw, &stem, "md", modified_ms(path));
+                if !current.category.eq_ignore_ascii_case(&shelf) {
+                    return Ok((raw.to_string(), ()));
+                }
+                let line = format!("category: \"{UNCATEGORIZED}\"");
+                Ok((write_frontmatter_key(raw, "category", Some(line), current.last_edited), ()))
+            })?;
+        }
+        moved += 1;
+    }
+
+    change_shelf_list(ctx, |shelves| shelves.delete(&shelf))?;
+    Ok(DeleteShelfResult { shelf, moved_to_uncategorized: moved })
+}
+
+/// Files a text note on Uncategorized. Its shelf is its file name's first part ("Work - Plan -
+/// 2026-12-09 - 0.txt"), so that part is renamed, taking the next free number if the name is taken.
+fn refile_text_note(path: &Path) -> Result<(), String> {
+    let unreadable = || "A text note's file name could not be read.".to_string();
+    let name = path.file_name().and_then(|s| s.to_str()).ok_or_else(unreadable)?;
+    let (_, rest) = name.split_once(" - ").ok_or_else(unreadable)?;
+    let mut target = path.with_file_name(format!("{UNCATEGORIZED} - {rest}"));
+    if target.exists() {
+        // "Plan - 2026-12-09 - 0.settled.txt": the number before any settled mark goes up.
+        let stem = rest.strip_suffix(".txt").ok_or_else(unreadable)?;
+        let (core, mark) = match stem.strip_suffix(".settled") {
+            Some(core) => (core, ".settled"),
+            None => (stem, ""),
+        };
+        let (head, number) = core.rsplit_once(" - ").ok_or_else(unreadable)?;
+        let start: usize = number.trim().parse().map_err(|_| unreadable())?;
+        target = (start + 1..start + 1000)
+            .map(|n| path.with_file_name(format!("{UNCATEGORIZED} - {head} - {n}{mark}.txt")))
+            .find(|candidate| !candidate.exists())
+            .ok_or_else(|| "No free file name on Uncategorized for a text note.".to_string())?;
+    }
+    fs::rename(path, &target).map_err(|e| format!("Could not move a text note: {e}"))
+}
+
+/// Changes the shelf list in settings.json, keeping every other setting as it is on disk. DoIT,
+/// when it runs, takes the new list within a few seconds (`StorageManager::adopt_outside_shelves`).
+fn change_shelf_list<R>(ctx: &StoreContext, mut change: impl FnMut(&mut Shelves) -> Result<R, String>) -> Result<R, String> {
+    let unreadable = || "DoIT's settings could not be read; open DoIT once first.".to_string();
+    for _attempt in 0..3 {
+        let bytes = fs::read(&ctx.settings_path).map_err(|_| unreadable())?;
+        let start = content_version(&bytes);
+        let mut settings: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+        let mut shelves = load_workspace(ctx)?.shelves;
+        let before = shelves.clone();
+        let result = change(&mut shelves)?;
+        if shelves == before {
+            return Ok(result);
+        }
+        let fields = settings.as_object_mut().ok_or_else(unreadable)?;
+        fields.insert("shelves".to_string(), serde_json::to_value(shelves.list()).map_err(|e| e.to_string())?);
+        let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+
+        // Re-read right before replacing, so a setting DoIT saved meanwhile is never lost.
+        let latest = fs::read(&ctx.settings_path).map_err(|_| unreadable())?;
+        if content_version(&latest) != start {
+            continue;
+        }
+        let seq = MCP_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = ctx.settings_path.with_file_name(format!(".settings.doit-mcp-{}.{seq}.tmp", std::process::id()));
+        let mut file = File::create(&tmp).map_err(|e| format!("Could not write DoIT's settings: {e}"))?;
+        if let Err(e) = file.write_all(json.as_bytes()).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Could not write DoIT's settings: {e}"));
+        }
+        drop(file);
+        if let Err(e) = fs::rename(&tmp, &ctx.settings_path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Could not write DoIT's settings: {e}"));
+        }
+        return Ok(result);
+    }
+    Err("DoIT's settings kept changing; try again.".to_string())
+}
+
 fn modified_ms(path: &Path) -> i64 {
     fs::metadata(path)
         .and_then(|m| m.modified())
@@ -1161,21 +1282,25 @@ fn is_frontmatter_key(line: &LineSpan<'_>, key: &str) -> bool {
         .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key))
 }
 
-/// Rewrites a Markdown note's `lane:` lines, read as the parser reads them (key in any case, the
-/// last line wins): every one goes, and Doing or Done writes one where the last was, else at the
-/// end of the frontmatter. A note whose `last_edited` comes from its modified time (no valid key)
-/// gets `shown_last_edited` written, so the write doesn't move it to the top of "recent".
+/// Rewrites a Markdown note's `lane:` lines: a lane other than To do writes one, To do none.
 fn write_lane(raw: &str, lane: &str, shown_last_edited: i64) -> String {
+    write_frontmatter_key(raw, "lane", (lane != "todo").then(|| format!("lane: \"{lane}\"")), shown_last_edited)
+}
+
+/// Rewrites a Markdown note's `key:` lines, read as the parser reads them (key in any case, the
+/// last line wins): every one goes, and `line` (when given) is written where the last was, else at
+/// the end of the frontmatter. A note whose `last_edited` comes from its modified time (no valid
+/// key) gets `shown_last_edited` written, so the write doesn't move it to the top of "recent".
+fn write_frontmatter_key(raw: &str, key: &str, new_line: Option<String>, shown_last_edited: i64) -> String {
     let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-    let lane_line = (lane != "todo").then(|| format!("lane: \"{lane}\""));
     let spans = line_spans(raw);
     let Some((_, close_idx)) = frontmatter_range(&spans, "md") else {
-        let Some(lane_line) = lane_line else { return raw.to_string() };
+        let Some(new_line) = new_line else { return raw.to_string() };
         let (bom, rest) = match raw.strip_prefix('\u{feff}') {
             Some(stripped) => ("\u{feff}", stripped),
             None => ("", raw),
         };
-        return format!("{bom}---{eol}{lane_line}{eol}last_edited: {shown_last_edited}{eol}---{eol}{eol}{rest}");
+        return format!("{bom}---{eol}{new_line}{eol}last_edited: {shown_last_edited}{eol}---{eol}{eol}{rest}");
     };
 
     let fields = &spans[1..close_idx];
@@ -1186,18 +1311,18 @@ fn write_lane(raw: &str, lane: &str, shown_last_edited: i64) -> String {
         .and_then(|sp| sp.text.split_once(':'))
         .and_then(|(_, v)| clean_yaml_scalar(v).parse::<i64>().ok())
         .is_some_and(|n| n > 0);
-    let last_lane = fields.iter().rposition(|sp| is_frontmatter_key(sp, "lane"));
+    let last_match = fields.iter().rposition(|sp| is_frontmatter_key(sp, key));
 
     let mut out = String::with_capacity(raw.len() + 48);
     let mut cursor = 0;
     for (idx, sp) in fields.iter().enumerate() {
-        let is_lane = is_frontmatter_key(sp, "lane");
+        let is_key = is_frontmatter_key(sp, key);
         let is_stale_edit_time = !last_edited_is_valid && is_frontmatter_key(sp, "last_edited");
-        if !is_lane && !is_stale_edit_time {
+        if !is_key && !is_stale_edit_time {
             continue;
         }
         out.push_str(&raw[cursor..sp.byte_start]);
-        match (&lane_line, is_lane && Some(idx) == last_lane) {
+        match (&new_line, is_key && Some(idx) == last_match) {
             (Some(line), true) => {
                 out.push_str(line);
                 cursor = sp.byte_end;
@@ -1207,7 +1332,7 @@ fn write_lane(raw: &str, lane: &str, shown_last_edited: i64) -> String {
     }
     let close_at = spans[close_idx].byte_start;
     out.push_str(&raw[cursor..close_at]);
-    if let (Some(line), None) = (&lane_line, last_lane) {
+    if let (Some(line), None) = (&new_line, last_match) {
         out.push_str(&format!("{line}{eol}"));
     }
     if !last_edited_is_valid {

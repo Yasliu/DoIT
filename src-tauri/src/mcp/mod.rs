@@ -155,7 +155,10 @@ fn dispatch_tool_call(
     ctx: &StoreContext,
     today: chrono::NaiveDate,
 ) -> Value {
-    let write_tool = matches!(name, "create_note" | "add_task" | "complete_task" | "set_lane");
+    let write_tool = matches!(
+        name,
+        "create_note" | "add_task" | "complete_task" | "set_lane" | "create_shelf" | "delete_shelf"
+    );
     if read_only && write_tool {
         return jsonrpc_error(id, -32602, "Write tools are disabled in --read-only mode.", None);
     }
@@ -256,6 +259,17 @@ fn dispatch_tool_call(
                 Ok(res) => Ok(json!(res)),
                 Err(e) => Err(Ok(e)),
             }
+        }
+        "create_shelf" | "delete_shelf" => {
+            let Some(shelf) = args.get("name").and_then(Value::as_str) else {
+                return jsonrpc_error(id, -32602, "Missing required argument `name`.", None);
+            };
+            let done = if name == "create_shelf" {
+                store::create_shelf(ctx, shelf).map(|res| json!(res))
+            } else {
+                store::delete_shelf(ctx, shelf).map(|res| json!(res))
+            };
+            done.map_err(Ok)
         }
         _ => return jsonrpc_error(id, -32602, &format!("Unknown tool: {name}"), None),
     };
@@ -467,6 +481,44 @@ fn tool_definitions(read_only: bool) -> Vec<Value> {
                     "openWorldHint": false
                 }
             }),
+            json!({
+                "name": "create_shelf",
+                "title": "Create shelf",
+                "description": "Makes an empty shelf, for create_note to file notes on. A shelf that already exists (any case) is left as it is and reported with created: false. Names are at most 28 characters.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "description": "The new shelf's name." }
+                    },
+                    "required": ["name"],
+                    "additionalProperties": false
+                },
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                }
+            }),
+            json!({
+                "name": "delete_shelf",
+                "title": "Delete shelf",
+                "description": "Deletes a shelf the way DoIT does: none of its notes is deleted; every one, settled ones included, moves to Uncategorized, keeping its text and when it was last edited. Uncategorized itself can't be deleted. Ask the user before deleting a shelf that has notes.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "description": "The shelf's name, from list_shelves (any case)." }
+                    },
+                    "required": ["name"],
+                    "additionalProperties": false
+                },
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false,
+                    "openWorldHint": false
+                }
+            }),
         ]);
     }
 
@@ -540,6 +592,52 @@ mod tests {
     }
 
     #[test]
+    fn makes_and_deletes_shelves_and_a_deleted_shelf_sends_its_notes_to_uncategorized() {
+        let (ctx, dir) = temp_ctx("shelves");
+        let notes = dir.join("notes");
+        // A setting DoIT owns, which a shelf change must leave as it is.
+        let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&ctx.settings_path).unwrap()).unwrap();
+        saved["palette"] = json!("grove");
+        std::fs::write(&ctx.settings_path, serde_json::to_string_pretty(&saved).unwrap()).unwrap();
+
+        let made = tool(&ctx, false, "create_shelf", json!({ "name": "Product" }));
+        assert_eq!((made["shelf"].as_str(), made["created"].as_bool()), (Some("Product"), Some(true)));
+        assert_eq!(tool(&ctx, false, "create_shelf", json!({ "name": "product" }))["created"], false);
+        let shelves = tool(&ctx, false, "list_shelves", json!({}));
+        assert!(shelves["shelves"].as_array().unwrap().iter().any(|s| s["name"] == "Product"));
+
+        // On it: a note made by create_note, a Markdown note named only by its file, a text note
+        // (its shelf is its file name), and a settled one.
+        tool(&ctx, false, "create_note", json!({ "title": "Update request", "shelf": "Product" }));
+        std::fs::write(notes.join("Product - Loose - 2026-12-04 - 0.md"), "No frontmatter here").unwrap();
+        std::fs::write(notes.join("Product - Plain - 2026-12-04 - 0.txt"), "text body").unwrap();
+        std::fs::write(notes.join("Old.md"), "---\ntitle: Old\ncategory: Product\nis_settled: true\n---\nbody").unwrap();
+
+        let deleted = tool(&ctx, false, "delete_shelf", json!({ "name": "PRODUCT" }));
+        assert_eq!((deleted["shelf"].as_str(), deleted["moved_to_uncategorized"].as_u64()), (Some("Product"), Some(4)));
+
+        // Nothing was deleted: every note is on Uncategorized, with its title.
+        let listed = tool(&ctx, false, "list_notes", json!({ "include_settled": true }));
+        let mut on: Vec<(String, String)> = listed["notes"].as_array().unwrap().iter()
+            .map(|n| (n["title"].as_str().unwrap().to_string(), n["shelf"].as_str().unwrap().to_string()))
+            .collect();
+        on.sort();
+        let uncategorized = |t: &str| (t.to_string(), "Uncategorized".to_string());
+        assert_eq!(on, vec![uncategorized("Loose"), uncategorized("Old"), uncategorized("Plain"), uncategorized("Update request")]);
+        assert!(notes.join("Uncategorized - Plain - 2026-12-04 - 0.txt").is_file());
+
+        let after: Value = serde_json::from_str(&std::fs::read_to_string(&ctx.settings_path).unwrap()).unwrap();
+        assert_eq!(after["palette"], "grove");
+        assert!(after["shelves"].as_array().unwrap().iter().all(|s| s["name"] != "Product"));
+
+        assert_eq!(tool(&ctx, false, "delete_shelf", json!({ "name": "Uncategorized" }))["isError"], true);
+        let refused = call(&ctx, true, "tools/call", json!({ "name": "create_shelf", "arguments": { "name": "X" } }));
+        assert!(refused["error"].is_object());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn supports_dual_era_handshakes_and_read_only_mode() {
         let (ctx, dir) = temp_ctx("handshake");
         let legacy = call(&ctx, false, "initialize", json!({ "protocolVersion": "2025-11-25" }));
@@ -558,7 +656,7 @@ mod tests {
 
         let all_tools = call(&ctx, false, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().len();
         let ro_tools = call(&ctx, true, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().len();
-        assert_eq!(all_tools, 9);
+        assert_eq!(all_tools, 11);
         assert_eq!(ro_tools, 5);
 
         let denied = call(&ctx, true, "tools/call", json!({ "name": "create_note", "arguments": { "title": "X" } }));

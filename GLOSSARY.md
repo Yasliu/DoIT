@@ -103,5 +103,5 @@ _Avoid_: Theme (a theme is a set of colours within a design), skin
 ### Outside DoIT
 
 **Agent**:
-An AI assistant outside DoIT that the user connects so it can read their notes and add notes and tasks.
+An AI assistant outside DoIT that the user connects so it can read their notes, add notes and tasks, and make or delete shelves.
 _Avoid_: Bot, AI, integration
