@@ -97,7 +97,7 @@ _Avoid_: Drawer
 ### Appearance
 
 **Design**:
-The overall interface style: modern, the default, or ILOVEMARKDOWN, a monospace text-mode one the user can switch to. Classic is the original design modern replaced.
+The overall interface style: modern. Classic is the original design modern replaced.
 _Avoid_: Theme (a theme is a set of colours within a design), skin
 
 ### Outside DoIT

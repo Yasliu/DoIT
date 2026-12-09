@@ -7,23 +7,13 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
 
 - `src/`: React frontend. `api/tauriBridge.ts` is the only place that calls `invoke`; `hooks/`
   (`useWorkspace` owns app state, `useAppUpdate` the update check, download, install and "What's
-  new"; each design draws its own update control; `useLanes` the Board's lanes, shared by both
-  designs), `lib/` (pure helpers; `boardLanes` holds the lane rules). `main.tsx` loads one design per run:
-  `defaultDesign.ts` or, with the ILOVEMARKDOWN flag on, `markdown/`. Each brings its own styles.
-  - Default design: `App.tsx`, `components/`, `styles/globals.css`, and `platform/modern/` (the
-    modern look and the components it swaps in). The classic components are still in the tree but
-    unreachable. The Board is `components/BoardView.tsx`, with `OffBoardPanel` beside its lanes.
-  - `editor/`: the note editor; the default design renders it, ILOVEMARKDOWN shares its core
-    (`useNoteEditor`, `bodyReader`).
-  - `markdown/`: the ILOVEMARKDOWN design, a monospace text-mode UI. `ui/` holds every control and
-    its theme, `canvas/` the main window, `dock/` the dock panel, `editor/` its toolbar, body and
-    popovers, `figures/` the `::tag … ::` figure blocks notes can hold (`catalog` lists them;
-    `lib/format` reads and writes them only once `enableFigureBlocks` has run).
-  - `registry/default/`: the figure components (MIT, see `public/THIRD_PARTY_NOTICES.md`). Keep
-    edits small; `markdown/styles/figures.css` holds their tokens.
-  - `platform/`: the frontend's seam for OS and design. `isLinux` is for real OS behaviour only;
-    `design`/`isMarkdown` say which design runs, from the `design` setting (`"markdown"` turns the
-    flag on; Settings saves it and asks for a restart).
+  new"; `useLanes` the Board's lanes), `lib/` (pure helpers; `boardLanes` holds the lane rules).
+  `main.tsx` renders the canvas (`App.tsx`) or the dock (`components/TrayCompanion.tsx`).
+  - `components/`, `styles/globals.css`, and `platform/modern/` (the modern look and the
+    components it swaps in). The classic components are still in the tree but unreachable. The
+    Board is `components/BoardView.tsx`, with `OffBoardPanel` beside its lanes.
+  - `editor/`: the note editor (`useNoteEditor`, `bodyReader`, `NoteBody`).
+  - `platform/`: the frontend's seam for OS and design. `isLinux` is for real OS behaviour only.
 - `src-tauri/src/`: Rust backend.
   - `lib.rs`: app setup, tray icon, window events, command registration.
   - `models.rs`: data types shared with the frontend over IPC.
@@ -52,10 +42,7 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
 
 - No `#[cfg(windows)]` outside `platform/`. A new OS behaviour is a new function in `platform/mod.rs`
   with an implementation in each adapter.
-- The default design must not change with ILOVEMARKDOWN work: that design lives in `src/markdown`
-  with its own stylesheet, and shared code (`editor/`, `lib/`, `hooks/`, `api/`) stays
-  design-neutral. Components read OS and design only from `src/platform`. Both designs share the
-  `palette` and `appearance` settings (ILOVEMARKDOWN stores accents as the default palette ids).
+- Components read the OS only from `src/platform`.
 - Preview another OS's UI in dev: `localStorage["doit.dev-platform"] = "windows"`, then reload.
 - New IPC command: add it to the matching `commands/` file, register it in `lib.rs`, and wrap it
   in `src/api/tauriBridge.ts`.
