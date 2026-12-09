@@ -23,6 +23,7 @@ import {
   previewMarkup,
   scrollCaretIntoView,
   setMarkdownBaseDir,
+  setTaskLinePriority,
   settleImageBlocks,
 } from "./format";
 import { densityOf, plainPreview, previewLine } from "./text";
@@ -423,6 +424,25 @@ describe("list nesting and moving lines", () => {
     expect(leadingHtml).toContain('data-widths="240,120"');
 
     editor.remove();
+  });
+});
+
+describe("setting a task's priority from the editor", () => {
+  it("writes one mark at the end of the line, swaps it, and removes it for normal", () => {
+    const editor = document.createElement("div");
+    editor.innerHTML = markdownToHtml("- [ ] Ship it @2026-12-10");
+    const task = editor.querySelector<HTMLElement>(".md-task")!;
+
+    setTaskLinePriority(task, "high");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship it @2026-12-10 !high");
+    expect(task.getAttribute("data-prio")).toBe("high");
+
+    setTaskLinePriority(task, "low");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship it @2026-12-10 !low");
+
+    setTaskLinePriority(task, "normal");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship it @2026-12-10");
+    expect(task.hasAttribute("data-prio")).toBe(false);
   });
 });
 

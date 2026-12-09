@@ -13,7 +13,7 @@ import {
   parseDateKey,
   resolveNaturalDateToken,
 } from "./taskDates";
-import { extractTaskPriority, PRIORITY_EXACT_RE, PRIORITY_TOKEN_FIRST_RE, PRIORITY_TOKEN_RE } from "./taskPriority";
+import { extractTaskPriority, PRIORITY_EXACT_RE, PRIORITY_TOKEN_FIRST_RE, PRIORITY_TOKEN_RE, type TaskPriority } from "./taskPriority";
 
 /**
  * Renders inline markdown bold and italic formatting without raw asterisks.
@@ -3633,6 +3633,30 @@ export function setCurrentTaskDueDate(
     sel.addRange(r);
   }
   return true;
+}
+
+/** Sets the `!high` or `!low` mark at the end of the task line `block`, or removes it for normal. */
+export function setTaskLinePriority(block: HTMLElement, priority: TaskPriority): void {
+  const existing = block.querySelector<HTMLElement>("span.md-prio");
+  if (existing) {
+    const prev = existing.previousSibling;
+    if (prev && prev.nodeType === Node.TEXT_NODE && prev.textContent?.endsWith(" ")) {
+      prev.textContent = prev.textContent.slice(0, -1);
+    }
+    existing.remove();
+  }
+  if (priority !== "normal") {
+    const trailingBr = block.lastElementChild?.tagName === "BR" ? block.lastElementChild : null;
+    const put = (node: Node) => (trailingBr ? trailingBr.before(node) : block.appendChild(node));
+    const visibleText = (block.textContent || "").replace(/​/g, "");
+    if (visibleText.length > 0 && !/\s$/.test(visibleText)) put(document.createTextNode(" "));
+    const chip = document.createElement("span");
+    chip.className = "md-prio";
+    chip.setAttribute("data-prio", priority);
+    chip.textContent = `!${priority}`;
+    put(chip);
+  }
+  syncTaskPriorityAttrs(block);
 }
 
 /** Click on a rendered checkbox flips `- [ ]` <-> `- [x]` on that line only. Returns true when handled. */
