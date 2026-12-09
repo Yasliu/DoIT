@@ -7,11 +7,12 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
 
 - `src/`: React frontend. `api/tauriBridge.ts` is the only place that calls `invoke`; `hooks/`
   (`useWorkspace` owns app state, `useAppUpdate` the update check, download, install and "What's
-  new"; each design draws its own update control), `lib/` (pure helpers). `main.tsx` loads one design per run:
+  new"; each design draws its own update control; `useLanes` the Board's lanes, shared by both
+  designs), `lib/` (pure helpers; `boardLanes` holds the lane rules). `main.tsx` loads one design per run:
   `defaultDesign.ts` or, with the ILOVEMARKDOWN flag on, `markdown/`. Each brings its own styles.
   - Default design: `App.tsx`, `components/`, `styles/globals.css`, and `platform/modern/` (the
     modern look and the components it swaps in). The classic components are still in the tree but
-    unreachable.
+    unreachable. The Board is `components/BoardView.tsx`, with `OffBoardPanel` beside its lanes.
   - `editor/`: the note editor; the default design renders it, ILOVEMARKDOWN shares its core
     (`useNoteEditor`, `bodyReader`).
   - `markdown/`: the ILOVEMARKDOWN design, a monospace text-mode UI. `ui/` holds every control and
@@ -27,7 +28,10 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
   - `lib.rs`: app setup, tray icon, window events, command registration.
   - `models.rs`: data types shared with the frontend over IPC.
   - `storage/`: `StorageManager` (notes and settings on disk), `shelves` (the ordered shelf list),
-    `writer` (one thread writes note files in edit order), `attachments` (images beside the notes).
+    `lanes` (the Board's lanes), `writer` (one thread writes note files in edit order), `attachments`
+    (images beside the notes).
+  - `mcp/`: the local MCP server agents connect to: `store` reads and writes the notes folder
+    without the app, `tasks` parses task lines.
   - `commands/`: every `#[tauri::command]`, grouped as `notes`, `files`, `settings`, `window`.
     Keep them thin and delegate.
   - `updates.rs`: downloads an update and keeps it, then installs it when the user restarts
@@ -58,6 +62,8 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
 - Preview builds (`src-tauri/tauri.preview.conf.json` plus `DOIT_PREVIEW=1`) must never reach the
   updater or the Microsoft Store: no signing key, no updater files, no MSI. They are a separate app
   with their own data.
+- Lane rules live in `src/lib/boardLanes.ts` and `src-tauri/src/storage/lanes.rs`; change both
+  together.
 - Task tokens (due date, tags, priority, date words) and Overview task ordering are parsed in
   `src/lib/` and in `src-tauri/src/mcp/tasks.rs`; any rule change must update both implementations
   and `src/lib/taskTokens.fixture.json` in the same PR.
