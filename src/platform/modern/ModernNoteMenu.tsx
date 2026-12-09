@@ -60,7 +60,7 @@ export function ModernNoteMenu({
   onSelectLane,
 }: ModernNoteMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
-  useReturnFocus();
+  const refocus = useReturnFocus();
 
   useEffect(() => {
     menuRef.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
@@ -80,7 +80,9 @@ export function ModernNoteMenu({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  // Focus goes back to the note first, so a dialog a pick opens (Move to…, Delete) gives it back there.
   const run = (fn: () => void) => () => {
+    refocus();
     onClose();
     fn();
   };

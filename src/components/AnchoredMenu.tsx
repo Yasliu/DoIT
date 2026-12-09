@@ -48,7 +48,7 @@ export function AnchoredMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  useReturnFocus();
+  const refocus = useReturnFocus();
 
   // Once, on open: a parent that renders again while the menu is open must not move focus in it.
   useEffect(() => {
@@ -103,6 +103,8 @@ export function AnchoredMenu({
               className={cx("ui-menu-item", it.danger && "ui-menu-danger", it.disabled && "board-menu-disabled")}
               onClick={() => {
                 if (it.disabled) return;
+                // Back on the menu's button first, so a dialog this opens gives focus back there.
+                refocus();
                 onClose();
                 it.onSelect();
               }}
