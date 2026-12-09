@@ -312,7 +312,7 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <LayoutToggle value="board" onChange={props.onLayoutChange} />
-            <button type="button" onClick={() => props.onNewNote()} className="btn" data-slot="header-action">
+            <button type="button" onClick={() => props.onNewNote()} className="btn" data-slot="header-action" data-variant="primary">
               <PlusIcon size={14} />
               <span>New note</span>
             </button>

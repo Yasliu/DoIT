@@ -957,7 +957,8 @@ html[data-design="modern"] .ui-pill-count {
   font-variant-numeric: tabular-nums;
 }
 
-/* The canvas header's New note: a quiet raised control beside the pills, not an accent block. */
+/* The canvas header's controls: quiet raised buttons beside the pills. New note, the one way to
+   make a note on screen, takes the palette's accent. */
 html[data-design="modern"] .btn[data-slot="header-action"] {
   height: 30px;
   padding: 0 10px;
@@ -980,6 +981,17 @@ html[data-design="modern"] .btn[data-slot="header-action"]:hover {
 }
 html[data-design="modern"][data-appearance="dark"] .btn[data-slot="header-action"] {
   background-color: var(--l-surface-raised);
+}
+html[data-design="modern"] .btn[data-slot="header-action"][data-variant="primary"] {
+  background-color: var(--l-accent);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--l-accent) 80%, var(--l-text)),
+    0 1px 2px rgb(0 0 0 / 0.08);
+  color: var(--l-accent-foreground);
+}
+html[data-design="modern"] .btn[data-slot="header-action"][data-variant="primary"]:hover {
+  background-color: color-mix(in oklab, var(--l-accent) 88%, var(--l-text));
+  color: var(--l-accent-foreground);
 }
 html[data-design="modern"] :is(.md-tbl th, .md-tbl td) {
   border-color: var(--l-border);
@@ -1935,7 +1947,7 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
 .ui-sidebar-header {
   gap: 6px;
 }
-/* Quiet, like the rows under them: the canvas header already has the primary New note button. */
+/* New shelf: quiet, like the rows under it. New note lives in the canvas header. */
 .ui-create {
   display: flex;
   flex: 1;

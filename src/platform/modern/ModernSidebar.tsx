@@ -8,7 +8,6 @@ import {
   HashIcon as Hash,
   DotsThreeIcon as MoreHorizontal,
   GearIcon as Settings,
-  NotePencilIcon as SquarePen,
   TrashIcon as Trash2,
 } from "@phosphor-icons/react";
 import { Mark } from "../../components/Mark";
@@ -42,7 +41,6 @@ interface ModernSidebarProps {
   onOpenTrash?: () => void;
   onSelect: (shelf: string | null) => void;
   onSelectTag?: (tag: string | null) => void;
-  onNewNote: () => void;
   onNewShelf: () => void;
   onOpenSettings: () => void;
   onShelfMenu: (event: React.MouseEvent, shelf: string) => void;
@@ -157,10 +155,6 @@ export const ModernSidebar = memo(function ModernSidebar(props: ModernSidebarPro
       </div>
 
       <div className="ui-sidebar-header">
-        <button type="button" className="ui-create" onClick={props.onNewNote} title="New note (Ctrl N)" aria-label="New note">
-          <SquarePen size={14} />
-          {open && <span>New note</span>}
-        </button>
         <button type="button" className="ui-create" onClick={props.onNewShelf} title="New shelf" aria-label="New shelf">
           <FolderPlus size={14} />
           {open && <span>New shelf</span>}

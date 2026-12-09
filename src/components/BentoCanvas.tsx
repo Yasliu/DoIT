@@ -472,7 +472,7 @@ export const BentoCanvas = React.memo(function BentoCanvas({
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {onLayoutChange && <LayoutToggle value="shelf" onChange={onLayoutChange} />}
-              <button type="button" onClick={() => onNewNote()} className="btn" data-slot="header-action">
+              <button type="button" onClick={() => onNewNote()} className="btn" data-slot="header-action" data-variant="primary">
                 <Plus size={14} />
                 <span>New note</span>
               </button>
