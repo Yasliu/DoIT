@@ -3091,12 +3091,6 @@ html[data-design="modern"] .board-off-problem {
   font-size: 12px;
   color: var(--l-error-foreground);
 }
-html[data-design="modern"] .board-off-hint {
-  margin-top: auto;
-  color: var(--color-ink-4);
-  font-size: 12px;
-  line-height: 1.4;
-}
 html[data-design="modern"] .board-menu-group {
   display: flex;
   flex-direction: column;

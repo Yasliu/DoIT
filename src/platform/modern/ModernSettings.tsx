@@ -538,7 +538,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
         {agentCmds && (
           <Section title="Agents">
             <div className="px-4 py-3 text-[12px] leading-[18px] text-ink-3">
-              Let Claude Code, Codex, Cursor or Antigravity read your notes and add notes and tasks.
+              Let an agent read your notes and add notes and tasks.
             </div>
             {mcpInfo?.available === false && mcpInfo.unavailable_reason ? (
               <div className="border-t border-[var(--l-border)] px-4 py-3 text-[12px] text-ink-2">
@@ -589,7 +589,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
                 </Row>
                 <Row
                   label="Cursor"
-                  hint="Installs into Cursor, or copies the ~/.cursor/mcp.json snippet."
+                  hint="The JSON goes in ~/.cursor/mcp.json."
                 >
                   <button
                     type="button"
@@ -617,7 +617,6 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
                     For reading only, add <code className="font-mono text-ink-2">--read-only</code> after{" "}
                     <code className="font-mono text-ink-2">mcp</code>.
                   </p>
-                  <p>Your agent asks before using DoIT until you allow it there.</p>
                   <p>
                     After DoIT updates, reconnect it in your agent (
                     <code className="font-mono text-ink-2">/mcp</code> in Claude Code).

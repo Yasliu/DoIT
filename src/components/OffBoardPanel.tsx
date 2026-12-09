@@ -93,7 +93,6 @@ export function OffBoardPanel({ lanes, counts, dropOver, dropLane, onShow, onSho
         )}
         {naming && problem && <p className="board-off-problem">{problem}</p>}
       </div>
-      <p className="board-off-hint">Drop a note on a lane to move it there. Click a lane to put it on the board.</p>
       {menu && (
         <AnchoredMenu
           anchor={menu}
