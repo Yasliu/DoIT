@@ -1767,6 +1767,14 @@ html[data-design="modern"] [data-slot="dock-panel"] > div:first-of-type {
   height: 32px;
   padding-inline: 6px 0;
 }
+/* The dock's one solid button, sized to its 32 px top bar. */
+html[data-design="modern"] .btn[data-slot="dock-new"] {
+  height: 28px;
+  margin-inline: 2px 4px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 12.5px;
+}
 html[data-design="modern"] :is([data-slot="dock-canvas"], [data-slot="dock-close"]) {
   width: 28px;
   height: 28px;

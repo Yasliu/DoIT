@@ -14,7 +14,6 @@ import {
   CaretDownIcon as ChevronDown,
   MarkdownLogoIcon as MarkdownLogo,
   MinusIcon as Minus,
-  NotePencilIcon as SquarePen,
   PlusIcon as Plus,
   TextAlignLeftIcon as PlainText,
   MagnifyingGlassIcon as Search,
@@ -652,7 +651,7 @@ export function TrayCompanion() {
         {/* 1. Fluid permanent top bar: Hold and drag to move, click to toggle minimize */}
         <div
           onPointerDown={handleTopBarPointerDown}
-          title="Tap to toggle minimize | Hold and drag to move"
+          title="Drag to move. Click to close to the pill."
           className="flex h-6 w-full shrink-0 items-center justify-between px-1 select-none cursor-pointer group/topbar scale-100 overflow-hidden"
         >
           <div className="flex items-center gap-2 pointer-events-none min-w-0 overflow-hidden h-full whitespace-nowrap">
@@ -701,15 +700,11 @@ export function TrayCompanion() {
                 >
                   <CalendarDays size={14.5} />
                 </button>
-                <button type="button" onClick={handleCreate} className="ui-icon-button size-7!" title="New note" aria-label="New note">
-                  <SquarePen size={15} />
+                <button type="button" onClick={handleCreate} className="btn" data-variant="primary" data-slot="dock-new">
+                  <Plus size={13} weight="bold" />
+                  New note
                 </button>
               </>
-            )}
-            {isModern && (
-              <button type="button" onClick={() => toggleMinimize()} className="ui-icon-button size-7!" title="Minimize to the pill" aria-label="Minimize">
-                <Minus size={15} />
-              </button>
             )}
             {(
               <button
@@ -736,8 +731,8 @@ export function TrayCompanion() {
                 closeTray();
               }}
               className="grid size-5 place-items-center rounded text-white/50 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-              title="Hide to System Tray (✕)"
-              aria-label="Hide to System Tray"
+              title="Close to the pill"
+              aria-label="Close to the pill"
             >
               <X size={12} />
             </button>
