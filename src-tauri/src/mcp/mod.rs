@@ -616,6 +616,18 @@ mod tests {
         }));
         assert_eq!(done_res["completed"], true);
 
+        // Ticking it again writes nothing: the app would otherwise see new bytes for the same note.
+        let ticked_at = tool(&ctx, false, "read_note", json!({ "note_id": note_id }))["last_edited"].as_i64().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let again = tool(&ctx, false, "complete_task", json!({
+            "note_id": note_id,
+            "task": done_res["task"].as_str().unwrap(),
+            "completed": true
+        }));
+        assert_eq!(again["completed"], true);
+        let reread = tool(&ctx, false, "read_note", json!({ "note_id": note_id }));
+        assert_eq!(reread["last_edited"].as_i64().unwrap(), ticked_at);
+
         // set_lane moves note to doing WITHOUT changing last_edited, refuses txt & settled notes.
         let before_edit = tool(&ctx, false, "read_note", json!({ "note_id": note_id }))["last_edited"]
             .as_i64()

@@ -148,6 +148,7 @@ fn run_loop(app: AppHandle) {
             if !payload.added.is_empty()
                 || !payload.updated.is_empty()
                 || !payload.removed_ids.is_empty()
+                || !payload.versions.is_empty()
             {
                 let _ = app.emit("workspace-external-sync", &payload);
             }

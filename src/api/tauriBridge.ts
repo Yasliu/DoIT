@@ -222,6 +222,8 @@ export interface ExternalSyncPayload {
   added: NoteItem[];
   updated: NoteItem[];
   removed_ids: string[];
+  /** Files that changed on disk while their notes stayed the same: only the version to save against moves. */
+  versions?: { id: string; file_version: string | null }[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

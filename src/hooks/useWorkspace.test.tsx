@@ -225,3 +225,31 @@ it("a lane move takes only the lane from the backend, keeping a change whose sav
 
   expect(workspace.notes.find((n) => n.id === "n5")).toMatchObject({ format: "txt", lane: undefined, file_version: "v2" });
 });
+
+it("saves against the new version when a note's file changed on disk but the note did not", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const note = { id: "n9", title: "Shipped", content: [], category: "Work", last_edited: 1, file_version: "v1" } as unknown as NoteItem;
+  api.getNotes.mockResolvedValue([note]);
+  let workspace!: Workspace;
+  const Probe = () => {
+    workspace = useWorkspace();
+    return null;
+  };
+  await act(async () => createRoot(document.createElement("div")).render(<Probe />));
+  vi.useFakeTimers();
+
+  const sync = (file_version: string) =>
+    act(() => handlers.get("workspace-external-sync")?.({ payload: { added: [], updated: [], removed_ids: [], versions: [{ id: "n9", file_version }] } }));
+
+  sync("v2");
+  act(() => workspace.patch({ ...workspace.notes[0], title: "Shipped, edited" }));
+  act(() => void vi.runAllTimers());
+  expect(api.saveNote).toHaveBeenLastCalledWith(expect.objectContaining({ id: "n9", file_version: "v2" }));
+
+  // A save still waiting when the version moves goes out with the new one too.
+  act(() => workspace.patch({ ...workspace.notes[0], title: "Shipped, edited again" }));
+  sync("v3");
+  act(() => void vi.runAllTimers());
+  expect(api.saveNote).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Shipped, edited again", file_version: "v3" }));
+  vi.useRealTimers();
+});

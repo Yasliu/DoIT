@@ -367,6 +367,16 @@ pub struct ExternalSyncPayload {
     pub added: Vec<NoteItem>,
     pub updated: Vec<NoteItem>,
     pub removed_ids: Vec<String>,
+    /// Notes whose file changed on disk while what they say stayed the same: only their version
+    /// moves, which the pages need so their next save isn't taken for a stale one.
+    #[serde(default)]
+    pub versions: Vec<NoteVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteVersion {
+    pub id: String,
+    pub file_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

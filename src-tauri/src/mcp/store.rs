@@ -1085,6 +1085,10 @@ pub fn complete_task(
                 .find(|dt| dt.file_line == wanted_line)
                 .ok_or_else(|| "Multiple identical tasks match; read the note again.".to_string())?,
         };
+        // Already ticked (or not): the file stays as it is, so nothing re-saves an unchanged note.
+        if target.completed == completed {
+            return Ok((raw.to_string(), (target.handle.clone(), target.text.clone())));
+        }
         let mut bytes = raw.as_bytes().to_vec();
         bytes[target.checkbox_offset] = if completed { b'x' } else { b' ' };
         let after_tick = String::from_utf8(bytes).map_err(|_| "Invalid UTF-8 in note.".to_string())?;

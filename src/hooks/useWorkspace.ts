@@ -265,6 +265,8 @@ export function useWorkspace(options?: WorkspaceOptions) {
 
     const write = () => {
       timers.delete(note.id);
+      // The waiting copy, not `note`: a version or lane that moved during the wait goes out with it.
+      const latest = pending.current.get(note.id) ?? note;
       pending.current.delete(note.id);
       const base = pendingBase.current.get(note.id);
       pendingBase.current.delete(note.id);
@@ -277,7 +279,7 @@ export function useWorkspace(options?: WorkspaceOptions) {
           });
         }
       }
-      void tauriApi.saveNote(note);
+      void tauriApi.saveNote(latest);
       pingActivity("edit", note.id, 1);
     };
 
@@ -340,8 +342,17 @@ export function useWorkspace(options?: WorkspaceOptions) {
 
     win
       .listen<ExternalSyncPayload>("workspace-external-sync", (event) => {
-        const { added = [], updated = [], removed_ids = [] } = event.payload || {};
+        const { added = [], updated = [], removed_ids = [], versions = [] } = event.payload || {};
         if (added.length > 0) reloadShelves();
+
+        // Same note, new bytes on disk: the next save goes against the new version, or it is refused.
+        if (versions.length > 0) {
+          const byId = new Map(versions.map((v) => [v.id, v.file_version ?? undefined]));
+          for (const [id, waiting] of pending.current) {
+            if (byId.has(id)) pending.current.set(id, { ...waiting, file_version: byId.get(id) });
+          }
+          setNotes((prev) => prev.map((n) => (byId.has(n.id) ? { ...n, file_version: byId.get(n.id) } : n)));
+        }
 
         if (removed_ids.length > 0) {
           const openId = activeNoteIdRef.current;
@@ -555,6 +566,12 @@ export function useWorkspace(options?: WorkspaceOptions) {
       const before = notesRef.current.find((n) => n.id === id);
       if (before) lastWriteBase.current.set(id, { base: before, at: Date.now() });
       const stored = !lane || lane === "todo" ? undefined : lane;
+      // A save still waiting for this note carries the new lane, so it can't write the old one back.
+      const followPending = (patch: Partial<NoteItem>) => {
+        const waiting = pending.current.get(id);
+        if (waiting) pending.current.set(id, { ...waiting, ...patch });
+      };
+      followPending({ lane: stored });
       setNotes((prev) =>
         prev.map((note) => (note.id === id ? { ...note, lane: stored } : note)),
       );
@@ -563,6 +580,7 @@ export function useWorkspace(options?: WorkspaceOptions) {
         // Only what the lane write changed: the backend's copy can predate a save still waiting
         // here (a switch to Text, typing), and taking all of it would undo that in memory.
         if (saved) {
+          followPending({ lane: saved.lane, file_version: saved.file_version });
           setNotes((prev) =>
             prev.map((note) => (note.id === id ? { ...note, lane: saved.lane, file_version: saved.file_version } : note)),
           );

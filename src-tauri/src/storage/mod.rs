@@ -17,7 +17,7 @@ use tauri::Emitter;
 
 use crate::models::{
     compute_note_filename, content_version, AppSettings, AppStateData, CategoryInfo,
-    ExternalSyncPayload, FolderImport, GridCoordinates, NoteItem, NoteSaveConflictPayload,
+    ExternalSyncPayload, FolderImport, GridCoordinates, NoteItem, NoteSaveConflictPayload, NoteVersion,
     ScanSummary, TrashItem, UserTemplate, MAX_FILE_SIZE_BYTES,
 };
 
@@ -875,8 +875,9 @@ impl StorageManager {
                         if !notes_semantically_equal(existing, &incoming) {
                             *existing = incoming.clone();
                             changed_content = true;
-                        } else {
+                        } else if existing.file_version != incoming.file_version {
                             existing.file_version = incoming.file_version.clone();
+                            payload.versions.push(NoteVersion { id: id.clone(), file_version: incoming.file_version.clone() });
                         }
                     } else {
                         lock.insert(0, incoming.clone());
@@ -1144,7 +1145,7 @@ mod tests {
     use std::sync::{Arc, RwLock};
 
     use super::{merge_settings, shelves, writer, StorageManager};
-    use crate::models::{AppSettings, NoteItem};
+    use crate::models::{AppSettings, NoteItem, NoteVersion};
 
     #[test]
     fn a_settings_patch_changes_only_the_fields_it_names() {
@@ -1414,6 +1415,23 @@ mod tests {
         let removed = manager.sync_external_changes(&[], &[ext_file]);
         assert_eq!(removed.removed_ids, vec![note_id]);
         assert!(manager.get_all_notes().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_changes_without_changing_its_note_reports_only_the_new_version() {
+        let (manager, dir) = manager_in_temp_dir("external-sync-version");
+        let file = dir.join("notes").join("Same.md");
+        std::fs::write(&file, "---\ntitle: \"Same\"\n---\n- [x] shipped").unwrap();
+        let note_id = manager.sync_external_changes(std::slice::from_ref(&file), &[]).added[0].id.clone();
+
+        // A tick on a task that was already ticked, or a trailing newline: new bytes, same note.
+        std::fs::write(&file, "---\ntitle: \"Same\"\n---\n- [x] shipped\n").unwrap();
+        let synced = manager.sync_external_changes(std::slice::from_ref(&file), &[]);
+        assert!(synced.updated.is_empty());
+        let stored = manager.get_all_notes().unwrap().into_iter().find(|n| n.id == note_id).unwrap();
+        assert_eq!(synced.versions, vec![NoteVersion { id: note_id, file_version: stored.file_version }]);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
