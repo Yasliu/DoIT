@@ -578,11 +578,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
                 <Row
                   label="Antigravity"
                   hint={
-                    <code className="break-all font-mono text-[11.5px] text-ink-2">
-                      {mcpInfo?.xdg_config_home
-                        ? `${agentCmds.antigravity} (add XDG_CONFIG_HOME=${mcpInfo.xdg_config_home} in ~/.gemini/config/mcp_config.json)`
-                        : agentCmds.antigravity}
-                    </code>
+                    <code className="break-all font-mono text-[11.5px] text-ink-2">{agentCmds.antigravity}</code>
                   }
                 >
                   <button

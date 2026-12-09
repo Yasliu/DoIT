@@ -354,11 +354,7 @@ export function Settings({ onStoragePathChanged }: SettingsProps) {
                     <Row
                       label="antigravity"
                       hint={
-                        <code className="break-all text-[12px] text-foreground">
-                          {mcpInfo.xdg_config_home
-                            ? `${cmds.antigravity} (add XDG_CONFIG_HOME=${mcpInfo.xdg_config_home} in ~/.gemini/config/mcp_config.json)`
-                            : cmds.antigravity}
-                        </code>
+                        <code className="break-all text-[12px] text-foreground">{cmds.antigravity}</code>
                       }
                     >
                       <Btn onClick={() => copyAgent("agy", cmds.antigravity)}>
