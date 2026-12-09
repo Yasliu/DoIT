@@ -333,7 +333,7 @@ html[data-design="modern"] .icon-btn {
   border-radius: var(--r-sm);
   color: var(--ui-inactive-ink);
 }
-html[data-design="modern"] .icon-btn:hover {
+html[data-design="modern"] :is(.icon-btn:hover, .icon-btn[data-open]) {
   background-color: var(--hover);
   color: var(--l-text);
 }
@@ -1538,6 +1538,111 @@ html[data-design="modern"] .ui-search-hint {
 }
 .ui-menu-item:hover {
   background-color: var(--hover);
+}
+/* A menu shows its keyboard row as a fill, like the pointer's, not as a ring around it. The `/`
+   menu never takes focus, so its row is marked instead. */
+html[data-design="modern"] .ui-menu-item:focus-visible,
+.ui-menu-item[data-active] {
+  outline: none;
+  background-color: var(--hover);
+}
+
+/* The insert menu: blocks beside text marks, each with the Markdown or keys that do the same. */
+.ui-insert-menu {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 6px;
+  width: 460px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+}
+.ui-insert-row {
+  height: 30px;
+  font-size: 13px;
+}
+.ui-insert-hint {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-sm);
+  background-color: var(--hover);
+  color: var(--color-ink-4);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.ui-slash-menu {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+/* The open note's shelf and lane, side by side at the top left. */
+.ui-sheet-chip {
+  display: inline-flex;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-md);
+  background-color: var(--l-surface-raised);
+  color: var(--ui-inactive-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+.ui-sheet-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-sheet-chip > svg {
+  flex-shrink: 0;
+}
+.ui-sheet-chip:hover,
+.ui-sheet-chip[data-open] {
+  border-color: var(--line-strong);
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+
+/* A task line's due date and priority buttons, after the end of its text. */
+.ui-task-actions {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 1px;
+  border-radius: var(--r-md);
+  background-color: var(--l-surface);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ui-task-actions button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  color: var(--color-ink-4);
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+.ui-task-actions button:hover {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+/* A filled flag is high, as the line's own chip says. */
+.ui-task-actions button[data-prio="high"] {
+  color: var(--l-text);
 }
 
 /* Dialogs: a quick fade and a slight scale, never from zero. */

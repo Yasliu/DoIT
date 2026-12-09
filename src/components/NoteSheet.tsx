@@ -6,28 +6,36 @@ import {
   CheckIcon as Check,
   CaretDownIcon as ChevronDown,
   CheckCircleIcon as CircleCheck,
-  ArrowElbowDownLeftIcon as CornerDownLeft,
+  DotsThreeIcon as More,
+  FilePdfIcon as FilePdf,
   TextItalicIcon as Italic,
+  LayoutIcon as Layout,
+  ListChecksIcon as ListChecks,
+  MarkdownLogoIcon as MarkdownLogo,
   ArrowsOutIcon as Maximize2,
   ArrowsInIcon as Minimize2,
   PlusIcon as Plus,
   FloppyDiskIcon as Save,
   SmileyIcon as Smile,
+  TextAlignLeftIcon as PlainText,
   TrashIcon as Trash,
   TextTIcon as Type,
   ArrowUUpLeftIcon as Undo2,
   XIcon as X,
-  MagnifyingGlassPlusIcon as ZoomIn,
-  MagnifyingGlassMinusIcon as ZoomOut,
 } from "@phosphor-icons/react";
 import type { NoteItem } from "../api/tauriBridge";
 import { NOTE_FONTS, fontStack, tauriApi } from "../api/tauriBridge";
-import { EditorOverlays, NoteBody, NoteGallery, hasGallery, useNoteEditor } from "../editor";
+import { EditorOverlays, NoteBody, NoteGallery, useNoteEditor } from "../editor";
+import { SlashMenu } from "../editor/SlashMenu";
+import { TaskLineActions } from "../editor/TaskLineActions";
 import { useDraftFollowsNote } from "../editor/useDraftFollowsNote";
 import { useNoteZoomListeners } from "../editor/useNoteEditor";
+import { AnchoredMenu, type AnchoredMenuItem } from "./AnchoredMenu";
 import { HeadingSelect } from "./HeadingSelect";
-import { InsertMenu } from "./InsertMenu";
-import { ModeToggle } from "./ModeToggle";
+import { InsertMenu, insertGroups, type InsertActions } from "./InsertMenu";
+import { LaneIcon } from "./laneIcons";
+import { laneName, laneOf, type BoardLane, type Lane } from "../lib/boardLanes";
+import type { TaskPriority } from "../lib/taskPriority";
 import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
   applyTask,
@@ -45,6 +53,7 @@ import {
   applySubscript,
   applySuperscript,
   placeCaretAtEditorStart,
+  setTaskLinePriority,
 } from "../lib/format";
 import { isModern } from "../platform";
 import { ModernConfirm } from "../platform/modern/ModernConfirm";
@@ -52,7 +61,7 @@ import { DueDatePicker } from "./DueDatePicker";
 import { extractNoteTags } from "../lib/tags";
 import { dailyNoteTitle, extractCarryOverTasks, findLatestPriorDailyNote, isDailyNote } from "../lib/templates";
 import { contentToMarkdown } from "../lib/format";
-import { accentFor, cleanText, cx, fullStamp, uid } from "../lib/text";
+import { cleanText, cx, fullStamp, relativeShort, uid } from "../lib/text";
 
 let cachedSystemFonts: string[] | null = null;
 
@@ -87,7 +96,28 @@ interface NoteSheetProps {
   isMaximized?: boolean;
   onToggleMaximize?: () => void;
   isBottomMode?: boolean;
+  /** On the Board: its lanes, for the lane button beside the shelf. */
+  lanes?: readonly Lane[];
+  onSelectLane?: (lane: BoardLane) => void;
 }
+
+/** "Edited 2m ago", kept current by a tick once a minute; the full date is in its tooltip. */
+function EditedAgo({ ts }: { ts: number }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const ago = relativeShort(ts);
+  const label = ago === "now" ? "Edited just now" : /^\d/.test(ago) ? `Edited ${ago} ago` : `Edited ${ago}`;
+  return <span title={fullStamp(ts)}>{label}</span>;
+}
+
+const PRIORITIES: { id: TaskPriority; label: string }[] = [
+  { id: "high", label: "High" },
+  { id: "normal", label: "Normal" },
+  { id: "low", label: "Low" },
+];
 
 type ToolbarRoom = "cramped" | "tight" | "roomy";
 
@@ -121,7 +151,9 @@ export function NoteSheet({
   onResizeStateChange,
   isMaximized = false,
   onToggleMaximize,
-  isBottomMode = false
+  isBottomMode = false,
+  lanes,
+  onSelectLane,
 }: NoteSheetProps) {
   const frame = useRef<HTMLDivElement | null>(null);
   const [phase, setPhase] = useState<"pre" | "in" | "settled" | "out">(instant ? "settled" : "pre");
@@ -148,13 +180,26 @@ export function NoteSheet({
     return systemFonts.filter((f) => f.toLowerCase().includes(q));
   }, [systemFonts, fontSearch]);
   const fontMenuRef = useRef<HTMLDivElement>(null);
-  const fontWrapRef = useRef<HTMLDivElement>(null);
   const [fontMenuStyle, setFontMenuStyle] = useState<React.CSSProperties>({});
+  /** The open header or task menu, and the button it hangs from. */
+  const [menu, setMenu] = useState<
+    | { kind: "lane" | "more"; anchor: DOMRect }
+    | { kind: "priority"; anchor: DOMRect; task: HTMLElement }
+    | null
+  >(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const [bodyHost, setBodyHost] = useState<HTMLDivElement | null>(null);
   const shelfMenuRef = useRef<HTMLDivElement>(null);
   const [shelfMenuStyle, setShelfMenuStyle] = useState<React.CSSProperties>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
-  const [duePicker, setDuePicker] = useState<{ element: HTMLElement | null; dueDate: string | null; rect: DOMRect } | null>(null);
+  /** `task` is the line a date goes on when it has none yet and the caret may be elsewhere. */
+  const [duePicker, setDuePicker] = useState<{
+    element: HTMLElement | null;
+    dueDate: string | null;
+    rect: DOMRect;
+    task?: HTMLElement;
+  } | null>(null);
   const [saveTplOpen, setSaveTplOpen] = useState(false);
   const [tplName, setTplName] = useState("");
   const [carryDismissed, setCarryDismissed] = useState(() => {
@@ -214,10 +259,16 @@ export function NoteSheet({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+    // Text notes have no toolbar: it is measured again once one appears.
+  }, [draft.format]);
 
   const isTight = !isMaximized && room !== "roomy";
   const isVeryTight = !isMaximized && room === "cramped";
+  // The header, the toolbar and the text share one column: the same side padding and width.
+  const columnPad = isMaximized ? "px-8 md:px-12" : "px-6";
+  const columnWidth = isMaximized ? "max-w-[960px]" : "max-w-[760px]";
+  const toolSize = isMaximized ? "!size-8.5" : isVeryTight ? "!size-6.5" : "!size-7";
+  const toolIcon = isMaximized ? 14.5 : isVeryTight ? 11.5 : 12.5;
 
   // Load system fonts lazily only when the font dropdown opens, and cache for the session.
   useEffect(() => {
@@ -237,9 +288,9 @@ export function NoteSheet({
   // The toolbar scrolls horizontally (overflow clips absolute children), so the menu is anchored to the
   // trigger with fixed coordinates relative to the docked panel and capped to the panel's bottom edge.
   useLayoutEffect(() => {
-    if (!fontOpen || !fontWrapRef.current) return;
+    if (!fontOpen || !moreRef.current) return;
     // viewport coordinates (the menu is portaled to <body>, so no clipping / containing-block surprises)
-    const r = fontWrapRef.current.getBoundingClientRect();
+    const r = moreRef.current.getBoundingClientRect();
     const w = 260;
     const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
     const top = r.bottom + 6;
@@ -345,8 +396,6 @@ export function NoteSheet({
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
   };
-
-  const accent = accentFor(draft.category, shelves);
 
   /** Every edit goes to the workspace at once, so the note's card follows the typing; the
    *  workspace is what waits for a pause before writing the file. */
@@ -583,6 +632,123 @@ export function NoteSheet({
   };
   const noteTags = useMemo(() => extractNoteTags(draft), [draft.title, draft.content]);
 
+  const insertActions: InsertActions = {
+    onInsertTable: () => editor.run((ed) => insertTableAtCaret(ed)),
+    onInsertTask: () => editor.run((ed) => applyTask(ed)),
+    onInsertOrderedList: () => editor.run((ed) => applyOrderedList(ed)),
+    onInsertBlockquote: () => editor.run((ed) => applyBlockquote(ed)),
+    onInsertCode: () => editor.run((ed) => insertCodeBlockAtCaret(ed)),
+    onInsertDefinitionList: () => editor.run((ed) => applyDefinitionList(ed)),
+    onAttachImage: () => fileInputRef.current?.click(),
+    onInsertInlineCode: () => editor.run((ed) => applyInlineCode(ed)),
+    onInsertLink: () => editor.run((ed) => applyLink(ed)),
+    onInsertFootnote: () => editor.run((ed) => applyFootnote(ed)),
+    onInsertStrikethrough: () => editor.run((ed) => applyStrikethrough(ed)),
+    onInsertHighlight: () => editor.run((ed) => applyHighlight(ed)),
+    onInsertSubscript: () => editor.run((ed) => applySubscript(ed)),
+    onInsertSuperscript: () => editor.run((ed) => applySuperscript(ed)),
+    onSetDueDate: openLineDuePicker,
+  };
+  const slashItems = insertGroups(insertActions).flatMap((group) => group.items);
+
+  // The lane lives on the Board, so the button shows there only, and never for a note off the canvas.
+  const showLane = Boolean(lanes && onSelectLane && !external && !draft.is_settled);
+  const lane = laneOf(draft);
+  const isTextNote = rawMode;
+  const laneItems = (): AnchoredMenuItem[] => {
+    const all = lanes ?? [];
+    const item = (l: Lane): AnchoredMenuItem => ({
+      key: l.id,
+      label: l.name,
+      icon: <LaneIcon lane={l.id} size={15} className="board-lane-icon" />,
+      checked: l.id === lane,
+      disabled: isTextNote && l.id !== "todo",
+      onSelect: () => {
+        if (l.id !== lane) onSelectLane?.(l.id);
+      },
+    });
+    const off = all.filter((l) => !l.shown);
+    return [
+      ...all.filter((l) => l.shown).map(item),
+      ...(off.length > 0 ? [{ caption: "Off the board" }, ...off.map(item)] : []),
+      ...(isTextNote ? [{ note: "Text notes stay in To do. Switch it to Markdown to move it." }] : []),
+    ];
+  };
+
+  const moreItems = (): AnchoredMenuItem[] => [
+    { key: "md", label: "Markdown", icon: <MarkdownLogo size={15} />, checked: !rawMode, onSelect: () => setMode(false) },
+    { key: "txt", label: "Plain text", icon: <PlainText size={15} />, checked: rawMode, onSelect: () => setMode(true) },
+    ...(!rawMode
+      ? [{ key: "font", label: "Typeface…", icon: <Type size={15} />, onSelect: () => setFontOpen(true) } as AnchoredMenuItem]
+      : []),
+    "separator",
+    ...(onSaveAsTemplate
+      ? [
+          {
+            key: "template",
+            label: "Save as template",
+            icon: <Layout size={15} />,
+            onSelect: () => {
+              setTplName(cleanText(draftRef.current.title) || "Custom Template");
+              setSaveTplOpen(true);
+            },
+          } as AnchoredMenuItem,
+        ]
+      : []),
+    ...(!rawMode
+      ? [
+          {
+            key: "pdf",
+            label: "Export as PDF",
+            icon: <FilePdf size={15} />,
+            onSelect: () => {
+              void exportNoteAsPdf(draftRef.current, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
+            },
+          } as AnchoredMenuItem,
+        ]
+      : []),
+    ...(!external
+      ? [
+          "separator" as const,
+          { key: "delete", label: "Delete note", icon: <Trash size={15} />, danger: true, onSelect: () => setShowDeleteConfirm(true) },
+        ]
+      : []),
+  ];
+
+  const priorityItems = (task: HTMLElement): AnchoredMenuItem[] => {
+    const current = (task.getAttribute("data-prio") as TaskPriority | null) ?? "normal";
+    return PRIORITIES.map((p) => ({
+      key: p.id,
+      label: p.label,
+      checked: p.id === current,
+      onSelect: () => {
+        if (!task.isConnected || p.id === current) return;
+        setTaskLinePriority(task, p.id);
+        editor.input();
+      },
+    }));
+  };
+
+  /** A task line's own due date, or (with none yet) a date put at the end of that line. */
+  const openTaskDuePicker = (task: HTMLElement, anchor: DOMRect) => {
+    const due = task.querySelector<HTMLElement>("span.md-due");
+    setDuePicker({ element: due, dueDate: due?.getAttribute("data-due") ?? null, rect: anchor, task });
+  };
+  const applyPickedDueDate = (next: string | null) => {
+    const picked = duePicker;
+    if (!picked) return;
+    if (!picked.element && picked.task?.isConnected) {
+      // setCurrentTaskDueDate works on the caret's line: put the caret at the end of that task.
+      const end = document.createRange();
+      end.selectNodeContents(picked.task);
+      end.collapse(false);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(end);
+    }
+    editor.applyDueDate(picked.element, next);
+  };
+
   return (
     <>
       <div
@@ -646,14 +812,11 @@ export function NoteSheet({
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 rounded-full bg-white/20 group-hover/resize:bg-white/50 transition-colors" />
           </div>
         )}
-        <div className="h-[2px] shrink-0" style={{ backgroundColor: accent }} />
-
-        {/* Row 1: Context & Window Controls */}
-        <div className={cx(
-          "flex w-full shrink-0 items-center justify-between gap-x-2 pt-2 pb-1 overflow-visible pointer-events-auto",
-          isMaximized ? "min-h-[52px] px-6" : "min-h-[46px] px-3.5 sm:px-4",
-        )}>
-          <div className="flex min-w-0 max-w-[260px] shrink items-center gap-2">
+        {/* Header: where the note lives on the left, what to do with it on the right. Both rows
+            line up with the text column below them. */}
+        <div className={cx("flex w-full shrink-0 pt-2 pb-1 pointer-events-auto", columnPad)}>
+          <div data-slot="sheet-header" className={cx("mx-auto flex w-full min-w-0 items-center justify-between gap-x-2", columnWidth)}>
+          <div className="flex min-w-0 shrink items-center gap-1.5">
             {external ? (
               <span
                 title={draft.source_path}
@@ -670,15 +833,14 @@ export function NoteSheet({
               <button
                 type="button"
                 onClick={() => setShelfOpen((v) => !v)}
-                data-slot="shelf-picker"
-                className={cx(
-                  "flex items-center gap-1.5 rounded-lg font-mono uppercase tracking-[0.11em] text-ink-3 transition-colors hover:bg-white/[0.08] hover:text-ink-1 shrink-0 bg-white/[0.04] cursor-pointer",
-                  isMaximized ? "h-8 px-3 text-[11px]" : "h-6.5 px-2 text-[9.5px]",
-                )}
+                className="ui-sheet-chip"
+                data-open={shelfOpen || undefined}
+                aria-haspopup="menu"
+                aria-expanded={shelfOpen}
+                title="Move to shelf"
               >
-                <span className={cx("shrink-0 rounded-full", isMaximized ? "size-[6px]" : "size-[5px]")} style={{ backgroundColor: accent }} />
-                <span className={cx("fade-end overflow-hidden whitespace-nowrap", isMaximized ? "max-w-[200px]" : "max-w-[120px]")}>{cleanText(draft.category)}</span>
-                <ChevronDown size={isMaximized ? 12 : 10} />
+                <span>{cleanText(draft.category)}</span>
+                <ChevronDown size={11} />
               </button>
 
               {shelfOpen && (
@@ -735,10 +897,45 @@ export function NoteSheet({
             </div>
 
             )}
+            {showLane && lanes && (
+              <button
+                type="button"
+                className="ui-sheet-chip"
+                data-slot="lane-picker"
+                data-open={menu?.kind === "lane" || undefined}
+                aria-haspopup="menu"
+                aria-expanded={menu?.kind === "lane"}
+                title="Lane"
+                onClick={(e) => setMenu({ kind: "lane", anchor: e.currentTarget.getBoundingClientRect() })}
+              >
+                <LaneIcon lane={lane} size={13} className="board-lane-icon" />
+                <span>{laneName(lanes, lane)}</span>
+                <ChevronDown size={11} />
+              </button>
+            )}
           </div>
 
-          {/* Right: Window Controls (Trash, Maximize, Close) */}
-          <div className="flex shrink-0 items-center gap-1.5 pointer-events-auto">
+          <div className="flex shrink-0 items-center gap-1 pointer-events-auto">
+            {external && (
+              <div className="flex min-w-0 items-center gap-1.5">
+                {saveError && (
+                  <span className="max-w-[140px] truncate text-[11px] text-[var(--l-error)]" title={saveError}>
+                    {saveError}
+                  </span>
+                )}
+                {dirty && !savedFlash && <span className="text-[11.5px] text-ink-4">Unsaved</span>}
+                <button
+                  type="button"
+                  onClick={() => void saveExternal()}
+                  className="btn"
+                  data-variant={dirty ? "primary" : undefined}
+                  title="Save to the original file (Ctrl+S)"
+                >
+                  <Save size={13} />
+                  {savedFlash ? "Saved" : "Save"}
+                </button>
+              </div>
+            )}
             {!external && onSettledChange && (
               <button
                 type="button"
@@ -751,20 +948,19 @@ export function NoteSheet({
                 {draft.is_settled ? <Undo2 size={isMaximized ? 15 : 12.5} /> : <CircleCheck size={isMaximized ? 15 : 12.5} />}
               </button>
             )}
-            {!external && (
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(true)}
-                aria-label="Delete note"
-                className={cx(
-                  "icon-btn hover:!text-red-400 hover:!bg-red-500/10 cursor-pointer",
-                  isMaximized ? "!size-8.5" : "!size-7",
-                )}
-                title="Delete note"
-              >
-                <Trash size={isMaximized ? 15 : 12.5} />
-              </button>
-            )}
+            <button
+              ref={moreRef}
+              type="button"
+              onClick={(e) => setMenu({ kind: "more", anchor: e.currentTarget.getBoundingClientRect() })}
+              aria-label="Note options"
+              aria-haspopup="menu"
+              aria-expanded={menu?.kind === "more"}
+              data-open={menu?.kind === "more" || fontOpen || undefined}
+              className={cx("icon-btn cursor-pointer", isMaximized ? "!size-8.5" : "!size-7")}
+              title="Note options"
+            >
+              <More size={isMaximized ? 16 : 14} weight="bold" />
+            </button>
             {onToggleMaximize && (
               <button
                 type="button"
@@ -785,81 +981,29 @@ export function NoteSheet({
               <X size={isMaximized ? 15.5 : 13} />
             </button>
           </div>
+          </div>
         </div>
 
-        {/* Row 2: Mode Toggle & Formatting Tools */}
-        <div
-          ref={toolbarRef}
-          data-slot="sheet-toolbar"
-          className={cx(
-            "flex w-full shrink-0 items-center justify-between pb-2 pt-1 overflow-x-auto scrollbar-none pointer-events-auto border-b border-white/[0.06]",
-            isMaximized ? "px-6 gap-2" : (isVeryTight ? "px-2.5 gap-1" : "px-3 sm:px-4 gap-1.5"),
-          )}
-        >
-          <div className="flex items-center gap-1 shrink-0">
-            <ModeToggle rawMode={rawMode} onChange={setMode} compact={isTight} large={isMaximized} />
-            {external && (
-              <div className="flex min-w-0 items-center gap-1.5">
-                {saveError && (
-                  <span className="max-w-[140px] truncate text-[10px] text-red-400" title={saveError}>
-                    {saveError}
-                  </span>
-                )}
-                {dirty && !savedFlash && <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-ink-4">Unsaved</span>}
-                <button
-                  type="button"
-                  onClick={() => void saveExternal()}
-                  data-dirty={dirty || undefined}
-                  title="Save to the original file (Ctrl+S)"
-                  className={cx(
-                    "flex items-center gap-1.5 rounded-[6px] border font-medium transition-colors duration-150",
-                    isMaximized ? "h-7.5 px-2.5 text-[11.5px]" : "h-6.5 px-2 text-[10.5px]",
-                    dirty
-                      ? "border-white bg-white text-black hover:bg-white/90"
-                      : "border-white/[0.14] text-ink-3 hover:border-white/30 hover:text-ink-1",
-                  )}
-                >
-                  <Save size={isMaximized ? 13 : 11.5} />
-                  {savedFlash ? "Saved" : "Save"}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {!rawMode && (
+        {/* Toolbar: writing only. The note's format, typeface and file actions are in its "…" menu,
+            and a text note has nothing to format. */}
+        {!rawMode && (
+        <div data-slot="sheet-toolbar" className={cx("flex w-full shrink-0 pb-2 pt-1 pointer-events-auto border-b border-[var(--l-border)]", columnPad)}>
           <div
+            ref={toolbarRef}
             className={cx(
-              "flex shrink-0 items-center overflow-visible pointer-events-auto",
+              "mx-auto flex w-full min-w-0 items-center overflow-x-auto scrollbar-none",
+              columnWidth,
               isVeryTight ? "gap-0.5" : "gap-1",
             )}
           >
-            <div ref={fontWrapRef} className="relative pointer-events-auto">
-              <button
-                type="button"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setFontOpen((v) => !v);
-                }}
-                className={cx(
-                  "flex items-center gap-1 rounded-md text-ink-3 transition-colors duration-150 ease-[var(--ease-out)] hover:bg-white/[0.06] hover:text-ink-1 cursor-pointer pointer-events-auto shrink-0",
-                  isMaximized ? "h-8.5 px-2.5 text-[12px]" : (isVeryTight ? "h-6.5 px-1 text-[10.5px]" : "h-7 px-1.5 text-[11px]"),
-                )}
-                title={`Note typeface: ${cleanText(draft.font_family) || "Instrument Sans"}`}
-              >
-                <Type size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} className="shrink-0" />
-                <span
-                  className={cx(
-                    "truncate overflow-hidden inline-block",
-                    isMaximized
-                      ? "max-w-[140px] opacity-100 ml-1.5"
-                      : (!isTight ? "max-w-[85px] opacity-100 hidden sm:inline-block ml-1" : "hidden"),
-                  )}
-                >
-                  {cleanText(draft.font_family) || "Instrument Sans"}
-                </span>
-              </button>
-
+            <HeadingSelect
+              compact={isTight}
+              large={isMaximized}
+              editorRef={editor.bodyRef}
+              onSelect={(level) => editor.run((ed) => applyHeading(ed, level))}
+            />
+            <span className={cx("h-3.5 w-px bg-[var(--l-border)] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
+            <>
               {fontOpen && createPortal(
                 <>
                   <div
@@ -982,77 +1126,45 @@ export function NoteSheet({
                 </>,
  document.body,
  )}
-            </div>
+            </>
 
-            <span className={cx("h-3.5 w-px bg-white/[0.08] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => editor.format("bold")}
-              aria-label="Toggle Bold"
-              title="Bold text (Ctrl+B)"
+              aria-label="Bold"
+              title="Bold (Ctrl+B)"
               data-active={editor.bold || undefined}
-              className={cx(
-                "icon-btn cursor-pointer shrink-0",
-                isMaximized ? "!size-8.5" : (isVeryTight ? "!size-6.5" : "!size-7"),
-                editor.bold && "!bg-white/20 !text-white",
-              )}
+              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
             >
-              <Bold size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} weight="bold" />
+              <Bold size={toolIcon} weight="bold" />
             </button>
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => editor.format("italic")}
-              aria-label="Toggle Italic"
-              title="Italic text (Ctrl+I)"
+              aria-label="Italic"
+              title="Italic (Ctrl+I)"
               data-active={editor.italic || undefined}
-              className={cx(
-                "icon-btn cursor-pointer shrink-0",
-                isMaximized ? "!size-8.5" : (isVeryTight ? "!size-6.5" : "!size-7"),
-                editor.italic && "!bg-white/20 !text-white",
-              )}
+              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
             >
-              <Italic size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} weight="bold" />
+              <Italic size={toolIcon} weight="bold" />
             </button>
 
-            <span className={cx("h-3.5 w-px bg-white/[0.08] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
-            <HeadingSelect
-              compact={isTight}
-              large={isMaximized}
-              editorRef={editor.bodyRef}
-              onSelect={(level) => editor.run((ed) => applyHeading(ed, level))}
-            />
-
+            <span className={cx("h-3.5 w-px bg-[var(--l-border)] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={insertActions.onInsertTask}
+              aria-label="Checklist"
+              title="Checklist (Ctrl+L)"
+              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
+            >
+              <ListChecks size={toolIcon} weight="bold" />
+            </button>
             <InsertMenu
               editorRef={editor.bodyRef}
-              onInsertTable={() => editor.run((ed) => insertTableAtCaret(ed))}
-              onInsertTask={() => editor.run((ed) => applyTask(ed))}
-              onInsertOrderedList={() => editor.run((ed) => applyOrderedList(ed))}
-              onInsertBlockquote={() => editor.run((ed) => applyBlockquote(ed))}
-              onInsertCode={() => editor.run((ed) => insertCodeBlockAtCaret(ed))}
-              onInsertDefinitionList={() => editor.run((ed) => applyDefinitionList(ed))}
-              onAttachImage={() => fileInputRef.current?.click()}
-              onInsertInlineCode={() => editor.run((ed) => applyInlineCode(ed))}
-              onInsertLink={() => editor.run((ed) => applyLink(ed))}
-              onInsertFootnote={() => editor.run((ed) => applyFootnote(ed))}
-              onInsertStrikethrough={() => editor.run((ed) => applyStrikethrough(ed))}
-              onInsertHighlight={() => editor.run((ed) => applyHighlight(ed))}
-              onInsertSubscript={() => editor.run((ed) => applySubscript(ed))}
-              onInsertSuperscript={() => editor.run((ed) => applySuperscript(ed))}
-              onSetDueDate={openLineDuePicker}
-              onSaveAsTemplate={
-                onSaveAsTemplate
-                  ? () => {
-                      setTplName(cleanText(draftRef.current.title) || "Custom Template");
-                      setSaveTplOpen(true);
-                    }
-                  : undefined
-              }
-              onExportPdf={() => {
-                void exportNoteAsPdf(draftRef.current, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
-              }}
-              hasMedia={hasGallery(draft)}
+              actions={insertActions}
               large={isMaximized}
               compact={isVeryTight}
               onOpenChange={(isOpen) => {
@@ -1067,16 +1179,12 @@ export function NoteSheet({
                 const rect = e.currentTarget.getBoundingClientRect();
                 editor.toggleEmojiPicker(rect);
               }}
-              aria-label="Emoji Picker"
-              title="Insert Emoji (:name:)"
+              aria-label="Emoji"
+              title="Emoji (or type :name)"
               data-active={Boolean(editor.emojiAnchor) || undefined}
-              className={cx(
-                "icon-btn cursor-pointer shrink-0",
-                isMaximized ? "!size-8.5" : (isVeryTight ? "!size-6.5" : "!size-7"),
-                Boolean(editor.emojiAnchor) && "!bg-white/20 !text-white",
-              )}
+              className={cx("icon-btn cursor-pointer shrink-0", toolSize)}
             >
-              <Smile size={isMaximized ? 14.5 : (isVeryTight ? 11.5 : 12.5)} weight="bold" />
+              <Smile size={toolIcon} weight="bold" />
             </button>
 
             <input
@@ -1094,66 +1202,16 @@ export function NoteSheet({
               }}
             />
 
-            <span className={cx("h-3.5 w-px bg-white/[0.08] shrink-0", isVeryTight ? "mx-0" : "mx-0.5")} />
-            <div
-              className={cx(
-                "flex items-center rounded-lg bg-white/[0.04] border border-white/10 shrink-0 select-none",
-                isMaximized ? "h-8.5 gap-1 px-1.5" : (isVeryTight ? "h-6.5 gap-0.5 px-0.5" : "h-7 gap-0.5 px-1"),
-              )}
-              title="Note zoom: Ctrl+ to zoom in, Ctrl- to zoom out, Ctrl 0 to reset"
-              data-slot="zoom"
-            >
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => adjustZoom(-10)}
-                aria-label="Zoom out"
-                title="Zoom out (Ctrl -)"
-                className={cx(
-                  "grid place-items-center rounded text-ink-4 hover:text-white hover:bg-white/10 transition-colors cursor-pointer",
-                  isMaximized ? "size-6.5" : (isVeryTight ? "size-4.5" : "size-5"),
-                )}
-              >
-                <ZoomOut size={isMaximized ? 13 : (isVeryTight ? 9.5 : 11)} />
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={resetZoom}
-                aria-label="Reset zoom"
-                title="Reset zoom to 100% (Ctrl 0)"
-                className={cx(
-                  "font-mono tabular-nums text-ink-3 hover:text-white transition-colors cursor-pointer",
-                  isMaximized ? "text-[11.5px] px-1" : (isVeryTight ? "text-[9px] px-0.5" : "text-[10px] px-1"),
-                )}
-              >
-                {zoom}%
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => adjustZoom(10)}
-                aria-label="Zoom in"
-                title="Zoom in (Ctrl +)"
-                className={cx(
-                  "grid place-items-center rounded text-ink-4 hover:text-white hover:bg-white/10 transition-colors cursor-pointer",
-                  isMaximized ? "size-6.5" : (isVeryTight ? "size-4.5" : "size-5"),
-                )}
-              >
-                <ZoomIn size={isMaximized ? 13 : (isVeryTight ? 9.5 : 11)} />
-              </button>
-            </div>
-
-            </div>
-          )}
+          </div>
         </div>
+        )}
 
         <div
-          className={cx("scroll min-h-0 flex-1 overflow-y-auto overflow-x-auto", isMaximized ? "px-8 md:px-12" : "px-6")}
+          className={cx("scroll min-h-0 flex-1 overflow-y-auto overflow-x-auto", columnPad)}
           style={{ contain: "layout paint", overscrollBehaviorY: "contain" }}
         >
           <div
-            className={cx("mx-auto w-full pb-8 pt-2 origin-top", isMaximized ? "max-w-[960px] pt-4" : "max-w-[760px]")}
+            className={cx("mx-auto w-full pb-8 pt-2 origin-top", columnWidth, isMaximized && "pt-4")}
             style={zoom !== 100 ? { zoom: `${zoom}%` } : undefined}
           >
             <input
@@ -1288,64 +1346,68 @@ export function NoteSheet({
 
             <div data-slot="title-rule" className="rule my-5" />
 
-            <NoteBody
-              editor={editor}
-              variant="sheet"
-              maximized={isMaximized}
-              onTagClick={onSelectTag}
-              onDueDateClick={(info) =>
-                setDuePicker({ element: info.element, dueDate: info.currentDue, rect: info.rect })
-              }
-            />
+            <div ref={setBodyHost} className="relative">
+              <NoteBody
+                editor={editor}
+                variant="sheet"
+                maximized={isMaximized}
+                onTagClick={onSelectTag}
+                onDueDateClick={(info) =>
+                  setDuePicker({ element: info.element, dueDate: info.currentDue, rect: info.rect })
+                }
+              />
+              {!rawMode && (
+                <TaskLineActions
+                  bodyRef={editor.bodyRef}
+                  host={bodyHost}
+                  onDueDate={openTaskDuePicker}
+                  onPriority={(task, anchor) => setMenu({ kind: "priority", anchor, task })}
+                />
+              )}
+            </div>
+            {!rawMode && <SlashMenu editorRef={editor.bodyRef} items={slashItems} />}
           </div>
         </div>
 
         {noteTags.length > 0 && onSelectTag && (
-          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto no-scrollbar border-t border-[var(--l-border,rgba(255,255,255,0.06))] px-6 py-1.5">
-            {noteTags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => onSelectTag(tag)}
-                title={`Filter notes by #${tag}`}
-                className="ui-card-tag shrink-0"
-              >
-                {tag}
-              </button>
-            ))}
+          <div className={cx("flex shrink-0 border-t border-[var(--l-border)] py-1.5", columnPad)}>
+            <div className={cx("mx-auto flex w-full items-center gap-1.5 overflow-x-auto no-scrollbar", columnWidth)}>
+              {noteTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onSelectTag(tag)}
+                  title={`Filter notes by #${tag}`}
+                  className="ui-card-tag shrink-0"
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
-        <div data-slot="sheet-footer" className="flex h-10 shrink-0 items-center justify-between gap-6 px-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-          <span className="truncate font-mono text-[9px] uppercase tracking-[0.1em] text-ink-4">
-            Last edited {fullStamp(draft.last_edited)}
-          </span>
-          <div className="flex shrink-0 items-center gap-2 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-4">
-            {zoom !== 100 && (
-              <>
-                <button
-                  type="button"
-                  onClick={resetZoom}
-                  className="hover:text-white transition-colors cursor-pointer text-ink-3"
-                  title="Click to reset zoom (Ctrl 0)"
-                >
-                  Zoom: {zoom}%
-                </button>
-                <span className="h-3 w-px bg-white/10" />
-              </>
-            )}
-            {isModern ? (
-              tasks.total > 0 && <span>{tasks.done} of {tasks.total} done</span>
-            ) : (
-              <>
-                <span>
-                  {tasks.done}/{tasks.total} closed
-                </span>
-                <span className="mx-1 h-3 w-px bg-white/10" />
-                <CornerDownLeft size={10} />
-                new line | esc
-              </>
-            )}
+        <div data-slot="sheet-footer" className={cx("flex h-10 shrink-0", columnPad)}>
+          <div className={cx("mx-auto flex w-full items-center justify-between gap-6", columnWidth)}>
+            <span className="truncate font-mono text-[9px] uppercase tracking-[0.1em] text-ink-4">
+              <EditedAgo ts={draft.last_edited} />
+            </span>
+            <div className="flex shrink-0 items-center gap-2 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-4">
+              {zoom !== 100 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={resetZoom}
+                    className="hover:text-ink-1 transition-colors cursor-pointer text-ink-3"
+                    title="Reset zoom (Ctrl 0)"
+                  >
+                    Zoom {zoom}%
+                  </button>
+                  <span className="h-3 w-px bg-[var(--l-border)]" />
+                </>
+              )}
+              {tasks.total > 0 && <span>{tasks.done} of {tasks.total} done</span>}
+            </div>
           </div>
         </div>
       </div>
@@ -1356,8 +1418,19 @@ export function NoteSheet({
         <DueDatePicker
           anchor={duePicker.rect}
           value={duePicker.dueDate}
-          onSelect={(next) => editor.applyDueDate(duePicker.element, next)}
+          onSelect={applyPickedDueDate}
           onClose={() => setDuePicker(null)}
+        />
+      )}
+
+      {menu && (
+        <AnchoredMenu
+          anchor={menu.anchor}
+          align={menu.kind === "lane" ? "start" : "end"}
+          width={menu.kind === "priority" ? 160 : 216}
+          label={menu.kind === "lane" ? "Lane" : menu.kind === "priority" ? "Priority" : "Note options"}
+          items={menu.kind === "lane" ? laneItems() : menu.kind === "priority" ? priorityItems(menu.task) : moreItems()}
+          onClose={() => setMenu(null)}
         />
       )}
 

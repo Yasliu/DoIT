@@ -74,8 +74,3 @@ function galleryOf(note: NoteItem): string[] {
   const raw = note.media_urls && note.media_urls.length > 0 ? note.media_urls : note.media_url ? [note.media_url] : [];
   return raw.filter((src) => typeof src === "string" && src.trim().length > 0);
 }
-
-/** Whether the note still has gallery images (the insert menu shows it). */
-export function hasGallery(note: NoteItem): boolean {
-  return galleryOf(note).length > 0;
-}

@@ -385,8 +385,9 @@ export default function App() {
   );
   const toggleSettled = useCallback((note: NoteItem) => applySettled({ ...note, is_settled: !note.is_settled }), [applySettled]);
 
+  /** `focusTile` is off when the move came from the open note, which keeps the focus. */
   const moveNoteToLane = useCallback(
-    (note: NoteItem, target: BoardLane, announce = false) => {
+    (note: NoteItem, target: BoardLane, announce = false, focusTile = true) => {
       if (!canMoveToLane(note, target)) {
         if (note.format === "txt" && target !== "todo") {
           notify(`“${cleanText(note.title) || "Untitled"}” is a text note, so it stays in To do.`, {
@@ -404,6 +405,7 @@ export default function App() {
           run: () => void workspace.moveLane(note.id, previous === "todo" ? null : previous),
         });
       }
+      if (!focusTile) return;
       requestAnimationFrame(() => {
         const el = document.querySelector<HTMLElement>(`[data-note-id="${note.id}"]`);
         el?.focus({ preventScroll: true });
@@ -1106,6 +1108,8 @@ export default function App() {
                     onClose={closeSheet}
                     onDelete={deleteNote}
                     onSettledChange={isModern ? applySettled : undefined}
+                    lanes={canvasLayout === "board" && !showSettled ? laneState.lanes : undefined}
+                    onSelectLane={(nextLane) => moveNoteToLane(openFresh, nextLane, true, false)}
                   />
                 )}
               </aside>

@@ -5,14 +5,12 @@ import {
   BookmarkSimpleIcon,
   CalendarBlankIcon,
   CodeIcon,
-  FilePdfIcon,
   HighlighterIcon,
   ImageIcon,
-  LayoutIcon,
   LinkIcon,
   ListChecksIcon,
-  ListIcon,
   ListNumbersIcon,
+  PlusIcon,
   QuotesIcon,
   TableIcon,
   TerminalWindowIcon,
@@ -23,8 +21,8 @@ import {
 } from "@phosphor-icons/react";
 import { cx } from "../lib/text";
 
-interface InsertMenuProps {
-  editorRef?: React.RefObject<HTMLElement | null>;
+/** What the note's insert menu and its `/` menu can do at the caret. */
+export interface InsertActions {
   onInsertTable: () => void;
   onInsertTask: () => void;
   onInsertOrderedList: () => void;
@@ -40,34 +38,67 @@ interface InsertMenuProps {
   onInsertSubscript: () => void;
   onInsertSuperscript: () => void;
   onSetDueDate?: () => void;
-  onSaveAsTemplate?: () => void;
-  onExportPdf?: () => void;
-  hasMedia?: boolean;
-  large?: boolean;
-  compact?: boolean;
-  onOpenChange?: (open: boolean) => void;
 }
 
-interface Item {
+export interface InsertItem {
   label: string;
   icon: Icon;
   hint?: string;
   title?: string;
   run: () => void;
-  /** Writes into the note, so the caret goes back where it was first. */
-  inNote: boolean;
 }
 
-interface Section {
+export interface InsertGroup {
   title: string;
-  items: Item[];
+  items: InsertItem[];
+}
+
+/** The insert menu's two columns, which the `/` menu lists as one. */
+export function insertGroups(a: InsertActions): InsertGroup[] {
+  return [
+    {
+      title: "Blocks",
+      items: [
+        { label: "Table", icon: TableIcon, hint: "Ctrl+T", run: a.onInsertTable },
+        { label: "Checklist", icon: ListChecksIcon, hint: "Ctrl+L", run: a.onInsertTask },
+        ...(a.onSetDueDate ? [{ label: "Set due date", icon: CalendarBlankIcon, hint: "@today", run: a.onSetDueDate }] : []),
+        { label: "Numbered list", icon: ListNumbersIcon, hint: "1.", run: a.onInsertOrderedList },
+        { label: "Blockquote", icon: QuotesIcon, hint: ">", run: a.onInsertBlockquote },
+        { label: "Code block", icon: TerminalWindowIcon, hint: "```", run: a.onInsertCode },
+        { label: "Definition list", icon: BookOpenIcon, hint: ": def", run: a.onInsertDefinitionList },
+        { label: "Attach image", icon: ImageIcon, hint: "Ctrl+V", run: a.onAttachImage },
+      ],
+    },
+    {
+      title: "Text",
+      items: [
+        { label: "Inline code", icon: CodeIcon, hint: "`code`", run: a.onInsertInlineCode },
+        { label: "Link", icon: LinkIcon, hint: "Ctrl+K", run: a.onInsertLink },
+        { label: "Strikethrough", icon: TextStrikethroughIcon, hint: "~~text~~", run: a.onInsertStrikethrough },
+        { label: "Highlight", icon: HighlighterIcon, hint: "==word==", run: a.onInsertHighlight },
+        { label: "Subscript", icon: TextSubscriptIcon, hint: "~2~", title: "H~2~O", run: a.onInsertSubscript },
+        { label: "Superscript", icon: TextSuperscriptIcon, hint: "^2^", title: "x^2^", run: a.onInsertSuperscript },
+        { label: "Footnote", icon: BookmarkSimpleIcon, hint: "[^1]", run: a.onInsertFootnote },
+      ],
+    },
+  ];
+}
+
+interface InsertMenuProps {
+  editorRef?: React.RefObject<HTMLElement | null>;
+  actions: InsertActions;
+  /** Actions on the whole note, for an editor with no note menu of its own (the dock's). */
+  noteGroup?: InsertGroup;
+  large?: boolean;
+  compact?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /** Room between the menu and the window's edge. */
 const EDGE = 8;
 
 export function InsertMenu(props: InsertMenuProps) {
-  const { editorRef, hasMedia = false, large = false, compact = false, onOpenChange } = props;
+  const { editorRef, large = false, compact = false, onOpenChange } = props;
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -144,59 +175,14 @@ export function InsertMenu(props: InsertMenuProps) {
     onOpenChange?.(true);
   };
 
-  const pick = (item: Item) => {
-    closeMenu(item.inNote);
+  const groups = insertGroups(props.actions);
+  const noteItems = new Set(props.noteGroup?.items ?? []);
+
+  // An insert writes into the note, so the caret goes back where it was first.
+  const pick = (item: InsertItem) => {
+    closeMenu(!noteItems.has(item));
     item.run();
   };
-
-  const sections: Section[][] = [
-    [
-      {
-        title: "Blocks & Structure",
-        items: [
-          { label: "Table", icon: TableIcon, hint: "Ctrl+T", run: props.onInsertTable, inNote: true },
-          { label: "Checklist", icon: ListChecksIcon, hint: "Ctrl+L", run: props.onInsertTask, inNote: true },
-          ...(props.onSetDueDate
-            ? [{ label: "Set due date", icon: CalendarBlankIcon, hint: "@today", run: props.onSetDueDate, inNote: true }]
-            : []),
-          { label: "Numbered list", icon: ListNumbersIcon, hint: "1.", run: props.onInsertOrderedList, inNote: true },
-          { label: "Blockquote", icon: QuotesIcon, hint: ">", run: props.onInsertBlockquote, inNote: true },
-          { label: "Code block", icon: TerminalWindowIcon, hint: "```", run: props.onInsertCode, inNote: true },
-          { label: "Definition list", icon: BookOpenIcon, hint: ": def", run: props.onInsertDefinitionList, inNote: true },
-          { label: "Attach image", icon: ImageIcon, hint: "Ctrl+V", run: props.onAttachImage, inNote: true },
-        ],
-      },
-    ],
-    [
-      {
-        title: "Text & Marks",
-        items: [
-          { label: "Inline code", icon: CodeIcon, hint: "`code`", run: props.onInsertInlineCode, inNote: true },
-          { label: "Link", icon: LinkIcon, hint: "Ctrl+K", run: props.onInsertLink, inNote: true },
-          { label: "Strikethrough", icon: TextStrikethroughIcon, hint: "~~text~~", run: props.onInsertStrikethrough, inNote: true },
-          { label: "Highlight", icon: HighlighterIcon, hint: "==word==", run: props.onInsertHighlight, inNote: true },
-          { label: "Subscript", icon: TextSubscriptIcon, hint: "~2~", title: "H~2~O", run: props.onInsertSubscript, inNote: true },
-          { label: "Superscript", icon: TextSuperscriptIcon, hint: "^2^", title: "x^2^", run: props.onInsertSuperscript, inNote: true },
-          { label: "Footnote", icon: BookmarkSimpleIcon, hint: "[^1]", run: props.onInsertFootnote, inNote: true },
-        ],
-      },
-      ...(props.onSaveAsTemplate || props.onExportPdf
-        ? [
-            {
-              title: "Note Actions",
-              items: [
-                ...(props.onSaveAsTemplate
-                  ? [{ label: "Save as template", icon: LayoutIcon, run: props.onSaveAsTemplate, inNote: false }]
-                  : []),
-                ...(props.onExportPdf
-                  ? [{ label: "Export as PDF", icon: FilePdfIcon, hint: "A4", run: props.onExportPdf, inNote: false }]
-                  : []),
-              ],
-            },
-          ]
-        : []),
-    ],
-  ];
 
   /** Arrows walk the column, Left/Right cross to the other one, Home/End jump; Tab leaves. */
   const onMenuKey = (e: React.KeyboardEvent) => {
@@ -212,7 +198,7 @@ export function InsertMenu(props: InsertMenuProps) {
     else if (e.key === "End") go(all[all.length - 1]);
     else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       const col = Number(all[at]?.dataset.col ?? 0);
-      const target = e.key === "ArrowRight" ? Math.min(col + 1, sections.length - 1) : Math.max(col - 1, 0);
+      const target = e.key === "ArrowRight" ? Math.min(col + 1, groups.length - 1) : Math.max(col - 1, 0);
       const here = all.filter((el) => Number(el.dataset.col) === col);
       const there = all.filter((el) => Number(el.dataset.col) === target);
       go(there[Math.min(Math.max(here.indexOf(all[at]), 0), there.length - 1)]);
@@ -232,18 +218,17 @@ export function InsertMenu(props: InsertMenuProps) {
           e.stopPropagation();
         }}
         onClick={handleToggle}
-        aria-label="Insert blocks & formatting"
+        aria-label="Insert"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Insert blocks, lists & markdown formatting"
-        data-active={open || hasMedia || undefined}
+        title="Insert (or type / at the start of a line)"
+        data-open={open || undefined}
         className={cx(
           "icon-btn cursor-pointer shrink-0 transition-colors duration-150 ease-out",
-          large ? "!size-8.5" : compact ? "!size-6" : "!size-7",
-          open && "!bg-white/20 !text-white",
+          large ? "!size-8.5" : compact ? "!size-6.5" : "!size-7",
         )}
       >
-        <ListIcon size={large ? 15 : compact ? 12 : 13} weight="bold" />
+        <PlusIcon size={large ? 15 : compact ? 12 : 13} weight="bold" />
       </button>
 
       {open &&
@@ -275,25 +260,26 @@ export function InsertMenu(props: InsertMenuProps) {
                 // Hidden for the one layout pass that measures it, so it never flashes in the wrong spot.
                 visibility: place ? "visible" : "hidden",
                 transformOrigin: place?.below === false ? "left bottom" : "left top",
-                animation: place ? "bubblePop 160ms cubic-bezier(0.16, 1, 0.3, 1) both" : undefined,
               }}
-              className="grid w-[480px] max-w-[calc(100vw-16px)] grid-cols-2 gap-x-1.5 overflow-y-auto rounded-[15px] border border-white/15 bg-[#121317]/95 p-1.5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-2xl select-none"
+              className="ui-menu ui-insert-menu"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              {sections.map((column, col) => (
-                <div key={col} className="flex min-w-0 flex-col gap-0.5">
-                  {column.map((section, i) => (
-                    <div key={section.title} role="group" aria-label={section.title} className="flex flex-col gap-0.5">
-                      {i > 0 && <div className="my-1 h-px bg-white/[0.08]" />}
-                      <div className="px-2.5 pt-1.5 pb-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white/40">
-                        {section.title}
-                      </div>
-                      {section.items.map((item) => (
-                        <MenuRow key={item.label} item={item} col={col} onPick={pick} />
-                      ))}
-                    </div>
+              {groups.map((group, col) => (
+                <div key={group.title} role="group" aria-label={group.title} className="flex min-w-0 flex-col">
+                  <div className="board-menu-caption">{group.title}</div>
+                  {group.items.map((item) => (
+                    <InsertRow key={item.label} item={item} col={col} onPick={pick} />
                   ))}
+                  {col === groups.length - 1 && props.noteGroup && (
+                    <>
+                      <div className="mx-2 my-1 h-px bg-[var(--l-border)]" />
+                      <div className="board-menu-caption">{props.noteGroup.title}</div>
+                      {props.noteGroup.items.map((item) => (
+                        <InsertRow key={item.label} item={item} col={col} onPick={pick} />
+                      ))}
+                    </>
+                  )}
                 </div>
               ))}
             </div>
@@ -304,7 +290,20 @@ export function InsertMenu(props: InsertMenuProps) {
   );
 }
 
-function MenuRow({ item, col, onPick }: { item: Item; col: number; onPick: (item: Item) => void }) {
+/** One action, its icon and the Markdown or keys that do the same. */
+export function InsertRow({
+  item,
+  col,
+  active,
+  onPick,
+  onHover,
+}: {
+  item: InsertItem;
+  col?: number;
+  active?: boolean;
+  onPick: (item: InsertItem) => void;
+  onHover?: () => void;
+}) {
   const ItemIcon = item.icon;
   return (
     <button
@@ -313,19 +312,17 @@ function MenuRow({ item, col, onPick }: { item: Item; col: number; onPick: (item
       tabIndex={-1}
       data-menu-item
       data-col={col}
+      data-active={active || undefined}
       title={item.title}
+      // Keeps the caret in the note for the `/` menu, which never takes focus.
+      onMouseDown={(e) => e.preventDefault()}
+      onMouseEnter={onHover}
       onClick={() => onPick(item)}
-      className="group flex h-7.5 w-full items-center justify-between gap-3 rounded-[7px] px-2 text-[12px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:bg-white/[0.08] focus-visible:text-white cursor-pointer"
+      className="ui-menu-item ui-insert-row"
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <ItemIcon size={14} className="shrink-0 text-white/70 transition-colors group-hover:text-white group-focus-visible:text-white" />
-        <span className="truncate">{item.label}</span>
-      </span>
-      {item.hint && (
-        <kbd className="shrink-0 font-mono text-[9px] text-ink-4 bg-white/[0.06] border border-white/10 px-1.5 py-0.5 rounded">
-          {item.hint}
-        </kbd>
-      )}
+      <ItemIcon size={15} className="shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {item.hint && <kbd className="ui-insert-hint">{item.hint}</kbd>}
     </button>
   );
 }

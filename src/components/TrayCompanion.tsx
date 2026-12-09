@@ -10,6 +10,7 @@ import {
   ArrowLeftIcon as ArrowLeft,
   ArrowUpRightIcon as ArrowUpRight,
   CalendarDotsIcon as CalendarDays,
+  FilePdfIcon,
   ArrowSquareInIcon as FolderInput,
   TextBIcon as Bold,
   CheckIcon as Check,
@@ -33,7 +34,7 @@ import {
   tauriApi,
 } from "../api/tauriBridge";
 import { useWorkspace } from "../hooks/useWorkspace";
-import { EditorOverlays, NoteBody, NoteGallery, hasGallery, useNoteEditor } from "../editor";
+import { EditorOverlays, NoteBody, NoteGallery, useNoteEditor } from "../editor";
 import { useNoteZoomListeners } from "../editor/useNoteEditor";
 import { applyShortcutSettings } from "../lib/shortcuts";
 import {
@@ -930,26 +931,37 @@ export function TrayCompanion() {
 
               <InsertMenu
                 editorRef={editor.bodyRef}
-                onInsertTable={() => editor.run((ed) => insertTableAtCaret(ed))}
-                onInsertTask={() => editor.run((ed) => applyTask(ed))}
-                onInsertOrderedList={() => editor.run((ed) => applyOrderedList(ed))}
-                onInsertBlockquote={() => editor.run((ed) => applyBlockquote(ed))}
-                onInsertCode={() => editor.run((ed) => insertCodeBlockAtCaret(ed))}
-                onInsertDefinitionList={() => editor.run((ed) => applyDefinitionList(ed))}
-                onAttachImage={() => fileInputRef.current?.click()}
-                onInsertInlineCode={() => editor.run((ed) => applyInlineCode(ed))}
-                onInsertLink={() => editor.run((ed) => applyLink(ed))}
-                onInsertFootnote={() => editor.run((ed) => applyFootnote(ed))}
-                onInsertStrikethrough={() => editor.run((ed) => applyStrikethrough(ed))}
-                onInsertHighlight={() => editor.run((ed) => applyHighlight(ed))}
-                onInsertSubscript={() => editor.run((ed) => applySubscript(ed))}
-                onInsertSuperscript={() => editor.run((ed) => applySuperscript(ed))}
-                onExportPdf={() => {
-                  if (activeNote) {
-                    void exportNoteAsPdf(activeNote, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
-                  }
+                actions={{
+                  onInsertTable: () => editor.run((ed) => insertTableAtCaret(ed)),
+                  onInsertTask: () => editor.run((ed) => applyTask(ed)),
+                  onInsertOrderedList: () => editor.run((ed) => applyOrderedList(ed)),
+                  onInsertBlockquote: () => editor.run((ed) => applyBlockquote(ed)),
+                  onInsertCode: () => editor.run((ed) => insertCodeBlockAtCaret(ed)),
+                  onInsertDefinitionList: () => editor.run((ed) => applyDefinitionList(ed)),
+                  onAttachImage: () => fileInputRef.current?.click(),
+                  onInsertInlineCode: () => editor.run((ed) => applyInlineCode(ed)),
+                  onInsertLink: () => editor.run((ed) => applyLink(ed)),
+                  onInsertFootnote: () => editor.run((ed) => applyFootnote(ed)),
+                  onInsertStrikethrough: () => editor.run((ed) => applyStrikethrough(ed)),
+                  onInsertHighlight: () => editor.run((ed) => applyHighlight(ed)),
+                  onInsertSubscript: () => editor.run((ed) => applySubscript(ed)),
+                  onInsertSuperscript: () => editor.run((ed) => applySuperscript(ed)),
                 }}
-                hasMedia={hasGallery(activeNote)}
+                noteGroup={{
+                  title: "Note",
+                  items: [
+                    {
+                      label: "Export as PDF",
+                      icon: FilePdfIcon,
+                      hint: "A4",
+                      run: () => {
+                        if (activeNote) {
+                          void exportNoteAsPdf(activeNote, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
+                        }
+                      },
+                    },
+                  ],
+                }}
                 compact
                 onOpenChange={(isOpen) => {
                   if (isOpen) editor.closeEmojiPicker();
