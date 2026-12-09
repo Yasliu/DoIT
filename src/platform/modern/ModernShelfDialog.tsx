@@ -7,6 +7,7 @@ import {
 import { getCategoryIconName, renameCategoryIcon, removeCategoryIcon, setCategoryIcon } from "../../lib/categoryIcons";
 import { cleanText } from "../../lib/text";
 import { ShelfIconGrid } from "./ShelfIcons";
+import { useReturnFocus } from "../../hooks/useReturnFocus";
 
 interface ModernShelfDialogProps {
   shelf: string;
@@ -18,6 +19,7 @@ interface ModernShelfDialogProps {
 /** Rename a shelf and pick its icon. The modern take on the Edit Category dialog. */
 export function ModernShelfDialog({ shelf, onClose, onRename, onDelete }: ModernShelfDialogProps) {
   const frame = useDialogPlacement(372);
+  useReturnFocus();
   const [name, setName] = useState(cleanText(shelf));
   const [icon, setIcon] = useState<string>(() => getCategoryIconName(shelf));
   const [error, setError] = useState<string | null>(null);

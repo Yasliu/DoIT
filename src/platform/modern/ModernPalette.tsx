@@ -4,6 +4,7 @@ import {
   MagnifyingGlassIcon as Search,
 } from "@phosphor-icons/react";
 import { cx } from "../../lib/text";
+import { useReturnFocus } from "../../hooks/useReturnFocus";
 
 export interface PaletteItem {
   key: string;
@@ -90,6 +91,7 @@ export function ModernPalette(props: ModernPaletteProps) {
   const { items, query } = props;
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
+  useReturnFocus();
   const [anchored, setAnchored] = useState(() => placement(props.anchorSelector, props.topSelector));
   useEffect(() => {
     const update = () => setAnchored(placement(props.anchorSelector, props.topSelector));

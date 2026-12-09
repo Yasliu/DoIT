@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { useReturnFocus } from "../../hooks/useReturnFocus";
 
 interface ModernConfirmProps {
   title: string;
@@ -14,6 +15,7 @@ interface ModernConfirmProps {
  * cannot trap it. Cancel has focus; Escape cancels. Centred on the viewport.
  */
 export function ModernConfirm({ title, body, confirmLabel, onConfirm, onCancel }: ModernConfirmProps) {
+  useReturnFocus();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

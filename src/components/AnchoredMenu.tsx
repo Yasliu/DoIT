@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useReturnFocus } from "../hooks/useReturnFocus";
 import { cx } from "../lib/text";
 
 export type AnchoredMenuItem =
@@ -26,6 +27,7 @@ export function AnchoredMenu({
   onClose: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  useReturnFocus();
 
   useEffect(() => {
     menuRef.current?.querySelector<HTMLElement>("[role=menuitem]:not([aria-disabled])")?.focus();

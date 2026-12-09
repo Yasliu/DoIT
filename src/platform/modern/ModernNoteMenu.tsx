@@ -13,6 +13,7 @@ import {
 } from "@phosphor-icons/react";
 import { type BoardLane, type Lane } from "../../lib/boardLanes";
 import { cx } from "../../lib/text";
+import { useReturnFocus } from "../../hooks/useReturnFocus";
 
 interface ModernNoteMenuProps {
   x: number;
@@ -59,6 +60,7 @@ export function ModernNoteMenu({
   onSelectLane,
 }: ModernNoteMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  useReturnFocus();
 
   useEffect(() => {
     menuRef.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
