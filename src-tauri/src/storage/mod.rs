@@ -46,6 +46,11 @@ pub(crate) fn remove_note_file_safely(path: &Path) {
 pub struct StorageManager {
     settings_path: PathBuf,
     settings: Arc<RwLock<AppSettings>>,
+    /// The version of settings.json as DoIT last read or wrote it. Any other version on disk was
+    /// written by someone else (the MCP server changing the shelves); see `adopt_outside_shelves`.
+    settings_seen: Mutex<Option<String>>,
+    /// An outside shelf change was taken in and the windows haven't been told yet.
+    outside_shelves_taken: std::sync::atomic::AtomicBool,
     notes: Arc<RwLock<Vec<NoteItem>>>,
     shelves: RwLock<shelves::Shelves>,
     file_map: Arc<RwLock<HashMap<String, PathBuf>>>,
@@ -57,6 +62,7 @@ pub struct StorageManager {
 impl StorageManager {
     pub fn new() -> Self {
         let settings_path = Self::resolve_settings_path();
+        let settings_seen = fs::read(&settings_path).ok().map(|bytes| content_version(&bytes));
         let mut settings = Self::load_settings_from_disk(&settings_path).unwrap_or_default();
         let storage_path = PathBuf::from(&settings.storage_path);
         let _ = fs::create_dir_all(&storage_path);
@@ -76,6 +82,8 @@ impl StorageManager {
         let manager = Self {
             settings_path,
             settings: Arc::new(RwLock::new(settings)),
+            settings_seen: Mutex::new(settings_seen),
+            outside_shelves_taken: Default::default(),
             notes: Arc::new(RwLock::new(notes)),
             shelves: RwLock::new(shelves),
             file_map: Arc::new(RwLock::new(file_map)),
@@ -169,6 +177,8 @@ impl StorageManager {
     }
 
     fn persist_settings(&self) -> Result<(), String> {
+        // Shelves an agent changed since DoIT last looked are taken in first, not written over.
+        self.adopt_outside_shelves();
         let lock = self.settings.read().map_err(|e| e.to_string())?;
         let json = serde_json::to_string_pretty(&*lock).map_err(|e| e.to_string())?;
         drop(lock);
@@ -183,10 +193,53 @@ impl StorageManager {
             let _ = f.write_all(json.as_bytes());
             let _ = f.sync_all();
             drop(f);
-            let _ = fs::rename(&temp_path, &self.settings_path);
+            if fs::rename(&temp_path, &self.settings_path).is_ok() {
+                *self.settings_seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(content_version(json.as_bytes()));
+            }
         }
 
         Ok(())
+    }
+
+    /// Takes in the shelf list from settings.json when another process changed that file since
+    /// DoIT last read or wrote it: the MCP server creates and deletes shelves there while DoIT
+    /// runs. Only the shelves are taken; DoIT owns every other setting. True when they changed.
+    pub fn adopt_outside_shelves(&self) -> bool {
+        let Ok(bytes) = fs::read(&self.settings_path) else { return false };
+        let version = content_version(&bytes);
+        {
+            let mut seen = self.settings_seen.lock().unwrap_or_else(|e| e.into_inner());
+            if seen.as_deref() == Some(version.as_str()) {
+                return false;
+            }
+            *seen = Some(version);
+        }
+        let Ok(AppSettings { shelves: Some(saved), .. }) = serde_json::from_slice::<AppSettings>(&bytes) else {
+            return false;
+        };
+        // The list on disk, as it is: it holds every shelf DoIT made, and an agent deleting a shelf
+        // moves its notes off first, so notes DoIT hasn't seen move yet must not bring it back.
+        let fresh = shelves::Shelves::load(Some(saved), &[], &HashMap::new(), std::iter::empty());
+        let list = {
+            let Ok(mut current) = self.shelves.write() else { return false };
+            if *current == fresh {
+                return false;
+            }
+            *current = fresh;
+            current.list().to_vec()
+        };
+        if let Ok(mut settings) = self.settings.write() {
+            settings.shelves = Some(list);
+        }
+        self.outside_shelves_taken.store(true, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+
+    /// Whether outside shelf changes were taken in since the last ask (by `adopt_outside_shelves`
+    /// itself, or on the way into another save), so the watcher can tell the windows once.
+    pub fn take_outside_shelf_change(&self) -> bool {
+        self.adopt_outside_shelves();
+        self.outside_shelves_taken.swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Reads any .md / .txt file into a NoteItem along with its raw disk bytes. Never rejects on
@@ -400,6 +453,8 @@ impl StorageManager {
 
     /// Runs `change` on the shelves and saves them if it changed anything.
     fn change_shelves<R>(&self, change: impl FnOnce(&mut shelves::Shelves) -> Result<R, String>) -> Result<R, String> {
+        // On top of the shelves as they are on disk, which an agent may have changed meanwhile.
+        self.adopt_outside_shelves();
         let (result, changed) = {
             let mut shelves = self.shelves.write().map_err(|e| e.to_string())?;
             let before = shelves.clone();
@@ -1175,6 +1230,8 @@ mod tests {
         let manager = StorageManager {
             settings_path: dir.join("settings.json"),
             settings: Arc::new(RwLock::new(settings)),
+            settings_seen: std::sync::Mutex::default(),
+            outside_shelves_taken: Default::default(),
             notes: Arc::default(),
             shelves: RwLock::new(shelves::Shelves::load(None, &[], &HashMap::new(), std::iter::empty())),
             file_map: Arc::default(),
@@ -1415,6 +1472,49 @@ mod tests {
         let removed = manager.sync_external_changes(&[], &[ext_file]);
         assert_eq!(removed.removed_ids, vec![note_id]);
         assert!(manager.get_all_notes().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_shelf_an_agent_adds_to_the_settings_is_taken_in_and_never_written_over() {
+        let (manager, dir) = manager_in_temp_dir("outside-shelves");
+        manager.create_shelf("Work").unwrap();
+        let path = dir.join("settings.json");
+        let names = |m: &StorageManager| m.get_shelves().unwrap().into_iter().map(|s| s.name).collect::<Vec<_>>();
+
+        // The MCP server, another process, adds a shelf to settings.json.
+        let mut saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut list: Vec<crate::models::Shelf> = serde_json::from_value(saved["shelves"].clone()).unwrap();
+        list.insert(0, crate::models::Shelf { name: "Product".into(), icon: None, collapsed: false });
+        saved["shelves"] = serde_json::to_value(&list).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&saved).unwrap()).unwrap();
+
+        assert!(manager.adopt_outside_shelves());
+        assert_eq!(names(&manager), ["Product", "Work", "Uncategorized"]);
+        assert!(!manager.adopt_outside_shelves(), "taken once");
+
+        // DoIT's own next save keeps it rather than writing its old list back.
+        manager.create_shelf("Later").unwrap();
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(on_disk.contains("\"Product\"") && on_disk.contains("\"Later\""));
+        assert!(!manager.adopt_outside_shelves(), "DoIT's own write is not an outside change");
+        assert!(manager.take_outside_shelf_change(), "the windows are told once");
+        assert!(!manager.take_outside_shelf_change());
+
+        // The agent deletes it again. Its notes move first, but DoIT may still hold one on it: the
+        // shelf goes all the same, and that note follows when its file is read.
+        if let Ok(mut notes) = manager.notes.write() {
+            let mut on_product = NoteItem::from_file("body", "p1", "md", 10);
+            on_product.category = "Product".into();
+            notes.push(on_product);
+        }
+        let mut saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let list: Vec<crate::models::Shelf> = serde_json::from_value(saved["shelves"].clone()).unwrap();
+        saved["shelves"] = serde_json::to_value(list.into_iter().filter(|s| s.name != "Product").collect::<Vec<_>>()).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&saved).unwrap()).unwrap();
+        assert!(manager.take_outside_shelf_change());
+        assert_eq!(names(&manager), ["Later", "Work", "Uncategorized"]);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
