@@ -29,6 +29,7 @@ import { useStableHandlers } from "./hooks/useStableHandlers";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { dismissBootScreen } from "./lib/bootScreen";
 import { adjacentLane, canMoveToLane, laneName, laneOf, type BoardLane, type Lane } from "./lib/boardLanes";
+import { readDrawerWidth, saveDrawerWidth, type DrawerLayout } from "./lib/drawerWidth";
 import { useLanes } from "./hooks/useLanes";
 import { toLocalDateKey } from "./lib/taskDates";
 import { computeWorkspaceTags } from "./lib/tags";
@@ -63,28 +64,6 @@ const NOTHING_COLLAPSED: Record<string, boolean> = {};
 
 export const CURRENT_VERSION = APP_VERSION;
 
-export function getAdaptiveMinDrawerWidth(): number {
-  // Screen-Adaptive Minimum Threshold: 360px on compact screens, 420px on standard/high-res displays
-  return window.innerWidth <= 1280 ? 360 : 420;
-}
-
-function getStoredDrawerWidth(): number {
-  const minW = getAdaptiveMinDrawerWidth();
-  const maxW = Math.max(minW, window.innerWidth - 64 - 480);
-  try {
-    const raw = localStorage.getItem("doit.drawer_width");
-    if (raw) {
-      const parsed = parseInt(raw, 10);
-      if (!isNaN(parsed) && parsed >= 300) {
-        return Math.max(minW, Math.min(maxW, parsed));
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return Math.max(minW, Math.min(640, Math.round(window.innerWidth * 0.42)));
-}
-
 export default function App() {
   const notifyRef = useRef<Notify | null>(null);
   const workspace = useWorkspace({ onNotify: (msg) => notifyRef.current?.(msg) });
@@ -109,16 +88,7 @@ export default function App() {
   const [isNoteMaximized, setIsNoteMaximized] = useState(false);
   const [isVerticalScreen, setIsVerticalScreen] = useState(() => window.innerHeight > window.innerWidth);
   const [isResizingSheet, setIsResizingSheet] = useState(false);
-  const [drawerWidth, setDrawerWidth] = useState<number>(getStoredDrawerWidth);
-
-  // The page can mount before GTK has given the window its real size, which left the editor drawer
-  // sized for a ~850px window. Re-fit the default (a width the user dragged stays) as the window sizes.
-  useEffect(() => {
-    if (!isLinux) return;
-    const fit = () => setDrawerWidth(getStoredDrawerWidth());
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
+  const [drawerWidth, setDrawerWidth] = useState<number>(() => readDrawerWidth("shelf", window.innerWidth));
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; note: NoteItem } | null>(null);
   const [categoryMenu, setCategoryMenu] = useState<{ x: number; y: number; shelf: string } | null>(null);
   const [iconPickerShelf, setIconPickerShelf] = useState<string | null>(null);
@@ -126,6 +96,21 @@ export default function App() {
   const wasSheetOpen = useRef(false);
   const [isSettings, setIsSettings] = useState(false);
   const [canvasLayout, setCanvasLayout] = useState<CanvasLayout>("shelf");
+  // The sheet keeps one width on the Board and another By shelf (and in Settled, which lists by shelf).
+  const drawerLayout: DrawerLayout = canvasLayout === "board" && !showSettled ? "board" : "shelf";
+  const drawerLayoutRef = useRef(drawerLayout);
+  drawerLayoutRef.current = drawerLayout;
+  useEffect(() => {
+    setDrawerWidth(readDrawerWidth(drawerLayout, window.innerWidth));
+  }, [drawerLayout]);
+  // The page can mount before GTK has given the window its real size, which left the editor drawer
+  // sized for a ~850px window. Re-fit the default (a width the user dragged stays) as the window sizes.
+  useEffect(() => {
+    if (!isLinux) return;
+    const fit = () => setDrawerWidth(readDrawerWidth(drawerLayoutRef.current, window.innerWidth));
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
   const pendingLaneRef = useRef<BoardLane | null>(null);
   const [mini] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
@@ -1099,6 +1084,7 @@ export default function App() {
                     instant={wasSheetOpen.current}
                     width={isNoteMaximized || isVerticalMode ? undefined : drawerWidth}
                     onResizeWidth={setDrawerWidth}
+                    onResizeCommit={(w) => saveDrawerWidth(drawerLayout, w)}
                     onResizeStateChange={setIsResizingSheet}
                     isMaximized={isNoteMaximized}
                     onToggleMaximize={() => setIsNoteMaximized((v) => !v)}

@@ -35,6 +35,7 @@ import { HeadingSelect } from "./HeadingSelect";
 import { InsertMenu, insertGroups, type InsertActions } from "./InsertMenu";
 import { LaneIcon } from "./laneIcons";
 import { laneName, laneOf, type BoardLane, type Lane } from "../lib/boardLanes";
+import { minDrawerWidth } from "../lib/drawerWidth";
 import type { TaskPriority } from "../lib/taskPriority";
 import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
@@ -92,6 +93,8 @@ interface NoteSheetProps {
   onSettled?: () => void;
   width?: number;
   onResizeWidth?: (w: number) => void;
+  /** The width a drag of the sheet's edge ended on, to remember. */
+  onResizeCommit?: (w: number) => void;
   onResizeStateChange?: (resizing: boolean) => void;
   isMaximized?: boolean;
   onToggleMaximize?: () => void;
@@ -148,6 +151,7 @@ export function NoteSheet({
   onSettled,
   width,
   onResizeWidth,
+  onResizeCommit,
   onResizeStateChange,
   isMaximized = false,
   onToggleMaximize,
@@ -313,8 +317,7 @@ export function NoteSheet({
     }
   }, [shelfOpen]);
 
-  // Screen-Adaptive Minimum Threshold: 360px on compact screens, 420px on standard/high-res displays
-  const getAdaptiveMinW = () => (window.innerWidth <= 1280 ? 360 : 420);
+  const getAdaptiveMinW = () => minDrawerWidth(window.innerWidth);
 
   // Interactive Resizable Right Panel
   const isResizing = useRef(false);
@@ -386,11 +389,7 @@ export function NoteSheet({
       const maxW = Math.max(minW, window.innerWidth - 64 - 480);
       const finalW = Math.round(Math.min(Math.max(startWidth.current + deltaX, minW), maxW));
       onResizeWidth?.(finalW);
-      try {
-        localStorage.setItem("doit.drawer_width", String(finalW));
-      } catch {
-        /* storage full or blocked */
-      }
+      onResizeCommit?.(finalW);
     };
 
     window.addEventListener("mousemove", onMouseMove);
