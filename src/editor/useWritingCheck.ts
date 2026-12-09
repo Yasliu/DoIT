@@ -123,12 +123,12 @@ export function useWritingCheck({
     const seq = ++requestSeqRef.current;
     let lints: WritingLint[] = [];
     try {
-      lints = await tauriApi.checkWriting({
+      lints = (await tauriApi.checkWriting?.({
         blocks: toWritingRequestInputs(blocks),
         spelling: cfg.spelling,
         grammar: cfg.grammar,
         dialect: cfg.dialect,
-      });
+      })) ?? [];
     } catch {
       return;
     }
@@ -176,8 +176,8 @@ export function useWritingCheck({
     let alive = true;
     const reloadConfig = () => {
       void tauriApi
-        .getSettings()
-        .then((s) => {
+        .getSettings?.()
+        ?.then((s) => {
           if (!alive) return;
           setConfig(writingConfigFromSettings(s));
           setConfigVersion((v) => v + 1);
@@ -310,7 +310,7 @@ export function useWritingCheck({
       );
       recomputeRects();
       try {
-        await tauriApi.addVocabularyWords([word]);
+        await tauriApi.addVocabularyWords?.([word]);
       } catch {
         /* ignore IPC failure in preview */
       }
