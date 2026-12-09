@@ -1155,10 +1155,10 @@ mod tests {
 
         // Two windows each saving their own field: both survive, and backend-owned fields stay put.
         let once = merge_settings(&current, patch(r#"{"category_icons":{"work":"briefcase"}}"#)).unwrap();
-        let twice = merge_settings(&once, patch(r#"{"design":"modern"}"#)).unwrap();
+        let twice = merge_settings(&once, patch(r#"{"palette":"grove"}"#)).unwrap();
         assert_eq!(twice.shelf_order, Some(vec!["Work".to_string()]));
         assert_eq!(twice.category_icons.unwrap().get("work").map(String::as_str), Some("briefcase"));
-        assert_eq!(twice.design.as_deref(), Some("modern"));
+        assert_eq!(twice.palette.as_deref(), Some("grove"));
         assert!(twice.is_maximized);
 
         assert!(merge_settings(&current, patch(r#"{"is_maximized":"yes"}"#)).is_err());

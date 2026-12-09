@@ -170,9 +170,6 @@ pub struct AppSettings {
     /// Modern design: near-square corners and hairline edges instead of soft shadows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boxy: Option<bool>,
-    /// "modern" opts Windows into the new design; Linux always uses it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub design: Option<String>,
     /// Before `shelves`: the order the user dragged shelves into. Read once to migrate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelf_order: Option<Vec<String>>,
@@ -299,7 +296,6 @@ impl Default for AppSettings {
             appearance: None,
             glass: None,
             boxy: None,
-            design: None,
             shelf_order: None,
             shelves: None,
             due_reminders: None,
@@ -1060,14 +1056,22 @@ This is content.
     fn look_settings_stay_out_of_settings_files_until_chosen() {
         let classic = AppSettings { theme_mode: "monochrome".to_string(), ..Default::default() };
         let written = serde_json::to_value(&classic).unwrap();
-        for key in ["palette", "appearance", "glass", "boxy", "design"] {
+        for key in ["palette", "appearance", "glass", "boxy"] {
             assert!(written.get(key).is_none(), "{key} written before it was chosen");
         }
         let settings: AppSettings = serde_json::from_value(written).unwrap();
         assert_eq!(settings.theme_mode, "monochrome");
 
-        let chosen = AppSettings { boxy: Some(true), design: Some("modern".to_string()), ..settings };
+        let chosen = AppSettings { boxy: Some(true), ..settings };
         let back: AppSettings = serde_json::from_value(serde_json::to_value(&chosen).unwrap()).unwrap();
-        assert_eq!((back.boxy, back.design.as_deref()), (Some(true), Some("modern")));
+        assert_eq!(back.boxy, Some(true));
+    }
+
+    #[test]
+    fn a_settings_file_that_chose_the_removed_markdown_design_still_loads() {
+        let mut file = serde_json::to_value(AppSettings { palette: Some("grove".into()), ..Default::default() }).unwrap();
+        file["design"] = "markdown".into();
+        let settings: AppSettings = serde_json::from_value(file).unwrap();
+        assert_eq!(settings.palette.as_deref(), Some("grove"));
     }
 }

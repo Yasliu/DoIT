@@ -86,8 +86,7 @@ fn probe_device_profile() -> super::DeviceProfile {
     let boot = read_boot_settings();
     let mode = super::normalize_performance_mode(boot.performance_mode.as_deref()).to_string();
     let low_end_active = super::resolve_low_end(Some(&mode), low_end_detected);
-    let is_markdown = boot.design.as_deref() == Some("markdown");
-    let glass_enabled = !is_markdown && boot.glass.unwrap_or_else(|| boot.palette.as_deref() == Some("glass"));
+    let glass_enabled = boot.glass.unwrap_or_else(|| boot.palette.as_deref() == Some("glass"));
     #[cfg(target_os = "linux")]
     let window_opaque = low_end_active && !glass_enabled;
     #[cfg(not(target_os = "linux"))]
