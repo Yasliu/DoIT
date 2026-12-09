@@ -2855,7 +2855,8 @@ html[data-design="modern"] .board-a-frame {
   border-top: 1px solid var(--l-border);
 }
 /* Flat columns divided by hairlines that run from the rule to the bottom of the view and stay put
-   while a lane scrolls. Lanes keep their width: when more show than fit, the row scrolls sideways.
+   while a lane scrolls. Lanes share the free width, so no gap opens before the Off the board panel
+   on a wide window; below 320 px each, the row scrolls sideways instead.
    No sibling combinators: the low-end rules ban a bare `*` after `+` or `~`, so the divider goes on
    every lane but the first. */
 html[data-design="modern"] .board-a-row {
@@ -2873,7 +2874,6 @@ html[data-design="modern"] .board-a-lane {
   display: flex;
   flex-direction: column;
   flex: 1 0 320px;
-  max-width: 440px;
   min-height: 0;
   padding: 0;
   border-radius: 0;
