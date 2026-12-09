@@ -87,8 +87,6 @@ export function insertGroups(a: InsertActions): InsertGroup[] {
 interface InsertMenuProps {
   editorRef?: React.RefObject<HTMLElement | null>;
   actions: InsertActions;
-  /** Actions on the whole note, for an editor with no note menu of its own (the dock's). */
-  noteGroup?: InsertGroup;
   large?: boolean;
   compact?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -176,11 +174,10 @@ export function InsertMenu(props: InsertMenuProps) {
   };
 
   const groups = insertGroups(props.actions);
-  const noteItems = new Set(props.noteGroup?.items ?? []);
 
-  // An insert writes into the note, so the caret goes back where it was first.
+  // Everything here writes into the note, so the caret goes back where it was first.
   const pick = (item: InsertItem) => {
-    closeMenu(!noteItems.has(item));
+    closeMenu(true);
     item.run();
   };
 
@@ -271,15 +268,6 @@ export function InsertMenu(props: InsertMenuProps) {
                   {group.items.map((item) => (
                     <InsertRow key={item.label} item={item} col={col} onPick={pick} />
                   ))}
-                  {col === groups.length - 1 && props.noteGroup && (
-                    <>
-                      <div className="mx-2 my-1 h-px bg-[var(--l-border)]" />
-                      <div className="board-menu-caption">{props.noteGroup.title}</div>
-                      {props.noteGroup.items.map((item) => (
-                        <InsertRow key={item.label} item={item} col={col} onPick={pick} />
-                      ))}
-                    </>
-                  )}
                 </div>
               ))}
             </div>

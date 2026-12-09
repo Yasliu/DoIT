@@ -1,45 +1,44 @@
-import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Mark } from "./Mark";
-import { HeadingSelect } from "./HeadingSelect";
-import { InsertMenu } from "./InsertMenu";
-import { ModeToggle } from "./ModeToggle";
+import { AnchoredMenu, type AnchoredMenuItem } from "./AnchoredMenu";
+import { insertGroups, type InsertActions } from "./InsertMenu";
 import { exportNoteAsPdf } from "../lib/pdfExport";
 import {
   ArrowLeftIcon as ArrowLeft,
   ArrowUpRightIcon as ArrowUpRight,
   CalendarDotsIcon as CalendarDays,
+  DotsThreeIcon as DotsThree,
   FilePdfIcon,
   ArrowSquareInIcon as FolderInput,
-  TextBIcon as Bold,
-  CheckIcon as Check,
   CaretDownIcon as ChevronDown,
-  TextItalicIcon as Italic,
+  MarkdownLogoIcon as MarkdownLogo,
   MinusIcon as Minus,
   NotePencilIcon as SquarePen,
   PlusIcon as Plus,
+  TextAlignLeftIcon as PlainText,
   MagnifyingGlassIcon as Search,
-  SmileyIcon as Smile,
   TrashIcon as Trash,
   TextTIcon as Type,
   XIcon as X,
-  MagnifyingGlassPlusIcon as ZoomIn,
-  MagnifyingGlassMinusIcon as ZoomOut,
 } from "@phosphor-icons/react";
 import {
-  NOTE_FONTS,
   NoteItem,
   fontStack,
   tauriApi,
 } from "../api/tauriBridge";
 import { useWorkspace } from "../hooks/useWorkspace";
 import { EditorOverlays, NoteBody, NoteGallery, useNoteEditor } from "../editor";
+import { EditedAgo } from "../editor/EditedAgo";
+import { FontPicker } from "../editor/FontPicker";
+import { NoteToolbar } from "../editor/NoteToolbar";
+import { SlashMenu } from "../editor/SlashMenu";
+import { TaskLineActions } from "../editor/TaskLineActions";
 import { useNoteZoomListeners } from "../editor/useNoteEditor";
+import { useTaskPickers } from "../editor/useTaskPickers";
 import { applyShortcutSettings } from "../lib/shortcuts";
 import {
   applyTask,
-  applyHeading,
   insertTableAtCaret,
   insertCodeBlockAtCaret,
   applyOrderedList,
@@ -181,41 +180,13 @@ export function TrayCompanion() {
   // Transition debouncing lock
   const isTransitioning = useRef(false);
 
-  // Formatting popovers
+  // The open note's menus: its shelf and its "…" (format, typeface, PDF, Delete).
   const [fontOpen, setFontOpen] = useState(false);
-  const fontTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const [fontMenuStyle, setFontMenuStyle] = useState<React.CSSProperties>({});
+  const [dockMenu, setDockMenu] = useState<{ kind: "shelf" | "more"; anchor: DOMRect } | null>(null);
+  const dockMoreRef = useRef<HTMLButtonElement | null>(null);
+  const [dockBodyHost, setDockBodyHost] = useState<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (fontOpen && fontTriggerRef.current) {
-      const rect = fontTriggerRef.current.getBoundingClientRect();
-      // portaled to <body>: viewport coordinates, clamped inside the window on every side
-      const w = 240;
-      const left = Math.max(8, Math.min(rect.right - w, window.innerWidth - w - 8));
-      const top = rect.bottom + 6;
-      const maxHeight = Math.max(220, Math.min(460, window.innerHeight - top - 12));
-      setFontMenuStyle({ position: "fixed", left, top, maxHeight, width: `${w}px` });
-    }
-  }, [fontOpen]);
-
-  const [systemFonts, setSystemFonts] = useState<string[]>([]);
-  const [fontSearch, setFontSearch] = useState("");
-  const filteredSystemFonts = useMemo(() => {
-    if (!fontSearch.trim()) return systemFonts;
-    const q = fontSearch.toLowerCase();
-    return systemFonts.filter((f) => f.toLowerCase().includes(q));
-  }, [systemFonts, fontSearch]);
-
-  useEffect(() => {
-    void tauriApi.getSystemFonts().then((fonts) => {
-      if (fonts && fonts.length > 0) {
-        setSystemFonts(fonts);
-      }
-    });
-  }, []);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [shelfOpen, setShelfOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const grabScrollRef = useRef<HTMLDivElement | null>(null);
   const dragScrollState = useRef({ isDown: false, startX: 0, scrollLeft: 0, moved: false });
@@ -232,6 +203,64 @@ export function TrayCompanion() {
     syncVersion: activeNote ? (syncVersions[activeNote.id] ?? 0) : 0,
   });
   const rawMode = editor.rawMode;
+  const dockPickers = useTaskPickers(editor);
+  const dockInsertActions: InsertActions = {
+    onInsertTable: () => editor.run((ed) => insertTableAtCaret(ed)),
+    onInsertTask: () => editor.run((ed) => applyTask(ed)),
+    onInsertOrderedList: () => editor.run((ed) => applyOrderedList(ed)),
+    onInsertBlockquote: () => editor.run((ed) => applyBlockquote(ed)),
+    onInsertCode: () => editor.run((ed) => insertCodeBlockAtCaret(ed)),
+    onInsertDefinitionList: () => editor.run((ed) => applyDefinitionList(ed)),
+    onAttachImage: () => fileInputRef.current?.click(),
+    onInsertInlineCode: () => editor.run((ed) => applyInlineCode(ed)),
+    onInsertLink: () => editor.run((ed) => applyLink(ed)),
+    onInsertFootnote: () => editor.run((ed) => applyFootnote(ed)),
+    onInsertStrikethrough: () => editor.run((ed) => applyStrikethrough(ed)),
+    onInsertHighlight: () => editor.run((ed) => applyHighlight(ed)),
+    onInsertSubscript: () => editor.run((ed) => applySubscript(ed)),
+    onInsertSuperscript: () => editor.run((ed) => applySuperscript(ed)),
+    onSetDueDate: () => dockPickers.dueForCaretLine(dockMoreRef.current?.getBoundingClientRect()),
+  };
+  const dockSlashItems = insertGroups(dockInsertActions).flatMap((group) => group.items);
+  const dockTasks = {
+    total: activeNote?.content.filter((item) => item.is_todo).length ?? 0,
+    done: activeNote?.content.filter((item) => item.is_todo && item.completed).length ?? 0,
+  };
+
+  const dockMenuItems = (): AnchoredMenuItem[] => {
+    if (!activeNote) return [];
+    if (dockMenu?.kind === "shelf") {
+      return [
+        { caption: "Move to shelf" },
+        ...shelves.map((shelf) => ({
+          key: shelf,
+          label: cleanText(shelf),
+          checked: shelf.toLowerCase() === activeNote.category.toLowerCase(),
+          onSelect: () => editActive({ category: shelf }),
+        })),
+      ];
+    }
+    return [
+      { key: "md", label: "Markdown", icon: <MarkdownLogo size={15} />, checked: !rawMode, onSelect: () => editActive({ format: "md" }) },
+      { key: "txt", label: "Plain text", icon: <PlainText size={15} />, checked: rawMode, onSelect: () => editActive({ format: "txt" }) },
+      ...(!rawMode
+        ? [
+            { key: "font", label: "Typeface…", icon: <Type size={15} />, onSelect: () => setFontOpen(true) },
+            "separator" as const,
+            {
+              key: "pdf",
+              label: "Export as PDF",
+              icon: <FilePdfIcon size={15} />,
+              onSelect: () => {
+                void exportNoteAsPdf(activeNote, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
+              },
+            },
+          ]
+        : []),
+      "separator",
+      { key: "delete", label: "Delete note", icon: <Trash size={15} />, danger: true, onSelect: () => setShowDeleteConfirm(true) },
+    ];
+  };
 
   // Dock mode note zoom level (60% - 200%)
   const [dockZoom, setDockZoom] = useState<number>(() => {
@@ -723,337 +752,56 @@ export function TrayCompanion() {
             key={`editor-${activeNote.id}`}
             className="flex flex-1 flex-col overflow-hidden min-h-0 px-1 scale-100 animate-in fade-in duration-150"
           >
-            {/* Note Toolbar: Type, Bold, Italic, Tasks/Text Mode, Image, Delete */}
-            <div data-slot="dock-toolbar" className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1 pb-2 border-b border-white/[0.07] overflow-visible pointer-events-auto shrink-0">
-            {/* Shelf/Category selector */}
-            <div className="relative">
+            {/* The note's shelf, and its "…" menu for format, typeface, PDF and Delete. */}
+            <div data-slot="dock-note-head" className="flex shrink-0 items-center justify-between gap-2 pb-1.5 pointer-events-auto">
               <button
                 type="button"
-                onClick={() => setShelfOpen((v) => !v)}
-                data-slot="shelf-picker"
-                className="flex h-6 items-center gap-1.5 rounded-md px-1.5 font-mono text-[9.5px] uppercase tracking-[0.11em] text-ink-3 hover:bg-white/[0.08] hover:text-ink-1 transition-colors pointer-events-auto"
+                className="ui-sheet-chip"
+                data-open={dockMenu?.kind === "shelf" || undefined}
+                aria-haspopup="menu"
+                aria-expanded={dockMenu?.kind === "shelf"}
+                title="Move to shelf"
+                onClick={(e) => setDockMenu({ kind: "shelf", anchor: e.currentTarget.getBoundingClientRect() })}
               >
-                <span
-                  className="size-[4px] rounded-full"
-                  style={{ backgroundColor: accentFor(activeNote.category, shelves) }}
-                />
-                <span className="max-w-[70px] truncate">{activeNote.category}</span>
-                <ChevronDown size={9} />
-              </button>
-              {shelfOpen && (
-                <>
-                  <div className="fixed inset-0 z-40" onPointerDown={() => setShelfOpen(false)} />
-                  <div
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    className="absolute left-0 top-7 z-50 w-[170px] max-h-[260px] overflow-y-auto scrollbar-thin rounded-xl bg-[#14151a] border border-white/20 p-1.5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] pointer-events-auto"
-                  >
-                    {shelves.map((shelf) => (
-                      <button
-                        key={shelf}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          editActive({ category: shelf });
-                          setShelfOpen(false);
-                        }}
-                        className="flex h-6 w-full items-center justify-between rounded px-2 text-[11px] text-ink-2 hover:bg-white/10 hover:text-white cursor-pointer pointer-events-auto"
-                      >
-                        <span className="truncate">{shelf}</span>
-                        {shelf === activeNote.category && <Check size={10} />}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center gap-0.5">
-              {!rawMode && (
-              <>
-              {/* Typeface selector */}
-              <div className="relative">
-                <button
-                  type="button"
-                  ref={fontTriggerRef}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setFontOpen((v) => !v);
-                  }}
-                  className="icon-btn !size-6 cursor-pointer pointer-events-auto"
-                  title="Typeface"
-                >
-                  <Type size={11.5} />
-                </button>
-                {fontOpen && createPortal(
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onPointerDown={() => setFontOpen(false)}
-                      onClick={() => setFontOpen(false)}
-                    />
-                    <div
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      style={fontMenuStyle}
-                      className="z-[120] w-[210px] max-h-[380px] overflow-y-auto scrollbar-thin rounded-xl bg-[#14151a] border border-white/20 p-2 shadow-[0_25px_60px_rgba(0,0,0,0.95)] pointer-events-auto overscroll-contain flex flex-col"
-                    >
-                      <div className="shrink-0">
-                        <div className="text-[9.5px] font-mono uppercase tracking-[0.12em] text-ink-4 px-1.5 py-0.5 select-none">
-                          Font Presets
-                        </div>
-                        {NOTE_FONTS.map((font) => (
-                          <button
-                            key={font.name}
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              editActive({ font_family: font.name });
-                              if (editor.bodyRef.current) {
-                                editor.bodyRef.current.style.fontFamily = font.stack;
-                                editor.bodyRef.current.focus();
-                              }
-                              setFontOpen(false);
-                            }}
-                            className="flex h-6 w-full items-center justify-between rounded px-2 text-[11px] text-ink-2 hover:bg-white/10 hover:text-white cursor-pointer pointer-events-auto"
-                            style={{ fontFamily: font.stack }}
-                          >
-                            <span className="truncate">{font.label}</span>
-                            {font.name === activeNote.font_family && <Check size={10} />}
-                          </button>
-                        ))}
-                        <div className="my-1.5 h-px bg-white/10" />
-                      </div>
-
-                      <div className="flex flex-col flex-1">
-                        <div className="px-1 pt-1 pb-0.5 select-none">
-                          <span className="text-[9.5px] font-mono uppercase tracking-[0.12em] text-ink-4">
-                            System Fonts ({filteredSystemFonts.length})
-                          </span>
-                        </div>
-                        <div className="sticky -top-2 bg-[#14151a]/95 backdrop-blur-md z-10 pb-1 px-1 border-b border-white/10 select-none shadow-sm -mx-1">
-                          <div className="px-0.5 pt-0.5 pb-0.5">
-                            <input
-                              type="text"
-                              value={fontSearch}
-                              onChange={(e) => setFontSearch(e.target.value)}
-                              onMouseDown={(e) => e.stopPropagation()}
-                              onClick={(e) => e.stopPropagation()}
-                              placeholder="Search installed fonts..."
-                              className="w-full h-6 rounded bg-white/[0.05] border border-white/15 px-1.5 text-[10.5px] text-ink-1 placeholder:text-ink-4 outline-none focus:border-white/30 pointer-events-auto"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="pt-1.5 px-0.5 space-y-0.5">
-                          {filteredSystemFonts.length === 0 ? (
-                            <div className="px-2 py-2 text-center text-[10px] text-ink-4">
-                              {systemFonts.length === 0 ? "Loading fonts..." : "No matching fonts"}
-                            </div>
-                          ) : (
-                            filteredSystemFonts.map((fontName) => {
-                              const isCurrent = (activeNote.font_family || "").toLowerCase() === fontName.toLowerCase();
-                              return (
-                                <button
-                                  key={fontName}
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                  }}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    editActive({ font_family: fontName });
-                                    if (editor.bodyRef.current) {
-                                      editor.bodyRef.current.style.fontFamily = fontStack(fontName);
-                                      editor.bodyRef.current.focus();
-                                    }
-                                    setFontOpen(false);
-                                  }}
-                                  className={cx(
-                                    "flex h-6 w-full items-center justify-between rounded px-2 text-[11px] cursor-pointer pointer-events-auto",
-                                    isCurrent ? "bg-white/[0.08] text-white" : "text-ink-2 hover:bg-white/[0.06] hover:text-white",
-                                  )}
-                                  style={{ fontFamily: fontStack(fontName) }}
-                                >
-                                  <span className="truncate">{fontName}</span>
-                                  {isCurrent && <Check size={10} className="shrink-0 ml-1.5" />}
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </>,
- document.body,
- )}
-              </div>
-              </>
-              )}
-
-              {!rawMode && (
-              <>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => editor.format("bold")}
-                className={cx("icon-btn !size-6 cursor-pointer", editor.bold && "!bg-white/20 !text-white")}
-                title="Toggle Bold (Ctrl+B)"
-              >
-                <Bold size={11.5} weight="bold" />
+                <span>{cleanText(activeNote.category)}</span>
+                <ChevronDown size={11} />
               </button>
               <button
+                ref={dockMoreRef}
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => editor.format("italic")}
-                className={cx("icon-btn !size-6 cursor-pointer", editor.italic && "!bg-white/20 !text-white")}
-                title="Toggle Italic (Ctrl+I)"
+                className="icon-btn !size-7 cursor-pointer"
+                data-open={dockMenu?.kind === "more" || fontOpen || undefined}
+                aria-haspopup="menu"
+                aria-expanded={dockMenu?.kind === "more"}
+                aria-label="Note options"
+                title="Note options"
+                onClick={(e) => setDockMenu({ kind: "more", anchor: e.currentTarget.getBoundingClientRect() })}
               >
-                <Italic size={11.5} weight="bold" />
-              </button>
-
-              <span className="mx-0.5 h-3 w-px bg-white/10" />
-              <HeadingSelect
-                editorRef={editor.bodyRef}
-                compact
-                onSelect={(level) => editor.run((ed) => applyHeading(ed, level))}
-              />
-
-              <InsertMenu
-                editorRef={editor.bodyRef}
-                actions={{
-                  onInsertTable: () => editor.run((ed) => insertTableAtCaret(ed)),
-                  onInsertTask: () => editor.run((ed) => applyTask(ed)),
-                  onInsertOrderedList: () => editor.run((ed) => applyOrderedList(ed)),
-                  onInsertBlockquote: () => editor.run((ed) => applyBlockquote(ed)),
-                  onInsertCode: () => editor.run((ed) => insertCodeBlockAtCaret(ed)),
-                  onInsertDefinitionList: () => editor.run((ed) => applyDefinitionList(ed)),
-                  onAttachImage: () => fileInputRef.current?.click(),
-                  onInsertInlineCode: () => editor.run((ed) => applyInlineCode(ed)),
-                  onInsertLink: () => editor.run((ed) => applyLink(ed)),
-                  onInsertFootnote: () => editor.run((ed) => applyFootnote(ed)),
-                  onInsertStrikethrough: () => editor.run((ed) => applyStrikethrough(ed)),
-                  onInsertHighlight: () => editor.run((ed) => applyHighlight(ed)),
-                  onInsertSubscript: () => editor.run((ed) => applySubscript(ed)),
-                  onInsertSuperscript: () => editor.run((ed) => applySuperscript(ed)),
-                }}
-                noteGroup={{
-                  title: "Note",
-                  items: [
-                    {
-                      label: "Export as PDF",
-                      icon: FilePdfIcon,
-                      hint: "A4",
-                      run: () => {
-                        if (activeNote) {
-                          void exportNoteAsPdf(activeNote, editor.bodyRef.current).catch((err) => console.error("PDF export failed:", err));
-                        }
-                      },
-                    },
-                  ],
-                }}
-                compact
-                onOpenChange={(isOpen) => {
-                  if (isOpen) editor.closeEmojiPicker();
-                }}
-              />
-
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  editor.toggleEmojiPicker(rect);
-                }}
-                className={cx("icon-btn !size-6 cursor-pointer shrink-0", Boolean(editor.emojiAnchor) && "!bg-white/20 !text-white")}
-                title="Insert Emoji (:name:)"
-              >
-                <Smile size={12} weight="bold" />
-              </button>
-
-              <span className="mx-0.5 h-3 w-px bg-white/10 shrink-0" />
-
-              {/* Compact Dock Zoom Stepper */}
-              <div
-                className="flex items-center rounded-md bg-white/[0.04] border border-white/10 shrink-0 h-6 gap-0.5 px-0.5 select-none"
-                title="Dock note zoom: Ctrl+ to zoom in, Ctrl- to zoom out, Ctrl 0 to reset"
-                data-slot="zoom"
-              >
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => adjustDockZoom(-10)}
-                  aria-label="Zoom out"
-                  title="Zoom out (Ctrl -)"
-                  className="size-4.5 grid place-items-center rounded text-ink-4 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <ZoomOut size={9.5} />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={resetDockZoom}
-                  aria-label="Reset zoom"
-                  title="Reset zoom to 100% (Ctrl 0)"
-                  className="font-mono tabular-nums text-[9px] text-ink-3 hover:text-white px-0.5 transition-colors cursor-pointer"
-                >
-                  {dockZoom}%
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => adjustDockZoom(10)}
-                  aria-label="Zoom in"
-                  title="Zoom in (Ctrl +)"
-                  className="size-4.5 grid place-items-center rounded text-ink-4 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <ZoomIn size={9.5} />
-                </button>
-              </div>
-
-              <span className="mx-0.5 h-3 w-px bg-white/10" />
-              </>
-              )}
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  const selected = e.target.files ? Array.from(e.target.files) : [];
-                  if (selected.length > 0) editor.insertImages(selected, "Attached Image");
-                  requestAnimationFrame(() => {
-                    if (fileInputRef.current) fileInputRef.current.value = "";
-                  });
-                }}
-              />
-
-              <span className="mx-0.5 h-3 w-px bg-white/10" />
-
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(true)}
-                className="icon-btn !size-6 hover:!text-red-400 hover:!bg-red-500/10 cursor-pointer"
-                title="Delete note"
-              >
-                <Trash size={11.5} />
+                <DotsThree size={14} weight="bold" />
               </button>
             </div>
-          </div>
 
-          {/* Scrollable Note Document: ModeToggle, Title, Images, Body */}
+            {!rawMode && (
+              <div data-slot="dock-toolbar" className="flex shrink-0 items-center gap-0.5 overflow-x-auto scrollbar-none border-b pb-2 pointer-events-auto">
+                <NoteToolbar editor={editor} actions={dockInsertActions} size="dock" />
+              </div>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const selected = e.target.files ? Array.from(e.target.files) : [];
+                if (selected.length > 0) editor.insertImages(selected, "Attached Image");
+                requestAnimationFrame(() => {
+                  if (fileInputRef.current) fileInputRef.current.value = "";
+                });
+              }}
+            />
+
+          {/* The note: title, images and body. */}
           <div
             className="flex-1 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent pr-1.5 pt-2 pb-6 space-y-2 select-text"
           >
@@ -1061,13 +809,6 @@ export function TrayCompanion() {
               style={dockZoom !== 100 ? { zoom: `${dockZoom}%` } : undefined}
               className="w-full space-y-2 origin-top"
             >
-              <div className="flex shrink-0">
-                <ModeToggle
-                  compact
-                  rawMode={rawMode}
-                  onChange={(raw) => editActive({ format: raw ? "txt" : "md" })}
-                />
-              </div>
               {externalConflicts[activeNote.id] && (
                 <div
                   className="mb-1 flex flex-col gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-2 text-[11px] text-amber-100 whitespace-normal"
@@ -1135,8 +876,31 @@ export function TrayCompanion() {
 
             <NoteGallery editor={editor} variant="dock" />
 
-            <NoteBody editor={editor} variant="dock" />
+            <div ref={setDockBodyHost} className="relative">
+              <NoteBody editor={editor} variant="dock" onDueDateClick={dockPickers.dueForChip} />
+              {!rawMode && (
+                <TaskLineActions
+                  bodyRef={editor.bodyRef}
+                  host={dockBodyHost}
+                  onDueDate={dockPickers.dueForTask}
+                  onPriority={dockPickers.priorityForTask}
+                />
+              )}
             </div>
+            {!rawMode && <SlashMenu editorRef={editor.bodyRef} items={dockSlashItems} />}
+            </div>
+          </div>
+
+          <div data-slot="dock-note-foot" className="flex h-8 shrink-0 items-center justify-between gap-3 border-t border-[var(--l-border)] px-0.5 text-[11.5px] text-ink-4">
+            <EditedAgo ts={activeNote.last_edited} />
+            <span className="flex shrink-0 items-center gap-2">
+              {dockZoom !== 100 && (
+                <button type="button" onClick={resetDockZoom} className="hover:text-ink-1 transition-colors cursor-pointer" title="Reset zoom (Ctrl 0)">
+                  Zoom {dockZoom}%
+                </button>
+              )}
+              {dockTasks.total > 0 && <span>{dockTasks.done} of {dockTasks.total} done</span>}
+            </span>
           </div>
         </div>
       ) : isModern ? (
@@ -1417,48 +1181,42 @@ export function TrayCompanion() {
           }}
         />
       )}
+      {activeNote && dockPickers.element}
+      {activeNote && dockMenu && (
+        <AnchoredMenu
+          anchor={dockMenu.anchor}
+          align={dockMenu.kind === "shelf" ? "start" : "end"}
+          label={dockMenu.kind === "shelf" ? "Shelf" : "Note options"}
+          items={dockMenuItems()}
+          onClose={() => setDockMenu(null)}
+        />
+      )}
+      {activeNote && fontOpen && dockMoreRef.current && (
+        <FontPicker
+          anchor={dockMoreRef.current}
+          current={activeNote.font_family}
+          onPick={(name, stack) => {
+            editActive({ font_family: name });
+            if (editor.bodyRef.current) {
+              editor.bodyRef.current.style.fontFamily = stack;
+              editor.bodyRef.current.focus();
+            }
+          }}
+          onClose={() => setFontOpen(false)}
+        />
+      )}
       {showDeleteConfirm && activeNote && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150 select-none pointer-events-auto"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => setShowDeleteConfirm(false)}
-        >
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            className="w-[90%] max-w-[320px] rounded-2xl border border-white/15 bg-[#14151a] p-4 sm:p-5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] text-center whitespace-normal select-text animate-in zoom-in-95 duration-150"
-          >
-            <div className="mx-auto mb-2.5 grid size-9 place-items-center rounded-xl bg-red-500/10 text-red-400">
-              <Trash size={16} />
-            </div>
-            <h3 className="text-[13.5px] font-semibold text-white tracking-tight whitespace-normal">
-              Delete this note?
-            </h3>
-            <p className="mt-2 text-[12px] text-ink-3 leading-relaxed whitespace-normal break-words text-center px-1">
-              It moves to Trash for 30 days.
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(false)}
-                className="h-8 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-[12px] font-medium text-ink-1 transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  remove(activeNote.id);
-                  handleBack();
-                }}
-                className="h-8 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-[12px] font-medium text-red-200 transition-colors cursor-pointer"
-              >
-                Confirm Delete
-              </button>
-            </div>
-          </div>
-        </div>
+        <ModernConfirm
+          title={`Delete “${cleanText(activeNote.title) || "Untitled"}”?`}
+          body="It moves to Trash for 30 days."
+          confirmLabel="Delete"
+          onCancel={() => setShowDeleteConfirm(false)}
+          onConfirm={() => {
+            setShowDeleteConfirm(false);
+            remove(activeNote.id);
+            handleBack();
+          }}
+        />
       )}
       </div>
       </div>

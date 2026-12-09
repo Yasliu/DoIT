@@ -22,7 +22,8 @@ export function TaskLineActions({
 }) {
   const [hovered, setHovered] = useState<HTMLElement | null>(null);
   const [caret, setCaret] = useState<HTMLElement | null>(null);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  /** `over` when a long line leaves no room after it, so the buttons sit on its text. */
+  const [place, setPlace] = useState<{ left: number; top: number; over: boolean } | null>(null);
   const [layout, setLayout] = useState(0);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const task = hovered?.isConnected ? hovered : caret?.isConnected ? caret : null;
@@ -75,9 +76,10 @@ export function TaskLineActions({
     const box = host.getBoundingClientRect();
     // Client rects are in screen pixels; positions inside `host` are in its own, zoomed or not.
     const scale = host.offsetWidth > 0 ? box.width / host.offsetWidth : 1;
-    const left = Math.min((end.right - box.left) / scale + 8, host.offsetWidth - WIDTH);
+    const after = (end.right - box.left) / scale + 8;
+    const left = Math.min(after, host.offsetWidth - WIDTH);
     const top = (end.top - box.top) / scale + (end.height / scale - HEIGHT) / 2;
-    setPlace({ left: Math.max(0, left), top });
+    setPlace({ left: Math.max(0, left), top, over: left < after });
   }, [task, host, layout]);
 
   if (!task || !place) return null;
@@ -85,7 +87,13 @@ export function TaskLineActions({
     pick(task, e.currentTarget.getBoundingClientRect());
   const prio = task.getAttribute("data-prio");
   return (
-    <div ref={pillRef} className="ui-task-actions" style={{ left: place.left, top: place.top }} contentEditable={false}>
+    <div
+      ref={pillRef}
+      className="ui-task-actions"
+      data-over={place.over || undefined}
+      style={{ left: place.left, top: place.top }}
+      contentEditable={false}
+    >
       <button
         type="button"
         aria-label="Due date"
