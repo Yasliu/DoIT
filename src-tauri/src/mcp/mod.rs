@@ -851,4 +851,22 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn without_settings_every_tool_asks_for_doit_to_be_opened_and_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!("doit-mcp-no-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ctx = StoreContext { settings_path: dir.join("settings.json") };
+        for (name, args) in [
+            ("list_notes", json!({})),
+            ("create_note", json!({ "title": "X" })),
+            ("add_task", json!({ "text": "Y" })),
+            ("set_lane", json!({ "note_id": "n", "lane": "doing" })),
+        ] {
+            let result = tool(&ctx, false, name, args);
+            assert_eq!(result["text"], "Open DoIT once first.", "{name}");
+        }
+        // Neither settings.json nor a notes folder is made: DoIT owns both.
+        assert!(!dir.exists());
+    }
 }

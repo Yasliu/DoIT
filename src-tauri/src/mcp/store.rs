@@ -1212,3 +1212,33 @@ fn write_lane(raw: &str, lane: &str, shown_last_edited: i64) -> String {
     out.push_str(&raw[close_at..]);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_that_lands_mid_edit_is_kept_and_the_edit_is_made_on_top_of_it() {
+        let dir = std::env::temp_dir().join(format!("doit-mcp-retry-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Work - Plan - 2026-12-01 - 0.md");
+        fs::write(&path, "---\nid: \"p\"\n---\n\n- [ ] one\n").unwrap();
+
+        let mut reads = 0;
+        let made_on = modify_note_in_place(&dir, &path, |raw| {
+            reads += 1;
+            if reads == 1 {
+                // The app saves the note between the agent's read and its write.
+                fs::write(&path, format!("{raw}- [ ] typed in the app\n")).unwrap();
+            }
+            Ok((format!("{raw}- [ ] added by the agent\n"), reads))
+        })
+        .unwrap();
+
+        assert_eq!(made_on, 2, "the edit is redone on the newer file");
+        let disk = fs::read_to_string(&path).unwrap();
+        assert!(disk.contains("- [ ] typed in the app\n- [ ] added by the agent\n"), "{disk}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
