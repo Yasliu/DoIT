@@ -867,6 +867,11 @@ html[data-design="modern"] :is(.md-due, .ui-due-chip)[data-due-state="today"] {
 html[data-design="modern"] :is(.md-due, .ui-due-chip)[data-due-state="overdue"] {
   color: var(--l-error-foreground);
 }
+/* Dark palettes' error foreground is often pale enough to read as plain text (Orchid's is pink-white),
+   and their error colour too deep to read on the surface; a mix of the two with the text reads red. */
+html[data-design="modern"][data-appearance="dark"] :is(.md-due, .ui-due-chip)[data-due-state="overdue"] {
+  color: color-mix(in oklab, var(--l-error) 65%, var(--l-text));
+}
 /* Filled, because accent text on the surface doesn't read in every palette; its foreground pair does. */
 html[data-design="modern"] :is(.md-prio, .ui-prio-chip)[data-prio="high"] {
   --chip-ring: var(--l-accent);
