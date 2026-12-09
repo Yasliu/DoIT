@@ -42,20 +42,12 @@
         width: 72px;
         height: 72px;
       }
-      /* ILOVEMARKDOWN draws its own focus outlines and window frame, so these resets skip it. */
+      /* No tap flash. Shadows and focus outlines are each design's own: the modern design resets
+         them and opts in per component (modern.css), the classic one resets them in globals.css. */
       html:not([data-design="markdown"]) *,
       html:not([data-design="markdown"]) *::before,
       html:not([data-design="markdown"]) *::after {
         -webkit-tap-highlight-color: transparent !important;
-        outline: none !important;
-        box-shadow: none !important;
-        -webkit-focus-ring-color: transparent !important;
-      }
-      html:not([data-design="markdown"]) :is(*:hover, *:focus, *:focus-visible, *:focus-within, *:active) {
-        outline: none !important;
-        box-shadow: none !important;
-        ring: 0 !important;
-        -webkit-focus-ring-color: transparent !important;
       }
     </style>
   </head>
