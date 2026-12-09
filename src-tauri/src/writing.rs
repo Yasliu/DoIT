@@ -509,8 +509,8 @@ fn damerau_levenshtein(a: &[char], b: &[char]) -> usize {
     for i in 0..=n {
         dp[i * cols] = i;
     }
-    for j in 0..=m {
-        dp[j] = j;
+    for (j, cell) in dp.iter_mut().enumerate().take(m + 1) {
+        *cell = j;
     }
     for i in 1..=n {
         for j in 1..=m {
@@ -691,9 +691,7 @@ fn scan_inline_ignored_ranges(text: &str, out: &mut Vec<(usize, usize)>) {
         byte_to_u16[idx] = u16_pos;
         u16_pos += ch.len_utf16();
         let next_idx = idx + ch.len_utf8();
-        for b in idx + 1..=next_idx.min(len) {
-            byte_to_u16[b] = u16_pos;
-        }
+        byte_to_u16[idx + 1..=next_idx.min(len)].fill(u16_pos);
     }
     byte_to_u16[len] = u16_pos;
 
@@ -781,7 +779,7 @@ fn scan_inline_ignored_ranges(text: &str, out: &mut Vec<(usize, usize)>) {
     let mut start = 0usize;
     for part in text.split_inclusive(|c: char| c.is_whitespace()) {
         let trimmed = part.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | ',' | ';' | ')' | ']' | '>'));
-        let leading = part.len() - part.trim_start_matches(|c: char| matches!(c, '(' | '[' | '<')).len();
+        let leading = part.len() - part.trim_start_matches(['(', '[', '<']).len();
         let candidate = trimmed.get(leading..).unwrap_or("");
         if let Some(at_pos) = candidate.find('@') {
             if at_pos > 0 && candidate[at_pos + 1..].contains('.') {
@@ -1171,7 +1169,7 @@ mod tests {
         assert!(flagged.iter().any(|t| t.contains("should of")), "expected should of: {genuine:?}");
         assert!(flagged.iter().any(|t| t.contains("the the")), "expected repeated the: {genuine:?}");
         assert!(flagged.iter().any(|t| t.contains("more better")), "expected more better: {genuine:?}");
-        assert!(flagged.iter().any(|t| *t == "i"), "expected lowercase i: {genuine:?}");
+        assert!(flagged.contains(&"i"), "expected lowercase i: {genuine:?}");
 
         let _ = fs::remove_file(path);
     }
