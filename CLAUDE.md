@@ -8,7 +8,8 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
 - `src/`: React frontend. `api/tauriBridge.ts` is the only place that calls `invoke`; `hooks/`
   (`useWorkspace` owns app state, `useAppUpdate` the update check, download, install and "What's
   new"; `useLanes` the Board's lanes), `lib/` (pure helpers; `boardLanes` holds the lane rules).
-  `main.tsx` renders the canvas (`App.tsx`) or the dock (`components/TrayCompanion.tsx`).
+  `main.tsx` applies the theme, then loads `ui.ts` (the canvas `App.tsx` or the dock
+  `components/TrayCompanion.tsx`, with their styles) in a chunk of its own.
   - `components/`, `styles/globals.css`, and `platform/modern/` (the modern look and the
     components it swaps in). The classic components are still in the tree but unreachable. The
     Board is `components/BoardView.tsx`, with `OffBoardPanel` beside its lanes.

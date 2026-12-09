@@ -3,11 +3,8 @@ import "./dev/preview";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { MotionConfig } from "motion/react";
-import "./styles/globals.css";
-import "./platform/modern/modern.css";
-import App from "./App";
-import { TrayCompanion } from "./components/TrayCompanion";
 import { markPlatform } from "./platform";
+import { reportPillLook } from "./platform/pillLook";
 import { listenZoomWheel } from "./lib/zoomWheel";
 
 markPlatform();
@@ -34,9 +31,15 @@ if (rootEl) {
 
 const isTrayWindow = window.location.search.includes("window=tray");
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    {/* Spring animations honour the system's reduced-motion setting too. */}
-    <MotionConfig reducedMotion="user">{isTrayWindow ? <TrayCompanion /> : <App />}</MotionConfig>
-  </React.StrictMode>,
-);
+// The UI and its styles load in a chunk of their own, so the theme set above is on the page
+// before most of the code is parsed.
+void import("./ui").then(({ Canvas, Dock }) => {
+  // Measured again now that the styles the pill copies are loaded.
+  if ("__TAURI_INTERNALS__" in window) reportPillLook();
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      {/* Spring animations honour the system's reduced-motion setting too. */}
+      <MotionConfig reducedMotion="user">{isTrayWindow ? <Dock /> : <Canvas />}</MotionConfig>
+    </React.StrictMode>,
+  );
+});
