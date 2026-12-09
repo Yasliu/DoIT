@@ -28,7 +28,7 @@ import { useCanvasFlip } from "./hooks/useCanvasFlip";
 import { useStableHandlers } from "./hooks/useStableHandlers";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { dismissBootScreen } from "./lib/bootScreen";
-import { adjacentLane, canMoveToLane, laneName, laneOf, type BoardLane, type Lane } from "./lib/boardLanes";
+import { adjacentLane, canMoveToLane, laneIdOf, laneName, laneOf, type BoardLane, type Lane } from "./lib/boardLanes";
 import { readDrawerWidth, saveDrawerWidth, type DrawerLayout } from "./lib/drawerWidth";
 import { useLanes } from "./hooks/useLanes";
 import { toLocalDateKey } from "./lib/taskDates";
@@ -462,7 +462,7 @@ export default function App() {
     [notify, openTile, originFromCanvas],
   );
 
-  // Switching an MD note in Doing/Done to Text clears its lane immediately and offers Undo.
+  // Switching an MD note in any lane but To do to Text clears its lane at once and offers Undo.
   const trackedFormats = useRef(new Map<string, { format: string; rawLane?: string }>());
   useEffect(() => {
     for (const n of notes) {
@@ -470,8 +470,7 @@ export default function App() {
       const curFormat = n.format ?? "md";
       const curLane = curFormat === "txt" ? undefined : n.lane;
       if (prev && prev.format !== "txt" && curFormat === "txt" && prev.rawLane) {
-        const prevNorm = prev.rawLane.trim().toLowerCase();
-        if (prevNorm === "doing" || prevNorm === "done") {
+        if (laneIdOf(prev.rawLane) !== "todo") {
           const savedLane = prev.rawLane;
           if (n.lane) {
             void workspace.moveLane(n.id, null);
