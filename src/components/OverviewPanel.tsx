@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftIcon as ArrowLeft,
   CalendarBlankIcon as Calendar,
@@ -79,8 +79,365 @@ function ShelfGlyph({ shelf }: { shelf: string }) {
   return <span className="size-1.5 shrink-0 rounded-full bg-current opacity-80" />;
 }
 
+/** Isolated Quick Add form so typing or picking a target note never re-renders the whole Overview. */
+const QuickTaskForm = React.memo(function QuickTaskForm({
+  deskNotes,
+  onQuickAddTask,
+}: {
+  deskNotes: NoteItem[];
+  onQuickAddTask: (text: string, targetNoteId?: string | null, dueDate?: string | null) => void;
+}) {
+  const [quickTaskText, setQuickTaskText] = useState("");
+  const [quickTaskTargetId, setQuickTaskTargetId] = useState<string>("");
+  const [quickTaskDue, setQuickTaskDue] = useState<string | null>(null);
+  const [duePickerAnchor, setDuePickerAnchor] = useState<DOMRect | null>(null);
+  const [targetPickerAnchor, setTargetPickerAnchor] = useState<DOMRect | null>(null);
+
+  const targetOptions = useMemo<TargetNoteOption[]>(
+    () => [
+      { id: "", label: "Quick Tasks", shelf: "Default inbox" },
+      ...deskNotes.slice(0, 12).map((n) => ({
+        id: n.id,
+        label: cleanText(n.title) || "Untitled",
+        shelf: cleanText(n.category) || "Uncategorized",
+      })),
+    ],
+    [deskNotes],
+  );
+  const selectedTargetLabel = targetOptions.find((o) => o.id === quickTaskTargetId)?.label ?? "Quick Tasks";
+
+  const submitQuickTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickTaskText.trim()) return;
+    onQuickAddTask(quickTaskText, quickTaskTargetId || null, quickTaskDue);
+    setQuickTaskText("");
+    setQuickTaskDue(null);
+  };
+
+  return (
+    <>
+      <form onSubmit={submitQuickTask} className="ui-quick-task mt-3">
+        <input
+          type="text"
+          value={quickTaskText}
+          onChange={(e) => setQuickTaskText(e.target.value)}
+          placeholder="Add task… (@today #tag !high)"
+          aria-label="Quick add task"
+          className="w-full min-w-0 bg-transparent px-1 py-1 text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
+        />
+        <div className="ui-quick-task-row">
+          {/* One line: a longer note name truncates instead of wrapping and pushing the list down. */}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => setDuePickerAnchor(e.currentTarget.getBoundingClientRect())}
+              className="ui-quick-task-btn shrink-0"
+              data-has-value={Boolean(quickTaskDue) || undefined}
+              title={quickTaskDue ? `Due ${quickTaskDue}` : "Set due date"}
+            >
+              <Calendar size={12.5} className="shrink-0" />
+              {/* As wide as the widest date label from the start, so picking a date doesn't push the note picker. */}
+              <span className="ui-quick-task-label">
+                <span>{quickTaskDue ? formatDueDateLabel(quickTaskDue) : "Due"}</span>
+                <span aria-hidden="true" data-sizer>
+                  {WIDEST_DUE_LABEL}
+                </span>
+              </span>
+            </button>
+            {deskNotes.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setTargetPickerAnchor((cur) => (cur ? null : rect));
+                }}
+                aria-haspopup="listbox"
+                aria-expanded={Boolean(targetPickerAnchor)}
+                title={`Add task to: ${selectedTargetLabel}`}
+                className="ui-quick-task-btn min-w-0 max-w-[200px]"
+              >
+                <FileText size={12} className="shrink-0 opacity-75" />
+                <span className="truncate">{selectedTargetLabel}</span>
+                <ChevronDown size={11.5} className="shrink-0 opacity-70" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={!quickTaskText.trim()}
+            className="btn h-7 shrink-0 px-2.5 text-[12px]"
+            data-variant="primary"
+            aria-label="Add task"
+          >
+            <Plus size={13} />
+            <span>Add</span>
+          </button>
+        </div>
+      </form>
+
+      {duePickerAnchor && (
+        <DueDatePicker
+          anchor={duePickerAnchor}
+          value={quickTaskDue}
+          onSelect={setQuickTaskDue}
+          onClose={() => setDuePickerAnchor(null)}
+        />
+      )}
+      {targetPickerAnchor && (
+        <TargetNotePicker
+          anchor={targetPickerAnchor}
+          value={quickTaskTargetId}
+          options={targetOptions}
+          onSelect={setQuickTaskTargetId}
+          onClose={() => setTargetPickerAnchor(null)}
+        />
+      )}
+    </>
+  );
+});
+
+/** 14-day pace card updating its hover readout imperatively to avoid React re-renders per bar. */
+const EditingPaceCard = React.memo(function EditingPaceCard({
+  cadenceMode,
+  streakDays,
+  weekDelta,
+  thisWeek,
+  tasksCompletedThisWeek,
+  usingPersistentActivity,
+  series,
+}: {
+  cadenceMode: CadenceMode;
+  streakDays: number;
+  weekDelta: number;
+  thisWeek: number;
+  tasksCompletedThisWeek: number;
+  usingPersistentActivity: boolean;
+  series: ActivityDay[];
+}) {
+  const readoutRef = useRef<HTMLSpanElement | null>(null);
+  const paceMax = Math.max(1, ...series.map((d) => d.count));
+  const unit = cadenceMode === "tasks" ? "tasks" : "edits";
+
+  useEffect(() => {
+    if (readoutRef.current) readoutRef.current.textContent = "Last 14 days";
+  }, [series, cadenceMode]);
+
+  const showTip = (target: EventTarget | null) => {
+    const tip = (target as HTMLElement | null)?.closest<HTMLElement>("[data-pace-tip]")?.getAttribute("data-pace-tip");
+    if (readoutRef.current && tip) readoutRef.current.textContent = tip;
+  };
+  const clearTip = () => {
+    if (readoutRef.current) readoutRef.current.textContent = "Last 14 days";
+  };
+
+  return (
+    <section className="ui-overview-card flex flex-col justify-between" aria-label="Editing pace">
+      <div>
+        <div className="ui-overview-card-head">
+          <h2 className="ui-overview-card-title">
+            {cadenceMode === "tasks" ? "Task pace" : "Editing pace"}
+          </h2>
+          <div className="flex items-center gap-1.5">
+            {streakDays > 0 && (
+              <span className="ui-overview-pill tabular-nums" data-positive="true">
+                {streakDays}d streak
+              </span>
+            )}
+            <span className="ui-overview-pill tabular-nums" data-positive={weekDelta > 0 || undefined}>
+              {cadenceMode === "tasks"
+                ? `${tasksCompletedThisWeek} done this week`
+                : formatWeekDelta(thisWeek, thisWeek - weekDelta)}
+            </span>
+          </div>
+        </div>
+        <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[28px] font-semibold leading-none tracking-[-0.025em] text-ink-1 tabular-nums">
+              {cadenceMode === "tasks" ? tasksCompletedThisWeek : thisWeek}
+            </span>
+            <span className="text-[13px] text-ink-3">
+              {cadenceMode === "tasks"
+                ? "tasks completed this week"
+                : usingPersistentActivity
+                  ? "edit sessions this week"
+                  : "notes edited this week"}
+            </span>
+          </div>
+        </div>
+
+        <div
+          className="ui-overview-bars mt-5"
+          role="group"
+          aria-label="14-day pace"
+          onMouseOver={(e) => showTip(e.target)}
+          onMouseLeave={clearTip}
+          onFocus={(e) => showTip(e.target)}
+          onBlur={clearTip}
+        >
+          {series.map((day, i) => {
+            const isThisWeek = i >= 7;
+            const heightPct = day.count > 0 ? Math.max(14, Math.round((day.count / paceMax) * 100)) : 6;
+            const tip = `${formatShortDate(day.date)} · ${day.count} ${unit}`;
+            return (
+              <button
+                key={day.date}
+                type="button"
+                title={tip}
+                aria-label={tip}
+                data-pace-tip={tip}
+                className="ui-overview-bar-col"
+              >
+                <span
+                  className="ui-overview-bar"
+                  data-current={isThisWeek || undefined}
+                  data-zero={day.count === 0 || undefined}
+                  style={{ height: `${heightPct}%` }}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--l-border,rgba(255,255,255,0.08))] pt-2.5 text-[11.5px] text-ink-3">
+        <span ref={readoutRef}>Last 14 days</span>
+        <span>Today</span>
+      </div>
+    </section>
+  );
+});
+
+/** 22-week activity heatmap using delegated pointer hover to avoid per-cell closures and re-renders. */
+const ActivityHeatmapCard = React.memo(function ActivityHeatmapCard({
+  peakDay,
+  cadenceMode,
+  onChangeCadenceMode,
+  activeSeries,
+  activeMax,
+}: {
+  peakDay: ActivityDay | null;
+  cadenceMode: CadenceMode;
+  onChangeCadenceMode: (mode: CadenceMode) => void;
+  activeSeries: ActivityDay[];
+  activeMax: number;
+}) {
+  const weeks = useMemo(() => buildActivityWeeks(activeSeries, 1), [activeSeries]);
+  const months = useMemo(() => activityMonthHeaders(weeks), [weeks]);
+  const monthByCol = useMemo(() => new Map(months.map((m) => [m.col, m.label])), [months]);
+  const readoutRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (readoutRef.current) readoutRef.current.textContent = "";
+  }, [activeSeries, cadenceMode]);
+
+  const unit = cadenceMode === "tasks" ? "tasks" : "edits";
+  const readoutUnit = cadenceMode === "tasks" ? "tasks completed" : "edits";
+
+  return (
+    <section className="ui-overview-card" aria-label="Edit activity">
+      <div className="ui-overview-card-head">
+        <div>
+          <h2 className="ui-overview-card-title">Activity history</h2>
+          {peakDay && (
+            <p className="mt-0.5 text-[12px] text-ink-3 tabular-nums">
+              Peak {peakDay.count} on {formatShortDate(peakDay.date)}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div role="tablist" aria-label="Activity metric" className="ui-overview-tabs">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={cadenceMode === "edits"}
+              onClick={() => onChangeCadenceMode("edits")}
+              className="ui-overview-tab"
+            >
+              Edits
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={cadenceMode === "tasks"}
+              onClick={() => onChangeCadenceMode("tasks")}
+              className="ui-overview-tab"
+            >
+              Tasks
+            </button>
+          </div>
+          <div className="ui-overview-legend" aria-hidden="true">
+            <span>Less</span>
+            {([0, 1, 2, 3, 4] as const).map((lvl) => (
+              <span key={lvl} className="ui-overview-cell" data-level={lvl} />
+            ))}
+            <span>More</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto pb-1">
+        <div className="inline-flex min-w-full flex-col gap-1.5">
+          <div className="flex items-end gap-[3px] pl-8 text-[11px] text-ink-3">
+            {weeks.map((_, col) => (
+              <span key={col} className="w-[12px] shrink-0 overflow-visible whitespace-nowrap">
+                {monthByCol.get(col) ?? ""}
+              </span>
+            ))}
+          </div>
+          <div
+            className="ui-overview-heatmap flex gap-[3px]"
+            onMouseOver={(e) => {
+              const tip = (e.target as HTMLElement).closest<HTMLElement>("[data-cell-tip]")?.getAttribute("data-cell-tip");
+              if (readoutRef.current) readoutRef.current.textContent = tip ?? "";
+            }}
+            onMouseLeave={() => {
+              if (readoutRef.current) readoutRef.current.textContent = "";
+            }}
+          >
+            <div className="flex w-7 shrink-0 flex-col justify-between py-[1px] pr-1 text-[10.5px] leading-none text-ink-3">
+              {[0, 1, 2, 3, 4, 5, 6].map((row) => {
+                const hit = WEEKDAY_LABELS.find((w) => w.row === row);
+                return (
+                  <span key={row} className="flex h-[12px] items-center">
+                    {hit?.label ?? ""}
+                  </span>
+                );
+              })}
+            </div>
+            {weeks.map((week, col) => (
+              <div key={col} className="flex flex-col gap-[3px]">
+                {week.map((cell) => {
+                  const lvl = cell.inRange ? activityLevel(cell.count, activeMax) : 0;
+                  const tip = cell.inRange ? `${formatShortDate(cell.date)} · ${cell.count} ${unit}` : undefined;
+                  const readout = cell.inRange ? `${cell.date} · ${cell.count} ${readoutUnit}` : undefined;
+                  return (
+                    <span
+                      key={cell.date}
+                      className="ui-overview-cell"
+                      data-level={lvl}
+                      data-empty={!cell.inRange || undefined}
+                      data-cell-tip={readout}
+                      title={tip}
+                      aria-label={tip}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between border-t border-[var(--l-border,rgba(255,255,255,0.08))] pt-2.5 text-[11.5px] text-ink-3">
+        <span ref={readoutRef} />
+        <span>22 weeks</span>
+      </div>
+    </section>
+  );
+});
+
 /** Workspace analytics & quick-action dashboard for Default (Modern and Classic) themes. */
-export function OverviewPanel({
+export const OverviewPanel = React.memo(function OverviewPanel({
   notes,
   shelves,
   activityLog = null,
@@ -98,9 +455,10 @@ export function OverviewPanel({
   onToday,
   onNewNote,
 }: OverviewPanelProps) {
+  const deferredNotes = useDeferredValue(notes);
   const data = useMemo(
-    () => computeWorkspaceOverview(notes, shelves, { activityLog, trashCount }),
-    [notes, shelves, activityLog, trashCount],
+    () => computeWorkspaceOverview(deferredNotes, shelves, { activityLog, trashCount }),
+    [deferredNotes, shelves, activityLog, trashCount],
   );
 
   const [cadenceMode, setCadenceMode] = useState<CadenceMode>("edits");
@@ -108,43 +466,18 @@ export function OverviewPanel({
   const activeMax = cadenceMode === "tasks" ? data.maxTaskDayCount : data.maxDayCount;
   const activePaceSeries = cadenceMode === "tasks" ? data.lastTwoWeekTaskDays : data.lastTwoWeekDays;
 
-  const weeks = useMemo(() => buildActivityWeeks(activeSeries, 1), [activeSeries]);
-  const months = useMemo(() => activityMonthHeaders(weeks), [weeks]);
-  const monthByCol = useMemo(() => new Map(months.map((m) => [m.col, m.label])), [months]);
-
   const [userTab, setUserTab] = useState<TaskTab | null>(null);
   const [taskTagFilter, setTaskTagFilter] = useState<string | null>(null);
   const [showAllTasks, setShowAllTasks] = useState(false);
-  const [hoveredPace, setHoveredPace] = useState<ActivityDay | null>(null);
-  const [hoveredCell, setHoveredCell] = useState<{ date: string; count: number } | null>(null);
-
-  const [quickTaskText, setQuickTaskText] = useState("");
-  const [quickTaskTargetId, setQuickTaskTargetId] = useState<string>("");
-  const [quickTaskDue, setQuickTaskDue] = useState<string | null>(null);
-  const [duePickerAnchor, setDuePickerAnchor] = useState<DOMRect | null>(null);
-  const [targetPickerAnchor, setTargetPickerAnchor] = useState<DOMRect | null>(null);
   const [hygieneExpand, setHygieneExpand] = useState<"empty" | "stale" | null>(null);
 
   const tasksRef = useRef<HTMLElement | null>(null);
   const shelvesRef = useRef<HTMLElement | null>(null);
 
   const deskNotes = useMemo(
-    () => notes.filter((n) => !n.is_settled && !n.source_path).sort((a, b) => b.last_edited - a.last_edited),
-    [notes],
+    () => deferredNotes.filter((n) => !n.is_settled && !n.source_path).sort((a, b) => b.last_edited - a.last_edited),
+    [deferredNotes],
   );
-
-  const targetOptions = useMemo<TargetNoteOption[]>(
-    () => [
-      { id: "", label: "Quick Tasks", shelf: "Default inbox" },
-      ...deskNotes.slice(0, 12).map((n) => ({
-        id: n.id,
-        label: cleanText(n.title) || "Untitled",
-        shelf: cleanText(n.category) || "Uncategorized",
-      })),
-    ],
-    [deskNotes],
-  );
-  const selectedTargetLabel = targetOptions.find((o) => o.id === quickTaskTargetId)?.label ?? "Quick Tasks";
 
   const pct = Math.round(data.completionRatio * 100);
   const defaultTab: TaskTab =
@@ -169,15 +502,6 @@ export function OverviewPanel({
   }, [activeTab, data.allClosedTasks, data.allOpenTasks, taskTagFilter]);
 
   const shownTasks = showAllTasks ? taskPool : taskPool.slice(0, 7);
-  const paceMax = Math.max(1, ...activePaceSeries.map((d) => d.count));
-
-  const submitQuickTask = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickTaskText.trim() || !onQuickAddTask) return;
-    onQuickAddTask(quickTaskText, quickTaskTargetId || null, quickTaskDue);
-    setQuickTaskText("");
-    setQuickTaskDue(null);
-  };
 
   const dueParts = [
     data.overdueTaskCount > 0 ? `${data.overdueTaskCount} overdue` : null,
@@ -322,66 +646,7 @@ export function OverviewPanel({
               <div className="ui-overview-meter-fill" style={{ transform: `translateX(${pct - 100}%)` }} />
             </div>
 
-            {onQuickAddTask && (
-              <form onSubmit={submitQuickTask} className="ui-quick-task mt-3">
-                <input
-                  type="text"
-                  value={quickTaskText}
-                  onChange={(e) => setQuickTaskText(e.target.value)}
-                  placeholder="Add task… (@today #tag !high)"
-                  aria-label="Quick add task"
-                  className="w-full min-w-0 bg-transparent px-1 py-1 text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
-                />
-                <div className="ui-quick-task-row">
-                  {/* One line: a longer note name truncates instead of wrapping and pushing the list down. */}
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={(e) => setDuePickerAnchor(e.currentTarget.getBoundingClientRect())}
-                      className="ui-quick-task-btn shrink-0"
-                      data-has-value={Boolean(quickTaskDue) || undefined}
-                      title={quickTaskDue ? `Due ${quickTaskDue}` : "Set due date"}
-                    >
-                      <Calendar size={12.5} className="shrink-0" />
-                      {/* As wide as the widest date label from the start, so picking a date doesn't push the note picker. */}
-                      <span className="ui-quick-task-label">
-                        <span>{quickTaskDue ? formatDueDateLabel(quickTaskDue) : "Due"}</span>
-                        <span aria-hidden="true" data-sizer>
-                          {WIDEST_DUE_LABEL}
-                        </span>
-                      </span>
-                    </button>
-                    {deskNotes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setTargetPickerAnchor((cur) => (cur ? null : rect));
-                        }}
-                        aria-haspopup="listbox"
-                        aria-expanded={Boolean(targetPickerAnchor)}
-                        title={`Add task to: ${selectedTargetLabel}`}
-                        className="ui-quick-task-btn min-w-0 max-w-[200px]"
-                      >
-                        <FileText size={12} className="shrink-0 opacity-75" />
-                        <span className="truncate">{selectedTargetLabel}</span>
-                        <ChevronDown size={11.5} className="shrink-0 opacity-70" />
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={!quickTaskText.trim()}
-                    className="btn h-7 shrink-0 px-2.5 text-[12px]"
-                    data-variant="primary"
-                    aria-label="Add task"
-                  >
-                    <Plus size={13} />
-                    <span>Add</span>
-                  </button>
-                </div>
-              </form>
-            )}
+            {onQuickAddTask && <QuickTaskForm deskNotes={deskNotes} onQuickAddTask={onQuickAddTask} />}
 
             {data.totalTaskCount > 0 && (
               <div role="tablist" aria-label="Task filter" className="ui-overview-tabs ui-overview-tabs-scroll mt-3">
@@ -623,179 +888,25 @@ export function OverviewPanel({
             )}
           </section>
 
-          <section className="ui-overview-card flex flex-col justify-between" aria-label="Editing pace">
-            <div>
-              <div className="ui-overview-card-head">
-                <h2 className="ui-overview-card-title">
-                  {cadenceMode === "tasks" ? "Task pace" : "Editing pace"}
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  {data.streakDays > 0 && (
-                    <span className="ui-overview-pill tabular-nums" data-positive="true">
-                      {data.streakDays}d streak
-                    </span>
-                  )}
-                  <span className="ui-overview-pill tabular-nums" data-positive={data.weekDelta > 0 || undefined}>
-                    {cadenceMode === "tasks"
-                      ? `${data.tasksCompletedThisWeek} done this week`
-                      : formatWeekDelta(data.thisWeek, data.lastWeek)}
-                  </span>
-                </div>
-              </div>
-              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[28px] font-semibold leading-none tracking-[-0.025em] text-ink-1 tabular-nums">
-                    {cadenceMode === "tasks" ? data.tasksCompletedThisWeek : data.thisWeek}
-                  </span>
-                  <span className="text-[13px] text-ink-3">
-                    {cadenceMode === "tasks"
-                      ? "tasks completed this week"
-                      : data.usingPersistentActivity
-                        ? "edit sessions this week"
-                        : "notes edited this week"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="ui-overview-bars mt-5" role="group" aria-label="14-day pace">
-                {activePaceSeries.map((day, i) => {
-                  const isThisWeek = i >= 7;
-                  const heightPct = day.count > 0 ? Math.max(14, Math.round((day.count / paceMax) * 100)) : 6;
-                  const unit = cadenceMode === "tasks" ? "tasks" : "edits";
-                  const tip = `${formatShortDate(day.date)} · ${day.count} ${unit}`;
-                  return (
-                    <button
-                      key={day.date}
-                      type="button"
-                      title={tip}
-                      aria-label={tip}
-                      onMouseEnter={() => setHoveredPace(day)}
-                      onMouseLeave={() => setHoveredPace(null)}
-                      onFocus={() => setHoveredPace(day)}
-                      onBlur={() => setHoveredPace(null)}
-                      className="ui-overview-bar-col"
-                    >
-                      <span
-                        className="ui-overview-bar"
-                        data-current={isThisWeek || undefined}
-                        data-zero={day.count === 0 || undefined}
-                        style={{ height: `${heightPct}%` }}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--l-border,rgba(255,255,255,0.08))] pt-2.5 text-[11.5px] text-ink-3">
-              <span>
-                {hoveredPace
-                  ? `${formatShortDate(hoveredPace.date)} · ${hoveredPace.count} ${cadenceMode === "tasks" ? "tasks" : "edits"}`
-                  : "Last 14 days"}
-              </span>
-              <span>Today</span>
-            </div>
-          </section>
+          <EditingPaceCard
+            cadenceMode={cadenceMode}
+            streakDays={data.streakDays}
+            weekDelta={data.weekDelta}
+            thisWeek={data.thisWeek}
+            tasksCompletedThisWeek={data.tasksCompletedThisWeek}
+            usingPersistentActivity={data.usingPersistentActivity}
+            series={activePaceSeries}
+          />
         </div>
 
         {/* Band 4: Full-Width 22-Week Activity Heatmap */}
-        <section className="ui-overview-card" aria-label="Edit activity">
-          <div className="ui-overview-card-head">
-            <div>
-              <h2 className="ui-overview-card-title">Activity history</h2>
-              {data.peakDay && (
-                <p className="mt-0.5 text-[12px] text-ink-3 tabular-nums">
-                  Peak {data.peakDay.count} on {formatShortDate(data.peakDay.date)}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div role="tablist" aria-label="Activity metric" className="ui-overview-tabs">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={cadenceMode === "edits"}
-                  onClick={() => setCadenceMode("edits")}
-                  className="ui-overview-tab"
-                >
-                  Edits
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={cadenceMode === "tasks"}
-                  onClick={() => setCadenceMode("tasks")}
-                  className="ui-overview-tab"
-                >
-                  Tasks
-                </button>
-              </div>
-              <div className="ui-overview-legend" aria-hidden="true">
-                <span>Less</span>
-                {([0, 1, 2, 3, 4] as const).map((lvl) => (
-                  <span key={lvl} className="ui-overview-cell" data-level={lvl} />
-                ))}
-                <span>More</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto pb-1">
-            <div className="inline-flex min-w-full flex-col gap-1.5">
-              <div className="flex items-end gap-[3px] pl-8 text-[11px] text-ink-3">
-                {weeks.map((_, col) => (
-                  <span key={col} className="w-[12px] shrink-0 overflow-visible whitespace-nowrap">
-                    {monthByCol.get(col) ?? ""}
-                  </span>
-                ))}
-              </div>
-              <div className="flex gap-[3px]">
-                <div className="flex w-7 shrink-0 flex-col justify-between py-[1px] pr-1 text-[10.5px] leading-none text-ink-3">
-                  {[0, 1, 2, 3, 4, 5, 6].map((row) => {
-                    const hit = WEEKDAY_LABELS.find((w) => w.row === row);
-                    return (
-                      <span key={row} className="flex h-[12px] items-center">
-                        {hit?.label ?? ""}
-                      </span>
-                    );
-                  })}
-                </div>
-                {weeks.map((week, col) => (
-                  <div key={col} className="flex flex-col gap-[3px]">
-                    {week.map((cell) => {
-                      const lvl = cell.inRange ? activityLevel(cell.count, activeMax) : 0;
-                      const unit = cadenceMode === "tasks" ? "tasks" : "edits";
-                      const tip = cell.inRange ? `${formatShortDate(cell.date)} · ${cell.count} ${unit}` : undefined;
-                      return (
-                        <span
-                          key={cell.date}
-                          className="ui-overview-cell"
-                          data-level={lvl}
-                          data-empty={!cell.inRange || undefined}
-                          title={tip}
-                          aria-label={tip}
-                          onMouseEnter={
-                            cell.inRange ? () => setHoveredCell({ date: cell.date, count: cell.count }) : undefined
-                          }
-                          onMouseLeave={cell.inRange ? () => setHoveredCell(null) : undefined}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-3 flex items-center justify-between border-t border-[var(--l-border,rgba(255,255,255,0.08))] pt-2.5 text-[11.5px] text-ink-3">
-            <span>
-              {hoveredCell
-                ? `${hoveredCell.date} · ${hoveredCell.count} ${cadenceMode === "tasks" ? "tasks completed" : "edits"}`
-                : ""}
-            </span>
-            <span>22 weeks</span>
-          </div>
-        </section>
+        <ActivityHeatmapCard
+          peakDay={data.peakDay}
+          cadenceMode={cadenceMode}
+          onChangeCadenceMode={setCadenceMode}
+          activeSeries={activeSeries}
+          activeMax={activeMax}
+        />
 
         {/* Workspace Hygiene bar */}
         {hasHygieneItems && (
@@ -878,24 +989,6 @@ export function OverviewPanel({
           </section>
         )}
       </div>
-
-      {duePickerAnchor && (
-        <DueDatePicker
-          anchor={duePickerAnchor}
-          value={quickTaskDue}
-          onSelect={setQuickTaskDue}
-          onClose={() => setDuePickerAnchor(null)}
-        />
-      )}
-      {targetPickerAnchor && (
-        <TargetNotePicker
-          anchor={targetPickerAnchor}
-          value={quickTaskTargetId}
-          options={targetOptions}
-          onSelect={setQuickTaskTargetId}
-          onClose={() => setTargetPickerAnchor(null)}
-        />
-      )}
     </div>
   );
-}
+});

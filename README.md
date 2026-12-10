@@ -268,6 +268,14 @@ npm install
 npm run tauri dev
 ```
 
+To build a release binary or installer locally on **Linux** (`.deb`/`.rpm`/`.AppImage`, auto-detected by distro) or **Windows** (`.exe` NSIS installer):
+
+```bash
+npm run build:app                # default installer for your OS/distro
+npm run build:app -- --no-bundle # standalone binary only
+npm run build:app -- --all       # all installer formats for your OS
+```
+
 ## Feedback
 
 Found a bug or want a feature? [Open an issue](https://github.com/Yasliu/DoIT/issues), mail [yasin@yasliu.com](mailto:yasin@yasliu.com), or DM [@YisoIA](https://x.com/YisoIA).

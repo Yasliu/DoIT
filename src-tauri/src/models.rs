@@ -191,7 +191,7 @@ pub struct AppSettings {
     /// The Board's Off the board panel; None is shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lanes_panel: Option<bool>,
-    /// Master switch for offline spelling & grammar underlines (default true when None).
+    /// Master switch for offline spelling & grammar underlines (default false when None).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writing_checks_enabled: Option<bool>,
     /// Spelling underlines (default true when None).

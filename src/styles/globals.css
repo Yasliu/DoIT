@@ -1000,6 +1000,7 @@ html[data-theme="monochrome"] .lightscape {
 }
 /* ---- Interactive task blocks (`- [ ]` / `- [x]`) rendered mid-document ---- */
 .md-task { position: relative; display: block; padding-left: 25px; min-height: 1.6em; }
+[contenteditable="true"] .md-task { padding-right: 60px; }
 .md-cb {
   position: absolute;
   left: 0;

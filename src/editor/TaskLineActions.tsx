@@ -5,9 +5,37 @@ const WIDTH = 52;
 const HEIGHT = 22;
 
 /**
- * Two small buttons after the end of a task line, for its due date and its priority: on the task
- * under the pointer, else on the one the caret is in. `host` is the positioned box around the note
- * body they are drawn in, so they scroll with the text and follow its zoom.
+ * Anchors the task due-date and priority buttons at the right edge of the task row (inside the
+ * editable row's reserved 60 px right gutter) aligned vertically to its first line / checkbox, so
+ * they never crowd or obscure text next to the typing caret in Canvas or Dock.
+ */
+export function computeTaskActionsPlace({
+  hostLeft,
+  hostTop,
+  hostWidth,
+  hostOffsetWidth,
+  taskRight,
+  lineTop,
+  lineHeight,
+}: {
+  hostLeft: number;
+  hostTop: number;
+  hostWidth: number;
+  hostOffsetWidth: number;
+  taskRight: number;
+  lineTop: number;
+  lineHeight: number;
+}): { left: number; top: number } {
+  const scale = hostOffsetWidth > 0 ? hostWidth / hostOffsetWidth : 1;
+  const left = Math.max(0, (taskRight - hostLeft) / scale - WIDTH);
+  const top = (lineTop - hostTop) / scale + (lineHeight / scale - HEIGHT) / 2;
+  return { left, top };
+}
+
+/**
+ * Two small buttons on the active task line, for its due date and priority: on the task under the
+ * pointer, else on the one the caret is in. `host` is the positioned box around the note body they
+ * are drawn in, so they scroll with the text and follow its zoom.
  */
 export function TaskLineActions({
   bodyRef,
@@ -22,8 +50,7 @@ export function TaskLineActions({
 }) {
   const [hovered, setHovered] = useState<HTMLElement | null>(null);
   const [caret, setCaret] = useState<HTMLElement | null>(null);
-  /** `over` when a long line leaves no room after it, so the buttons sit on its text. */
-  const [place, setPlace] = useState<{ left: number; top: number; over: boolean } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const [layout, setLayout] = useState(0);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const task = hovered?.isConnected ? hovered : caret?.isConnected ? caret : null;
@@ -46,7 +73,6 @@ export function TaskLineActions({
       const sel = window.getSelection();
       setCaret(sel && body.contains(sel.anchorNode) ? taskAt(sel.anchorNode) : null);
     };
-    // A line that changes (typed, or a date or priority put on it) or rewraps moves its end.
     const relayout = () => setLayout((n) => n + 1);
     const resize = new ResizeObserver(relayout);
     resize.observe(body);
@@ -69,17 +95,25 @@ export function TaskLineActions({
       setPlace(null);
       return;
     }
-    const range = document.createRange();
-    range.selectNodeContents(task);
-    const rects = [...range.getClientRects()].filter((r) => r.width > 0 || r.height > 0);
-    const end = rects[rects.length - 1] ?? task.getBoundingClientRect();
+    const taskRect = task.getBoundingClientRect();
     const box = host.getBoundingClientRect();
-    // Client rects are in screen pixels; positions inside `host` are in its own, zoomed or not.
     const scale = host.offsetWidth > 0 ? box.width / host.offsetWidth : 1;
-    const after = (end.right - box.left) / scale + 8;
-    const left = Math.min(after, host.offsetWidth - WIDTH);
-    const top = (end.top - box.top) / scale + (end.height / scale - HEIGHT) / 2;
-    setPlace({ left: Math.max(0, left), top, over: left < after });
+    const cbRect = task.querySelector<HTMLElement>(".md-cb")?.getBoundingClientRect();
+    const hasCb = cbRect && cbRect.height > 0;
+    const lineTop = hasCb ? cbRect.top : taskRect.top;
+    const lineHeight = hasCb ? cbRect.height : Math.min(taskRect.height, HEIGHT * scale);
+    const next = computeTaskActionsPlace({
+      hostLeft: box.left,
+      hostTop: box.top,
+      hostWidth: box.width,
+      hostOffsetWidth: host.offsetWidth,
+      taskRight: taskRect.right,
+      lineTop,
+      lineHeight,
+    });
+    setPlace((prev) =>
+      prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.top - next.top) < 0.5 ? prev : next,
+    );
   }, [task, host, layout]);
 
   if (!task || !place) return null;
@@ -90,7 +124,7 @@ export function TaskLineActions({
     <div
       ref={pillRef}
       className="ui-task-actions"
-      data-over={place.over || undefined}
+      data-passive={hovered !== task ? "true" : undefined}
       style={{ left: place.left, top: place.top }}
       contentEditable={false}
     >

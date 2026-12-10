@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { NoteItem } from "../api/tauriBridge";
 import type { LaneActions } from "../hooks/useLanes";
 import { resolveLanes } from "../lib/boardLanes";
-import { BoardView } from "./BoardView";
+import { BoardView, computeHorizontalThumb, computeLaneRevealScroll } from "./BoardView";
 
 const note = (id: string, lane?: string): NoteItem => ({
   id,
@@ -207,5 +207,65 @@ describe("a long lane", () => {
     expect(host.querySelector(`[data-lane="todo"] [data-note-id="${pastFirstPage.id}"]`)).not.toBeNull();
     act(() => root.unmount());
     host.remove();
+  });
+});
+
+describe("board lane auto-scroll and horizontal scroller math", () => {
+  it("reveals clipped lanes on open and pulls leftmost lanes back into view when space widens", () => {
+    // Opening a note in Doing (320..640) while sidebar narrows viewport to 500px scrolls right to 140px.
+    const scrolledRight = computeLaneRevealScroll({
+      currentScrollLeft: 0,
+      baseScrollLeft: 0,
+      clientWidth: 500,
+      laneLeft: 320,
+      laneWidth: 320,
+    });
+    expect(scrolledRight).toBe(140);
+
+    // Collapsing the sidebar widens viewport to 708px: Doing now fits from baseScrollLeft=0, so pull back to 0.
+    const restoredAfterClose = computeLaneRevealScroll({
+      currentScrollLeft: scrolledRight,
+      baseScrollLeft: 0,
+      clientWidth: 708,
+      laneLeft: 320,
+      laneWidth: 320,
+    });
+    expect(restoredAfterClose).toBe(0);
+
+    // Partial widen for Done (640..960): first scrolls to 460 at 500px, then pulls back from 460 -> 252 at 708px.
+    const doneAt500 = computeLaneRevealScroll({
+      currentScrollLeft: 0,
+      baseScrollLeft: 0,
+      clientWidth: 500,
+      laneLeft: 640,
+      laneWidth: 320,
+    });
+    expect(doneAt500).toBe(460);
+
+    const doneAt708 = computeLaneRevealScroll({
+      currentScrollLeft: doneAt500,
+      baseScrollLeft: 0,
+      clientWidth: 708,
+      laneLeft: 640,
+      laneWidth: 320,
+    });
+    expect(doneAt708).toBe(252);
+  });
+
+  it("sizes and positions the custom horizontal scroller thumb proportionally with a minimum width", () => {
+    expect(computeHorizontalThumb(0, 960, 960, 960)).toEqual({ visible: false, width: 0, offset: 0 });
+    expect(computeHorizontalThumb(0, 1280, 1280, 1000)).toEqual({ visible: false, width: 0, offset: 0 });
+    expect(computeHorizontalThumb(0, 1280, 640, 0)).toEqual({ visible: false, width: 0, offset: 0 });
+
+    // Half visible -> thumb width is half of track (500px).
+    expect(computeHorizontalThumb(0, 1280, 640, 1000)).toEqual({ visible: true, width: 500, offset: 0 });
+    expect(computeHorizontalThumb(320, 1280, 640, 1000)).toEqual({ visible: true, width: 500, offset: 250 });
+    expect(computeHorizontalThumb(640, 1280, 640, 1000)).toEqual({ visible: true, width: 500, offset: 500 });
+
+    // Enforces 36px minimum thumb width on very wide boards & clamps offset.
+    const narrowThumb = computeHorizontalThumb(99999, 10000, 100, 200);
+    expect(narrowThumb.visible).toBe(true);
+    expect(narrowThumb.width).toBe(36);
+    expect(narrowThumb.offset).toBe(164);
   });
 });

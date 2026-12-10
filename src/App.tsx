@@ -678,20 +678,24 @@ export default function App() {
     onToday: () => void openToday(),
     onOpenSettled: () => {
       clearPanelViews();
+      setIsNoteMaximized(false);
       setActiveTag(null);
       setShowSettled(true);
     },
     onOpenOverview: () => {
       clearPanelViews();
+      setIsNoteMaximized(false);
       setShowOverview(true);
     },
     onOpenTrash: () => {
       clearPanelViews();
+      setIsNoteMaximized(false);
       void workspace.reloadTrash();
       setShowTrash(true);
     },
     onSelect: (shelf: string | null) => {
       clearPanelViews();
+      setIsNoteMaximized(false);
       setActiveTag(null);
       setActive(shelf);
     },
@@ -714,8 +718,44 @@ export default function App() {
     },
   });
 
+  // Stable callbacks so React.memo(OverviewPanel) ignores unrelated App renders.
+  const overviewHandlers = useStableHandlers({
+    onBack: () => setShowOverview(false),
+    onOpenNote: (note: NoteItem) => openTile(note, originFromCanvas()),
+    onSelectShelf: (shelf: string | null) => {
+      clearPanelViews();
+      setIsNoteMaximized(false);
+      setActiveTag(null);
+      setActive(shelf);
+    },
+    onSelectTag: jumpToTag,
+    onOpenSettled: () => {
+      clearPanelViews();
+      setIsNoteMaximized(false);
+      setActiveTag(null);
+      setShowSettled(true);
+    },
+    onOpenTrash: () => {
+      clearPanelViews();
+      setIsNoteMaximized(false);
+      void workspace.reloadTrash();
+      setShowTrash(true);
+    },
+    onToggleTask: toggleItem,
+    onQuickAddTask: (text: string, targetNoteId?: string | null, dueDate?: string | null) => {
+      const updated = workspace.quickAddTask(text, targetNoteId, dueDate);
+      if (updated) notify(`Added task to “${cleanText(updated.title) || "Untitled"}”.`);
+    },
+    onSettleNote: toggleSettled,
+    onDeleteNote: deleteNote,
+    onToday: () => void openToday(),
+    onNewNote: () => requestNewNote(),
+  });
+
   const isVerticalMode = isVerticalScreen || window.innerWidth < 640;
   const isMaxClosing = sheetClosing && isNoteMaximized;
+  const noteHiddenForSettings = Boolean(isSettings && isNoteMaximized && openFresh && openNote);
+  const sheetCoversCanvas = Boolean(isNoteMaximized && !isMaxClosing && !noteHiddenForSettings);
   const isClosingOverlay = Boolean(openFresh && openNote && sheetClosing && !isNoteMaximized);
   const drawerDocked = Boolean(openFresh && openNote && !sheetClosing && !isNoteMaximized);
 
@@ -758,18 +798,21 @@ export default function App() {
           activeTag={activeTag}
           onSelect={(shelf) => {
             clearPanelViews();
+            setIsNoteMaximized(false);
             setActiveTag(null);
             setActive(shelf);
           }}
           onSelectTag={toggleTagFilter}
           onNew={() => {
             clearPanelViews();
+            setIsNoteMaximized(false);
             setActiveTag(null);
             newNote();
           }}
           onNewCategory={(name) => {
             void createCategory(name);
             clearPanelViews();
+            setIsNoteMaximized(false);
             setActiveTag(null);
             setActive(name);
           }}
@@ -779,12 +822,14 @@ export default function App() {
           onOpenOverview={() => {
             const next = !showOverview;
             clearPanelViews();
+            setIsNoteMaximized(false);
             setShowOverview(next);
           }}
           isOverview={showOverview}
           onOpenTrash={() => {
             const next = !showTrash;
             clearPanelViews();
+            setIsNoteMaximized(false);
             if (next) void workspace.reloadTrash();
             setShowTrash(next);
           }}
@@ -838,11 +883,11 @@ export default function App() {
                 ref={canvasRef}
                 style={{
                   contain: "layout paint",
-                  flex: isNoteMaximized && !isMaxClosing ? "0 0 0px" : "1 1 0%",
-                  width: isNoteMaximized && !isMaxClosing ? 0 : "100%",
+                  flex: sheetCoversCanvas ? "0 0 0px" : "1 1 0%",
+                  width: sheetCoversCanvas ? 0 : "100%",
                   minWidth: 0,
-                  opacity: isNoteMaximized && !isMaxClosing ? 0 : 1,
-                  pointerEvents: isNoteMaximized && !isMaxClosing ? "none" : "auto",
+                  opacity: sheetCoversCanvas ? 0 : 1,
+                  pointerEvents: sheetCoversCanvas ? "none" : "auto",
                   transition: "opacity 280ms cubic-bezier(0.32, 0.72, 0, 1)",
                 }}
                 className="relative min-w-0 min-h-0 overflow-hidden w-full h-full"
@@ -878,37 +923,18 @@ export default function App() {
                       shelves={shelves}
                       activityLog={workspace.activityLog}
                       trashCount={workspace.trashItems.length}
-                      onBack={() => setShowOverview(false)}
-                      onOpenNote={(note) => openTile(note, originFromCanvas())}
-                      onSelectShelf={(shelf) => {
-                        clearPanelViews();
-                        setActiveTag(null);
-                        setActive(shelf);
-                      }}
-                      onSelectTag={jumpToTag}
-                      onOpenSettled={
-                        isModern
-                          ? () => {
-                              clearPanelViews();
-                              setActiveTag(null);
-                              setShowSettled(true);
-                            }
-                          : undefined
-                      }
-                      onOpenTrash={() => {
-                        clearPanelViews();
-                        void workspace.reloadTrash();
-                        setShowTrash(true);
-                      }}
-                      onToggleTask={toggleItem}
-                      onQuickAddTask={(text, targetNoteId, dueDate) => {
-                        const updated = workspace.quickAddTask(text, targetNoteId, dueDate);
-                        if (updated) notify(`Added task to “${cleanText(updated.title) || "Untitled"}”.`);
-                      }}
-                      onSettleNote={toggleSettled}
-                      onDeleteNote={deleteNote}
-                      onToday={() => void openToday()}
-                      onNewNote={() => requestNewNote()}
+                      onBack={overviewHandlers.onBack}
+                      onOpenNote={overviewHandlers.onOpenNote}
+                      onSelectShelf={overviewHandlers.onSelectShelf}
+                      onSelectTag={overviewHandlers.onSelectTag}
+                      onOpenSettled={isModern ? overviewHandlers.onOpenSettled : undefined}
+                      onOpenTrash={overviewHandlers.onOpenTrash}
+                      onToggleTask={overviewHandlers.onToggleTask}
+                      onQuickAddTask={overviewHandlers.onQuickAddTask}
+                      onSettleNote={overviewHandlers.onSettleNote}
+                      onDeleteNote={overviewHandlers.onDeleteNote}
+                      onToday={overviewHandlers.onToday}
+                      onNewNote={overviewHandlers.onNewNote}
                     />
                   </div>
                 ) : showTrash ? (
@@ -1015,6 +1041,7 @@ export default function App() {
               <aside
                 data-slot="sheet-dock"
                 data-mode={isNoteMaximized || isMaxClosing ? "max" : isVerticalMode ? "below" : "side"}
+                hidden={noteHiddenForSettings}
                 className={cx(
                   isMaxClosing
                     ? "absolute inset-0 z-30 min-h-0 min-w-0 overflow-hidden pointer-events-none"
@@ -1027,6 +1054,7 @@ export default function App() {
                         : cx("relative min-h-0 min-w-0 overflow-hidden shrink-0", sheetClosing && "pointer-events-none"),
                 )}
                 style={{
+                  display: noteHiddenForSettings ? "none" : undefined,
                   width: isMaxClosing
                     ? undefined
                     : isNoteMaximized
@@ -1091,6 +1119,7 @@ export default function App() {
                     onResizeCommit={(w) => saveDrawerWidth(drawerLayout, w)}
                     onResizeStateChange={setIsResizingSheet}
                     isMaximized={isNoteMaximized}
+                    paused={noteHiddenForSettings}
                     onToggleMaximize={() => setIsNoteMaximized((v) => !v)}
                     isBottomMode={isVerticalMode}
                     onClosing={() => setSheetClosing(true)}
@@ -1300,6 +1329,7 @@ export default function App() {
           }}
           onOpenShelf={(shelf) => {
             clearPanelViews();
+            setIsNoteMaximized(false);
             setActiveTag(null);
             setActive(shelf);
           }}
@@ -1307,6 +1337,7 @@ export default function App() {
           onToday={() => void openToday()}
           onOpenTrash={() => {
             clearPanelViews();
+            setIsNoteMaximized(false);
             void workspace.reloadTrash();
             setShowTrash(true);
           }}
@@ -1314,6 +1345,7 @@ export default function App() {
           onNewShelf={() => setModernDialog("new-shelf")}
           onOverview={() => {
             clearPanelViews();
+            setIsNoteMaximized(false);
             setShowOverview(true);
           }}
           onSettings={() => {
@@ -1324,6 +1356,7 @@ export default function App() {
           canvasLayout={canvasLayout}
           onToggleLayout={() => {
             clearPanelViews();
+            setIsNoteMaximized(false);
             updateCanvasLayout(canvasLayout === "board" ? "shelf" : "board");
           }}
         />

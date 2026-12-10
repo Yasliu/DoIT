@@ -71,6 +71,6 @@ React + TypeScript frontend, Rust backend. Shipped for Windows; a Linux port is 
 - Release: a `v1.2.3` tag runs `.github/workflows/release.yml` (Windows), then `release-linux.yml` adds
   the Debian/Ubuntu deb (self-updating), Fedora rpm (self-updating), and an experimental AppImage to
   the same release and `latest.json`.
-  Local Linux build: `npx tauri build`; Linux-only config `src-tauri/tauri.linux.conf.json`, desktop
-  entry `src-tauri/linux/doit.desktop`.
+- Local app build (auto-detects Linux/Windows & packaging, handles missing updater signing key): `npm run build:app` (add `-- --no-bundle` for binary only, `-- --all` for all OS installers, `-- --preview` for preview builds).
+- Local Linux build: `npx tauri build`; Linux-only config `src-tauri/tauri.linux.conf.json`, desktop entry `src-tauri/linux/doit.desktop`.
 - Linux runs through XWayland by default (positioning needs it); set `DOIT_NATIVE_WAYLAND=1` to opt out.

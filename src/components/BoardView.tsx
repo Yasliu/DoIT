@@ -1,5 +1,5 @@
-import type { PointerEvent as ReactPointerEvent } from "react";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckCircleIcon,
@@ -81,6 +81,222 @@ interface DragMeta {
   shelf: string | null;
 }
 
+/**
+ * Computes the horizontal scrollLeft that keeps a lane in view without needlessly keeping
+ * earlier lanes cut off on the left if the container widens (e.g., collapsing the sidebar).
+ */
+export function computeLaneRevealScroll({
+  currentScrollLeft,
+  baseScrollLeft,
+  clientWidth,
+  laneLeft,
+  laneWidth,
+}: {
+  currentScrollLeft: number;
+  baseScrollLeft: number;
+  clientWidth: number;
+  laneLeft: number;
+  laneWidth: number;
+}): number {
+  if (clientWidth <= 0 || laneWidth <= 0) return Math.max(0, currentScrollLeft);
+  const base = Math.max(0, baseScrollLeft);
+  const current = Math.max(0, currentScrollLeft);
+  const laneRight = laneLeft + laneWidth;
+  if (laneLeft >= base && laneRight <= base + clientWidth) {
+    return base;
+  }
+  if (laneLeft < current) {
+    return Math.max(0, laneLeft);
+  }
+  if (laneRight > current + clientWidth) {
+    return Math.max(0, Math.min(laneLeft, laneRight - clientWidth));
+  }
+  return Math.max(base, Math.min(laneLeft, laneRight - clientWidth));
+}
+
+/** Computes thumb visibility, width, and X offset for the custom Board horizontal scroller. */
+export function computeHorizontalThumb(
+  scrollLeft: number,
+  scrollWidth: number,
+  clientWidth: number,
+  trackWidth: number,
+  minThumbWidth = 36,
+): { visible: boolean; width: number; offset: number } {
+  const maxScroll = scrollWidth - clientWidth;
+  if (maxScroll <= 1 || trackWidth <= 0 || scrollWidth <= 0) {
+    return { visible: false, width: 0, offset: 0 };
+  }
+  const width = Math.min(trackWidth, Math.max(minThumbWidth, (clientWidth / scrollWidth) * trackWidth));
+  const maxOffset = Math.max(0, trackWidth - width);
+  const progress = Math.max(0, Math.min(1, scrollLeft / maxScroll));
+  return { visible: true, width, offset: progress * maxOffset };
+}
+
+/**
+ * Custom theme-matched horizontal scroller for the Board lanes. Uses element pointer capture
+ * directly so WebKitGTK never suffers full-page style invalidations from window listeners.
+ */
+const BoardHorizontalScroller = React.memo(function BoardHorizontalScroller({
+  rowRef,
+  mainRef,
+  laneCount,
+  onUserScroll,
+}: {
+  rowRef: React.RefObject<HTMLDivElement | null>;
+  mainRef: React.RefObject<HTMLDivElement | null>;
+  laneCount: number;
+  onUserScroll: () => void;
+}) {
+  const [overflowing, setOverflowing] = useState(false);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
+    maxScroll: number;
+    travel: number;
+  } | null>(null);
+
+  const sync = useCallback(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const { scrollLeft, scrollWidth, clientWidth } = row;
+    const maxScroll = Math.max(0, scrollWidth - clientWidth);
+    const canScroll = maxScroll > 1;
+    setOverflowing((prev) => (prev === canScroll ? prev : canScroll));
+
+    const main = mainRef.current;
+    if (main) {
+      main.toggleAttribute("data-overflow-left", canScroll && scrollLeft > 2);
+      main.toggleAttribute("data-overflow-right", canScroll && scrollLeft < maxScroll - 2);
+    }
+
+    const track = trackRef.current;
+    const thumb = thumbRef.current;
+    if (!track || !thumb || !canScroll) return;
+    const { visible, width, offset } = computeHorizontalThumb(scrollLeft, scrollWidth, clientWidth, track.clientWidth);
+    if (!visible) return;
+    thumb.style.width = `${width}px`;
+    thumb.style.transform = `translate3d(${offset}px, 0, 0)`;
+  }, [mainRef, rowRef]);
+
+  useLayoutEffect(() => {
+    sync();
+  }, [sync, overflowing, laneCount]);
+
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const onScroll = () => sync();
+    row.addEventListener("scroll", onScroll, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+    ro?.observe(row);
+    if (trackRef.current) ro?.observe(trackRef.current);
+    return () => {
+      row.removeEventListener("scroll", onScroll);
+      ro?.disconnect();
+    };
+  }, [rowRef, sync, overflowing]);
+
+  if (!overflowing) return null;
+
+  return (
+    <div
+      ref={barRef}
+      className="board-hscroll"
+      aria-hidden="true"
+      onWheel={(e) => {
+        const row = rowRef.current;
+        if (!row || row.scrollWidth <= row.clientWidth + 1) return;
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (delta === 0) return;
+        e.preventDefault();
+        onUserScroll();
+        row.scrollLeft += delta;
+      }}
+    >
+      <div
+        ref={trackRef}
+        className="board-hscroll-track"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          const row = rowRef.current;
+          const track = trackRef.current;
+          const thumb = thumbRef.current;
+          if (!row || !track) return;
+          const maxScroll = row.scrollWidth - row.clientWidth;
+          if (maxScroll <= 1) return;
+          onUserScroll();
+
+          if (thumb && e.target === thumb) {
+            const trackWidth = track.clientWidth;
+            const thumbWidth = thumb.offsetWidth || computeHorizontalThumb(row.scrollLeft, row.scrollWidth, row.clientWidth, trackWidth).width;
+            const travel = Math.max(1, trackWidth - thumbWidth);
+            dragRef.current = {
+              pointerId: e.pointerId,
+              startX: e.clientX,
+              startScrollLeft: row.scrollLeft,
+              maxScroll,
+              travel,
+            };
+            barRef.current?.setAttribute("data-dragging", "true");
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              /* happy-dom / unsupported */
+            }
+            e.preventDefault();
+            return;
+          }
+
+          const trackRect = track.getBoundingClientRect();
+          const thumbW =
+            thumb?.offsetWidth ||
+            computeHorizontalThumb(row.scrollLeft, row.scrollWidth, row.clientWidth, trackRect.width).width;
+          const travel = Math.max(1, trackRect.width - thumbW);
+          const ratio = Math.max(0, Math.min(1, (e.clientX - trackRect.left - thumbW / 2) / travel));
+          const target = ratio * maxScroll;
+          if (typeof row.scrollTo === "function") row.scrollTo({ left: target, behavior: "smooth" });
+          else row.scrollLeft = target;
+        }}
+        onPointerMove={(e) => {
+          const d = dragRef.current;
+          const row = rowRef.current;
+          if (!d || e.pointerId !== d.pointerId || !row) return;
+          const dx = e.clientX - d.startX;
+          row.scrollLeft = Math.max(0, Math.min(d.maxScroll, d.startScrollLeft + (dx / d.travel) * d.maxScroll));
+        }}
+        onPointerUp={(e) => {
+          const d = dragRef.current;
+          if (!d || e.pointerId !== d.pointerId) return;
+          dragRef.current = null;
+          barRef.current?.removeAttribute("data-dragging");
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {
+            /* already released */
+          }
+        }}
+        onPointerCancel={(e) => {
+          const d = dragRef.current;
+          if (!d || e.pointerId !== d.pointerId) return;
+          dragRef.current = null;
+          barRef.current?.removeAttribute("data-dragging");
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {
+            /* already released */
+          }
+        }}
+      >
+        <div ref={thumbRef} className="board-hscroll-thumb" />
+      </div>
+    </div>
+  );
+});
+
 /** The Board in the default design: the lanes on the Board as columns, the rest in a panel beside them. */
 export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
   const allLanes = props.lanes.lanes;
@@ -97,15 +313,34 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
   const [landed, setLanded] = useState<string | null>(null);
   const dragPos = useRef({ x: 0, y: 0 });
   const ghostRef = useRef<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef({ land: 0, beat: 0 });
   const revealLane = useRef<BoardLane | null>(null);
+  const baseScrollLeftRef = useRef(0);
+  const autoScrolledRef = useRef(false);
+  const programmaticUntilRef = useRef(0);
+  const prevOpenIdRef = useRef<string | null>(null);
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const edgeScroll = useDragEdgeScroll();
   const pointer = usePointerSession();
 
   const latest = useRef(props);
   latest.current = props;
+
+  const markManualScroll = useCallback(() => {
+    autoScrolledRef.current = false;
+  }, []);
+
+  const applyAutoScroll = useCallback((row: HTMLDivElement, targetLeft: number, behavior: ScrollBehavior) => {
+    const next = Math.max(0, targetLeft);
+    programmaticUntilRef.current = performance.now() + (behavior === "smooth" ? 450 : 80);
+    if (typeof row.scrollTo === "function") {
+      row.scrollTo({ left: next, behavior });
+    } else {
+      row.scrollLeft = next;
+    }
+  }, []);
 
   useEffect(
     () => () => {
@@ -115,22 +350,90 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
     [],
   );
 
-  // When a sheet opens and narrows the canvas, scroll horizontally so the active note's lane stays visible.
+  // Track manual horizontal scrolls separately from open-note reveal scrolls.
   useEffect(() => {
-    if (!props.openId) return;
-    const t = window.setTimeout(() => {
-      const row = rowRef.current;
+    const row = rowRef.current;
+    if (!row) return;
+    const onScroll = () => {
+      if (performance.now() > programmaticUntilRef.current) {
+        autoScrolledRef.current = false;
+      }
+    };
+    row.addEventListener("scroll", onScroll, { passive: true });
+    return () => row.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Reclaim unnecessary horizontal offset when the Board widens (e.g., collapsing the left sidebar)
+  // after opening a note forced a rightward scroll.
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const openId = latest.current.openId;
+      if (!autoScrolledRef.current || !openId) return;
       const laneEl = row
-        ?.querySelector(`[data-note-id="${props.openId}"]`)
+        .querySelector(`[data-note-id="${CSS.escape(openId)}"]`)
         ?.closest("[data-lane]") as HTMLElement | null;
-      if (!row || !laneEl) return;
+      if (!laneEl) return;
       const r = row.getBoundingClientRect();
       const l = laneEl.getBoundingClientRect();
-      if (l.left < r.left) row.scrollBy({ left: l.left - r.left, behavior: "smooth" });
-      else if (l.right > r.right) row.scrollBy({ left: Math.min(l.left - r.left, l.right - r.right), behavior: "smooth" });
+      const next = computeLaneRevealScroll({
+        currentScrollLeft: row.scrollLeft,
+        baseScrollLeft: baseScrollLeftRef.current,
+        clientWidth: row.clientWidth,
+        laneLeft: l.left - r.left + row.scrollLeft,
+        laneWidth: l.width,
+      });
+      if (next < row.scrollLeft - 1) {
+        applyAutoScroll(row, next, "auto");
+      }
+    });
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [applyAutoScroll]);
+
+  // When a sheet opens and narrows the canvas, scroll horizontally so the active note's lane stays
+  // visible — and pull back cleanly if space frees up or when the sheet closes.
+  useEffect(() => {
+    const prevOpenId = prevOpenIdRef.current;
+    prevOpenIdRef.current = props.openId;
+    const row = rowRef.current;
+
+    if (prevOpenId === null && props.openId !== null && row) {
+      baseScrollLeftRef.current = row.scrollLeft;
+    }
+
+    if (!props.openId) {
+      if (autoScrolledRef.current && row) {
+        applyAutoScroll(row, baseScrollLeftRef.current, "smooth");
+        autoScrolledRef.current = false;
+      }
+      return;
+    }
+
+    const activeId = props.openId;
+    const t = window.setTimeout(() => {
+      const targetRow = rowRef.current;
+      const laneEl = targetRow
+        ?.querySelector(`[data-note-id="${CSS.escape(activeId)}"]`)
+        ?.closest("[data-lane]") as HTMLElement | null;
+      if (!targetRow || !laneEl) return;
+      const r = targetRow.getBoundingClientRect();
+      const l = laneEl.getBoundingClientRect();
+      const next = computeLaneRevealScroll({
+        currentScrollLeft: targetRow.scrollLeft,
+        baseScrollLeft: baseScrollLeftRef.current,
+        clientWidth: targetRow.clientWidth,
+        laneLeft: l.left - r.left + targetRow.scrollLeft,
+        laneWidth: l.width,
+      });
+      if (Math.abs(next - targetRow.scrollLeft) > 1) {
+        autoScrolledRef.current = true;
+        applyAutoScroll(targetRow, next, "smooth");
+      }
     }, 300);
     return () => window.clearTimeout(t);
-  }, [props.openId]);
+  }, [props.openId, applyAutoScroll]);
 
   // A lane just put on the Board from the panel scrolls into view.
   useEffect(() => {
@@ -339,24 +642,45 @@ export const BoardView = React.memo(function BoardView(props: BoardViewProps) {
         </div>
 
         <div ref={setFrameEl} className="board-a-frame">
-          <div ref={rowRef} data-board-scroll="x" className="board-a-row scroll" data-visible={visible.length}>
-            {board.map((lane) => (
-              <BoardLaneColumn
-                key={lane.id}
-                lane={lane}
-                lanes={allLanes}
-                notes={by[lane.id] ?? []}
-                shelves={props.shelves}
-                singleShelf={Boolean(props.active)}
-                pressedId={pressed}
-                draggingId={drag?.note.id ?? null}
-                landedId={landed}
-                keepId={landed ?? props.keepNoteId ?? null}
-                isDropOver={dropOver(lane.id)}
-                isRefused={refused(lane.id)}
-                handlers={handlers}
-              />
-            ))}
+          <div ref={mainRef} className="board-a-main">
+            <div
+              ref={rowRef}
+              data-board-scroll="x"
+              className="board-a-row scroll"
+              data-visible={visible.length}
+              onWheel={(e: ReactWheelEvent<HTMLDivElement>) => {
+                const row = e.currentTarget;
+                if (e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && row.scrollWidth > row.clientWidth + 1) {
+                  e.preventDefault();
+                  markManualScroll();
+                  row.scrollLeft += e.deltaY;
+                }
+              }}
+            >
+              {board.map((lane) => (
+                <BoardLaneColumn
+                  key={lane.id}
+                  lane={lane}
+                  lanes={allLanes}
+                  notes={by[lane.id] ?? []}
+                  shelves={props.shelves}
+                  singleShelf={Boolean(props.active)}
+                  pressedId={pressed}
+                  draggingId={drag?.note.id ?? null}
+                  landedId={landed}
+                  keepId={landed ?? props.keepNoteId ?? null}
+                  isDropOver={dropOver(lane.id)}
+                  isRefused={refused(lane.id)}
+                  handlers={handlers}
+                />
+              ))}
+            </div>
+            <BoardHorizontalScroller
+              rowRef={rowRef}
+              mainRef={mainRef}
+              laneCount={board.length}
+              onUserScroll={markManualScroll}
+            />
           </div>
           {panelOpen && (
             <OffBoardPanel

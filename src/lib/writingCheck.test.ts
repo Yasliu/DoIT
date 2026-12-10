@@ -10,9 +10,9 @@ import {
 } from "./writingCheck";
 
 describe("writingCheck helpers", () => {
-  it("defaults writing checks to enabled when settings fields are absent", () => {
+  it("defaults writing checks to disabled when settings fields are absent", () => {
     expect(writingConfigFromSettings({})).toEqual({
-      enabled: true,
+      enabled: false,
       spelling: true,
       grammar: true,
       dialect: "american",
@@ -20,13 +20,13 @@ describe("writingCheck helpers", () => {
 
     expect(
       writingConfigFromSettings({
-        writing_checks_enabled: false,
+        writing_checks_enabled: true,
         writing_check_spelling: false,
         writing_check_grammar: true,
         writing_dialect: "british",
       }),
     ).toEqual({
-      enabled: false,
+      enabled: true,
       spelling: false,
       grammar: true,
       dialect: "british",

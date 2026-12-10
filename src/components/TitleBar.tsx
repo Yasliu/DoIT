@@ -132,7 +132,8 @@ export function TitleBar({
           onClick={() => void tauriApi.close()}
           aria-label="Close window"
           data-slot="window-control"
-          className="grid h-7 w-9 place-items-center rounded-[6px] text-ink-4 transition-colors duration-150 hover:bg-white/[0.14] hover:text-ink-1"
+          data-window-action="close"
+          className="grid h-7 w-9 place-items-center rounded-[6px] bg-red-500/15 text-red-400 transition-colors duration-150 hover:bg-red-500 hover:text-white"
         >
           <X size={12.5} />
         </button>

@@ -29,7 +29,7 @@ import {
 import { useWorkspace } from "../hooks/useWorkspace";
 import { EditorOverlays, NoteBody, NoteGallery, useNoteEditor } from "../editor";
 import { EditedAgo } from "../editor/EditedAgo";
-import { FontPicker } from "../editor/FontPicker";
+import { FontPicker, prefetchSystemFonts } from "../editor/FontPicker";
 import { NoteToolbar } from "../editor/NoteToolbar";
 import { SlashMenu } from "../editor/SlashMenu";
 import { TaskLineActions } from "../editor/TaskLineActions";
@@ -131,6 +131,8 @@ export function TrayCompanion() {
   activeNoteIdRef.current = activeNoteId;
   useEffect(() => {
     setWorkspaceActiveNoteId(activeNoteId);
+    setFontOpen(false);
+    setDockMenu(null);
     return () => setWorkspaceActiveNoteId(null);
   }, [activeNoteId, setWorkspaceActiveNoteId]);
   const [historyStack, setHistoryStack] = useState<string[]>([]);
@@ -771,7 +773,10 @@ export function TrayCompanion() {
                 aria-expanded={dockMenu?.kind === "more"}
                 aria-label="Note options"
                 title="Note options"
-                onClick={(e) => setDockMenu({ kind: "more", anchor: e.currentTarget.getBoundingClientRect() })}
+                onClick={(e) => {
+                  prefetchSystemFonts();
+                  setDockMenu({ kind: "more", anchor: e.currentTarget.getBoundingClientRect() });
+                }}
               >
                 <DotsThree size={14} weight="bold" />
               </button>

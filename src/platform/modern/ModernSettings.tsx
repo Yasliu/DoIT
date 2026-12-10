@@ -236,6 +236,19 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
     };
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [data-slot="shortcut-field"]')) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      e.preventDefault();
+      onBack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onBack]);
+
   /** Every control saves as soon as it changes. */
   const save = (next: AppSettings) => {
     const changes = settingsChanges(settings, next);
@@ -601,7 +614,7 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
         <Section title="Writing">
           <Row
             label="Spelling & grammar check"
-            hint="Underline spelling and grammar mistakes in Markdown notes. Turn off to hide all underlines."
+            hint="Underline spelling and grammar mistakes in Markdown notes. Off by default."
           >
             <Switch
               label="Spelling & grammar check"

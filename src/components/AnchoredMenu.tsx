@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon } from "@phosphor-icons/react";
 import { useReturnFocus } from "../hooks/useReturnFocus";
@@ -74,10 +74,23 @@ export function AnchoredMenu({
     (h, it) => h + (it === "separator" ? 9 : "caption" in it ? CAPTION_HEIGHT : "note" in it ? NOTE_HEIGHT : ITEM_HEIGHT),
     10,
   );
-  const edge = align === "end" ? anchor.right - width : anchor.left;
-  const left = Math.max(8, Math.min(edge, window.innerWidth - width - 8));
+  const boxWidth = window.innerWidth > 16 ? Math.min(width, window.innerWidth - 16) : width;
+  const edge = align === "end" ? anchor.right - boxWidth : anchor.left;
+  const left = Math.max(8, Math.min(edge, window.innerWidth - boxWidth - 8));
   const below = anchor.bottom + 6;
   const top = below + height > window.innerHeight - 8 ? Math.max(8, anchor.top - 6 - height) : below;
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    const rect = menu.getBoundingClientRect();
+    if (rect.width > 0) {
+      menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - rect.width - 8))}px`;
+    }
+    if (rect.height > 0) {
+      menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - rect.height - 8))}px`;
+    }
+  }, [left, top, boxWidth, items.length]);
 
   return createPortal(
     <>
@@ -87,7 +100,18 @@ export function AnchoredMenu({
         role="menu"
         aria-label={label}
         className="ui-menu"
-        style={{ position: "fixed", left, top, width, zIndex: 95, transformOrigin: align === "end" ? "top right" : "top left" }}
+        style={{
+          position: "fixed",
+          left,
+          top,
+          width: boxWidth,
+          minWidth: 0,
+          maxWidth: "calc(100vw - 16px)",
+          maxHeight: "calc(100vh - 16px)",
+          overflowY: "auto",
+          zIndex: 95,
+          transformOrigin: align === "end" ? "top right" : "top left",
+        }}
       >
         {items.map((it, i) => {
           if (it === "separator") return <div key={`sep-${i}`} className="mx-2 my-1 h-px bg-[var(--l-border)]" />;

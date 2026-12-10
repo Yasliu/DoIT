@@ -104,7 +104,7 @@ export function writingConfigFromSettings(settings: Partial<AppSettings> | null 
     ? (rawDialect as WritingDialect)
     : "american";
   return {
-    enabled: settings?.writing_checks_enabled ?? true,
+    enabled: settings?.writing_checks_enabled ?? false,
     spelling: settings?.writing_check_spelling ?? true,
     grammar: settings?.writing_check_grammar ?? true,
     dialect,

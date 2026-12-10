@@ -22,7 +22,7 @@ import type { NoteItem } from "../api/tauriBridge";
 import { fontStack, tauriApi } from "../api/tauriBridge";
 import { EditorOverlays, NoteBody, NoteGallery, useNoteEditor } from "../editor";
 import { EditedAgo } from "../editor/EditedAgo";
-import { FontPicker } from "../editor/FontPicker";
+import { FontPicker, prefetchSystemFonts } from "../editor/FontPicker";
 import { NoteToolbar, type ToolbarSize } from "../editor/NoteToolbar";
 import { SlashMenu } from "../editor/SlashMenu";
 import { TaskLineActions } from "../editor/TaskLineActions";
@@ -89,6 +89,8 @@ interface NoteSheetProps {
   onResizeCommit?: (w: number) => void;
   onResizeStateChange?: (resizing: boolean) => void;
   isMaximized?: boolean;
+  /** Hides keyboard interception when another full-canvas panel (e.g. Settings) takes over temporarily. */
+  paused?: boolean;
   onToggleMaximize?: () => void;
   isBottomMode?: boolean;
   /** On the Board: its lanes, for the lane button beside the shelf. */
@@ -128,6 +130,7 @@ export function NoteSheet({
   onResizeCommit,
   onResizeStateChange,
   isMaximized = false,
+  paused = false,
   onToggleMaximize,
   isBottomMode = false,
   lanes,
@@ -432,6 +435,7 @@ export function NoteSheet({
   }, []);
 
   useEffect(() => {
+    if (paused) return;
     const onKey = (event: KeyboardEvent) => {
       if (editor.previewImage) return;
       if ((event.ctrlKey || event.metaKey) && !event.altKey) {
@@ -467,7 +471,7 @@ export function NoteSheet({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [editor.previewImage, fontOpen, shelfOpen, adjustZoom, resetZoom]);
+  }, [paused, editor.previewImage, fontOpen, shelfOpen, adjustZoom, resetZoom]);
 
   useEffect(() => {
     return () => {
@@ -837,7 +841,10 @@ export function NoteSheet({
             <button
               ref={moreRef}
               type="button"
-              onClick={(e) => setMenu({ kind: "more", anchor: e.currentTarget.getBoundingClientRect() })}
+              onClick={(e) => {
+                prefetchSystemFonts();
+                setMenu({ kind: "more", anchor: e.currentTarget.getBoundingClientRect() });
+              }}
               aria-label="Note options"
               aria-haspopup="menu"
               aria-expanded={menu?.kind === "more"}

@@ -222,9 +222,11 @@ export function computeWorkspaceOverview(
   );
 
   const perDayFallback = new Map<string, number>();
-  for (const n of notes) {
-    const key = isoDay(n.last_edited);
-    perDayFallback.set(key, (perDayFallback.get(key) ?? 0) + 1);
+  if (!usingPersistentActivity) {
+    for (const n of notes) {
+      const key = isoDay(n.last_edited);
+      perDayFallback.set(key, (perDayFallback.get(key) ?? 0) + 1);
+    }
   }
 
   let maxDayCount = 0;
@@ -279,12 +281,21 @@ export function computeWorkspaceOverview(
   const lastTwoWeekTaskDays = taskDays.slice(-14);
   const tasksCompletedThisWeek = lastTwoWeekTaskDays.slice(-7).reduce((a, b) => a + b.count, 0);
 
+  const shelfStats = new Map<string, { count: number; openTasks: number }>();
+  for (const n of desk) {
+    const shelf = n.category || "Uncategorized";
+    let entry = shelfStats.get(shelf);
+    if (!entry) {
+      entry = { count: 0, openTasks: 0 };
+      shelfStats.set(shelf, entry);
+    }
+    entry.count += 1;
+    entry.openTasks += openTasksByNoteId[n.id] ?? 0;
+  }
   const nonEmptyShelves = shelves
     .map((shelf) => {
-      const inShelf = desk.filter((n) => (n.category || "Uncategorized") === shelf);
-      const count = inShelf.length;
-      const openTasksInShelf = inShelf.reduce((sum, n) => sum + (openTasksByNoteId[n.id] ?? 0), 0);
-      return { shelf, count, openTasks: openTasksInShelf };
+      const entry = shelfStats.get(shelf);
+      return { shelf, count: entry?.count ?? 0, openTasks: entry?.openTasks ?? 0 };
     })
     .filter((r) => r.count > 0)
     .sort((a, b) => b.count - a.count);
@@ -300,7 +311,15 @@ export function computeWorkspaceOverview(
     pctOfDesk: deskCount > 0 ? Math.round((r.count / deskCount) * 100) : 0,
   }));
 
-  const recentNotes = [...notes].sort((a, b) => b.last_edited - a.last_edited).slice(0, 6);
+  const recentNotes: NoteItem[] = [];
+  for (const n of notes) {
+    if (recentNotes.length < 6 || n.last_edited > recentNotes[recentNotes.length - 1].last_edited) {
+      let idx = recentNotes.findIndex((existing) => n.last_edited > existing.last_edited);
+      if (idx === -1) idx = recentNotes.length;
+      recentNotes.splice(idx, 0, n);
+      if (recentNotes.length > 6) recentNotes.pop();
+    }
+  }
 
   const allOpenTasks = allTasks
     .filter((t) => !t.completed)
@@ -311,10 +330,16 @@ export function computeWorkspaceOverview(
       ),
     );
 
-  const overdueTaskCount = allOpenTasks.filter((t) => t.dueBucket === "overdue").length;
-  const todayTaskCount = allOpenTasks.filter((t) => t.dueBucket === "today").length;
-  const upcomingTaskCount = allOpenTasks.filter((t) => t.dueBucket === "upcoming").length;
-  const highTaskCount = allOpenTasks.filter((t) => t.priority === "high").length;
+  let overdueTaskCount = 0;
+  let todayTaskCount = 0;
+  let upcomingTaskCount = 0;
+  let highTaskCount = 0;
+  for (const t of allOpenTasks) {
+    if (t.dueBucket === "overdue") overdueTaskCount += 1;
+    else if (t.dueBucket === "today") todayTaskCount += 1;
+    else if (t.dueBucket === "upcoming") upcomingTaskCount += 1;
+    if (t.priority === "high") highTaskCount += 1;
+  }
 
   const allClosedTasks = allTasks.filter((t) => t.completed);
   const openTasks = allOpenTasks.slice(0, 7);

@@ -208,7 +208,7 @@ export interface AppSettings {
   lanes?: SavedLane[] | null;
   /** The Board's Off the board panel; shown when absent. */
   lanes_panel?: boolean | null;
-  /** Offline spelling & grammar underlines (default true). */
+  /** Offline spelling & grammar underlines (default false). */
   writing_checks_enabled?: boolean;
   /** Spelling underlines (default true). */
   writing_check_spelling?: boolean;
@@ -312,7 +312,8 @@ export function fontStack(name?: string): string {
   if (found) {
     return found.stack;
   }
-  return `"${name}", "DoIT_Default", "Instrument Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+  const safe = name.replace(/["\\]/g, "\\$&");
+  return `"${safe}", "DoIT_Default", "Instrument Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
 }
 
 export const isTauri = () =>
