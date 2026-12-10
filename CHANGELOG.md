@@ -1,5 +1,19 @@
 # DoIT Developer Architecture & Engineering Changelog
 
+## [2026-12-10] - Version 1.2.7: Board View & Custom Lanes, Task Priority, Local MCP Server, Opt-In Writing Checker & Overview Scroll Performance
+
+### 28. Board View, Task Priority, MCP Server, Offline Writing Checker & Performance (`src-tauri/src/`, `src/`, `scripts/`)
+- **Board view & custom lanes (`BoardView.tsx`, `OffBoardPanel.tsx`, `storage/lanes.rs`, `lib/boardLanes.ts`, `hooks/useLanes.ts`, `modern.css`)**:
+  - Added **Board** layout (`To do`, `Doing`, `Done`, plus user-created lanes and **Off the board** panel), card drag-and-drop with horizontal edge-scrolling and a themed `BoardHorizontalScroller`, lane-width reclaiming on sidebar collapse, and per-layout drawer width persistence.
+- **Task priority & anchored menus (`lib/taskPriority.ts`, `editor/TaskLineActions.tsx`, `AnchoredMenu.tsx`, `DueDatePicker.tsx`, `workspaceOverview.ts`)**:
+  - Added `!high` and `!low` task priority tokens and picker menus, non-overlapping right-gutter task actions, viewport-clamped menus, and unified Overview/MCP task ordering (`overdue`, `today`, and `!high` first).
+- **Local stdio MCP server (`src-tauri/src/mcp/`, `src/lib/mcpSetup.ts`, `ModernSettings.tsx`)**:
+  - Added `doit mcp [--read-only]` supporting dual MCP handshakes, note/task/lane/shelf tools, concurrent-write conflict guards, stale temp-file cleanup, external settings shelf sync, Store package alias checks, and **Settings → Agents** setup helpers.
+- **Opt-in offline writing checker (`src-tauri/src/writing.rs`, `commands/writing.rs`, `lib/writingCheck.ts`, `editor/WritingUnderlines.tsx`, `components/WritingMenu.tsx`)**:
+  - Added `harper-core` spelling and high-precision structural grammar linting (off by default in Settings), custom vocabulary persistence, and inline suggestions/add-to-vocabulary menu.
+- **Editor, Dock, Overview & local build polish (`FontPicker.tsx`, `TrayCompanion.tsx`, `OverviewPanel.tsx`, `TitleBar.tsx`, `scripts/build-app.mjs`)**:
+  - Virtualized `FontPicker` with pre-fetching, unified the canvas & dock editor toolbars, added `Shift+Enter` multiline list continuation, gave Settings priority over fullscreen notes, added distinct close-button styling, replaced the DOM Overview heatmap with a DPR-aware `<canvas>` outside `sticky` scroll layers, and added `npm run build:app` for Linux/Windows builds.
+
 ## [2026-12-07] - Version 1.2.6: Low-End Device Optimization, 60 FPS FLIP Animations, Masonry Columns & GVFS Mount Guard
 
 ### 27. Low-End Hardware Optimization, GPU FLIP Choreography & Linux Mount Safety (`src-tauri/src/`, `src/`)

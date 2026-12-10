@@ -89,17 +89,30 @@ From DoIT 1.2.7, an AI agent such as Claude Code, Codex, Cursor or Antigravity c
 
 Open **Settings → Agents** for the command to give each agent, with this install's path filled in. Add `--read-only` after `mcp` to let an agent read but not write. Your agent asks before using DoIT until you allow it there, and after DoIT updates you reconnect it in your agent (`/mcp` in Claude Code).
 
-## What's new in v1.2.6
+## What's new in v1.2.7
 
-- **Low-end device optimization & 60 FPS GPU FLIP choreography**: Automatically detects low-VRAM / low-RAM hardware (`Auto` / `On` / `Off` in Settings), cuts WebKitGTK VRAM/GTT usage on Linux, and replaces per-frame drawer width reflows with lockstep GPU `translate3d` open/close animations
-- **Masonry layout & scroll stability**: Replaced CSS multi-column flow with explicit Grid/Flex masonry columns across Modern shelves, eliminating column imbalance, scroll jumps, and post-close mis-sizing
-- **GVFS / cloud virtual mount guard & folder recovery**: Detects non-writable Linux GVFS/FUSE cloud mounts upfront with clear guidance and lets you revert cleanly to your previous folder
-- **Cross-design polish & contributor docs**: Updated `ILOVEMARKDOWN` shelf/button icons, refined copy and worst-case layout handling, and added [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Board view & custom lanes**: Switch between **By shelf** and **Board** (`To do`, `Doing`, `Done`, plus custom lanes via **Off the board**), drag cards between lanes with a themed horizontal scroller, and keep note sheet widths per layout
+- **Task priority (`!high` / `!low`) & due dates**: Set task priority directly in the editor or via `!high`/`!low`, filter & sort Overview tasks with overdue/today/`!high` first, and pick due dates/targets cleanly in Quick Add
+- **Local MCP server for AI agents (`doit mcp`)**: Connect Claude Code, Codex, Cursor, or Antigravity from **Settings → Agents** (with `--read-only` support) so agents can read notes/tasks, add tasks, move Board lanes, and create or delete shelves without overwriting your writing
+- **Offline writing & grammar checker (opt-in)**: Optional spelling and high-precision grammar underlines powered by `harper-core` with a custom vocabulary manager in Settings and one-click word-ignore while writing
+- **Reworked editor, Dock & Overview performance**: Unified toolbar, virtualized typeface picker, non-overlapping task action chips, `Shift+Enter` multiline list support, Settings priority over fullscreen notes, distinct close-button styling, and a single-canvas Overview heatmap that eliminates initial-scroll lag
 
 The full history lives in the release log below.
 
 <details>
 <summary><strong>Release log</strong> (click to expand)</summary>
+
+<details>
+<summary><strong>v1.2.7</strong> — December 10, 2026</summary>
+
+- **Board view & custom lanes**: Added **Board** layout (`To do`, `Doing`, `Done`, plus custom lanes & **Off the board** panel), card drag-and-drop with horizontal auto-scroll and a themed horizontal scroller, and per-layout editor drawer widths
+- **Task priority & Quick Add**: Added `!high` / `!low` task priority tokens across the editor, Board, and Overview; unified Overview priority sorting (`overdue`, `today`, `!high` first) and viewport-clamped anchored menus
+- **Local MCP server (`doit mcp`)**: Added stdio MCP server supporting modern and legacy MCP handshakes (`--read-only` option, Store package alias detection, concurrent-save conflict protection) plus **Settings → Agents** setup commands and live shelf sync
+- **Opt-in offline writing checker**: Integrated `harper-core` spelling and high-precision grammar underlines (off by default in Settings) with a custom vocabulary list and inline add-to-vocabulary menu
+- **Editor, Dock & Overview polish**: Shared editor toolbar, virtualized `FontPicker` with font pre-fetching, Dock task adding & due-date display, `Shift+Enter` continuation in lists, Settings priority over fullscreen notes, theme-aware close button contrast, and a DPR-aware `<canvas>` Overview heatmap removing initial-scroll lag
+- **Cross-OS local build script**: Added `npm run build:app` (`scripts/build-app.mjs`) for automated Linux (`.deb`/`.rpm`/`.AppImage`) and Windows (`nsis`/`msi`) builds
+
+</details>
 
 <details>
 <summary><strong>v1.2.6</strong> — December 7, 2026</summary>
