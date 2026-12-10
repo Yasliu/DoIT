@@ -917,26 +917,24 @@ export default function App() {
                     </button>
                   </div>
                 ) : showOverview ? (
-                  <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}>
-                    <OverviewPanel
-                      notes={notes}
-                      shelves={shelves}
-                      activityLog={workspace.activityLog}
-                      trashCount={workspace.trashItems.length}
-                      onBack={overviewHandlers.onBack}
-                      onOpenNote={overviewHandlers.onOpenNote}
-                      onSelectShelf={overviewHandlers.onSelectShelf}
-                      onSelectTag={overviewHandlers.onSelectTag}
-                      onOpenSettled={isModern ? overviewHandlers.onOpenSettled : undefined}
-                      onOpenTrash={overviewHandlers.onOpenTrash}
-                      onToggleTask={overviewHandlers.onToggleTask}
-                      onQuickAddTask={overviewHandlers.onQuickAddTask}
-                      onSettleNote={overviewHandlers.onSettleNote}
-                      onDeleteNote={overviewHandlers.onDeleteNote}
-                      onToday={overviewHandlers.onToday}
-                      onNewNote={overviewHandlers.onNewNote}
-                    />
-                  </div>
+                  <OverviewPanel
+                    notes={notes}
+                    shelves={shelves}
+                    activityLog={workspace.activityLog}
+                    trashCount={workspace.trashItems.length}
+                    onBack={overviewHandlers.onBack}
+                    onOpenNote={overviewHandlers.onOpenNote}
+                    onSelectShelf={overviewHandlers.onSelectShelf}
+                    onSelectTag={overviewHandlers.onSelectTag}
+                    onOpenSettled={isModern ? overviewHandlers.onOpenSettled : undefined}
+                    onOpenTrash={overviewHandlers.onOpenTrash}
+                    onToggleTask={overviewHandlers.onToggleTask}
+                    onQuickAddTask={overviewHandlers.onQuickAddTask}
+                    onSettleNote={overviewHandlers.onSettleNote}
+                    onDeleteNote={overviewHandlers.onDeleteNote}
+                    onToday={overviewHandlers.onToday}
+                    onNewNote={overviewHandlers.onNewNote}
+                  />
                 ) : showTrash ? (
                   <div className="scroll relative h-full overflow-y-scroll" style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}>
                     <TrashPanel

@@ -2356,8 +2356,11 @@ html[data-design="modern"] [data-slot="emoji-picker"] {
 html[data-design="modern"] .ui-overview-header {
   background-color: var(--l-canvas);
 }
+html[data-design="modern"] :is(.ui-overview-shell, .ui-overview) :is(h1, h2, h3, p) {
+  text-wrap: wrap;
+}
 html[data-design="modern"] .ui-overview-stat {
-  contain: layout style;
+  contain: layout style paint;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -2408,15 +2411,23 @@ html[data-design="modern"] .ui-overview-stat-hint {
   white-space: nowrap;
 }
 html[data-design="modern"] .ui-overview-card {
-  contain: layout style;
+  contain: layout style paint;
   padding: 16px 18px;
   border: 1px solid var(--l-border);
   border-radius: var(--r-xl);
   background-color: var(--l-surface);
   box-shadow: var(--shadow-xs);
 }
+html[data-design="modern"]:is([data-appearance="dark"], [data-glass]) :is(.ui-overview-stat, .ui-overview-card) {
+  box-shadow: none;
+}
 html[data-design="modern"] .ui-overview-heatmap {
   contain: layout style paint;
+}
+html[data-design="modern"] .ui-overview-heatmap-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 html[data-design="modern"] .ui-overview-card-head {
   display: flex;
@@ -3344,6 +3355,10 @@ html[data-design="modern"][data-perf="low"] {
   --shadow-pop: 0 6px 18px rgb(0 0 0 / 0.28);
 }
 html[data-design="modern"][data-perf="low"] :is([data-lane], [data-lane] .board-lane-head, [data-lane] .board-a-body, .board-off, .board-off-row) {
+  transition: none;
+}
+html[data-design="modern"][data-perf="low"]
+  :is(.ui-overview-stat, .ui-overview-list-row, .ui-overview-rank-row, .ui-overview-task-note, .ui-overview-bar) {
   transition: none;
 }
 html[data-design="modern"][data-perf="low"] .drag-ghost {

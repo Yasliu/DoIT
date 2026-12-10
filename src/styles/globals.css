@@ -1135,6 +1135,7 @@ html[data-theme="monochrome"] .lightscape {
   }
   html:not([data-design="modern"]) .ui-overview-stat,
   html:not([data-design="modern"]) .ui-overview-card {
+    contain: layout style paint;
     border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.09));
     border-radius: 16px;
     background-color: var(--theme-card-bg, rgba(255, 255, 255, 0.052));
@@ -1187,6 +1188,11 @@ html[data-theme="monochrome"] .lightscape {
     gap: 4px;
     font-size: 11px;
     color: var(--color-ink-3, #9698a0);
+  }
+  html:not([data-design="modern"]) .ui-overview-heatmap-canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
   }
   html:not([data-design="modern"]) .ui-overview-cell {
     display: block;

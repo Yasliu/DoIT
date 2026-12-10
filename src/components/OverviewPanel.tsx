@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftIcon as ArrowLeft,
   CalendarBlankIcon as Calendar,
@@ -23,6 +23,7 @@ import {
   computeWorkspaceOverview,
   formatShortDate,
   formatWeekDelta,
+  type ActivityCell,
   type ActivityDay,
 } from "../lib/workspaceOverview";
 import { useKeptIds } from "../hooks/useKeptIds";
@@ -59,6 +60,120 @@ const WEEKDAY_LABELS = [
   { row: 2, label: "Wed" },
   { row: 4, label: "Fri" },
 ];
+
+export const HEATMAP_LAYOUT = {
+  labelWidth: 32,
+  headerHeight: 18,
+  cellSize: 12,
+  cellGap: 3,
+  rightPad: 12,
+  rows: 7,
+} as const;
+
+export function heatmapLogicalSize(weekCount: number): { width: number; height: number } {
+  const step = HEATMAP_LAYOUT.cellSize + HEATMAP_LAYOUT.cellGap;
+  const gridWidth = weekCount > 0 ? weekCount * step - HEATMAP_LAYOUT.cellGap : 0;
+  return {
+    width: HEATMAP_LAYOUT.labelWidth + gridWidth + HEATMAP_LAYOUT.rightPad,
+    height: HEATMAP_LAYOUT.headerHeight + HEATMAP_LAYOUT.rows * step - HEATMAP_LAYOUT.cellGap,
+  };
+}
+
+export function heatmapCellAtPoint(
+  localX: number,
+  localY: number,
+  displayWidth: number,
+  displayHeight: number,
+  weeks: readonly (readonly ActivityCell[])[],
+): ActivityCell | null {
+  if (displayWidth <= 0 || displayHeight <= 0 || weeks.length === 0) return null;
+  const logical = heatmapLogicalSize(weeks.length);
+  const x = (localX / displayWidth) * logical.width;
+  const y = (localY / displayHeight) * logical.height;
+  const gx = x - HEATMAP_LAYOUT.labelWidth;
+  const gy = y - HEATMAP_LAYOUT.headerHeight;
+  if (gx < 0 || gy < 0) return null;
+  const step = HEATMAP_LAYOUT.cellSize + HEATMAP_LAYOUT.cellGap;
+  const col = Math.floor(gx / step);
+  const row = Math.floor(gy / step);
+  if (col < 0 || col >= weeks.length || row < 0 || row >= HEATMAP_LAYOUT.rows) return null;
+  if (gx - col * step >= HEATMAP_LAYOUT.cellSize) return null;
+  if (gy - row * step >= HEATMAP_LAYOUT.cellSize) return null;
+  const cell = weeks[col]?.[row];
+  return cell && cell.inRange ? cell : null;
+}
+
+interface HeatmapCellStyle {
+  fill: string;
+  border: string;
+  borderWidth: number;
+  radius: number;
+}
+
+const DEFAULT_LEVEL_STYLES: readonly HeatmapCellStyle[] = [
+  { fill: "rgba(255, 255, 255, 0.08)", border: "rgba(255, 255, 255, 0.1)", borderWidth: 1, radius: 3 },
+  { fill: "rgba(96, 165, 250, 0.28)", border: "transparent", borderWidth: 0, radius: 3 },
+  { fill: "rgba(96, 165, 250, 0.52)", border: "transparent", borderWidth: 0, radius: 3 },
+  { fill: "rgba(96, 165, 250, 0.76)", border: "transparent", borderWidth: 0, radius: 3 },
+  { fill: "rgba(96, 165, 250, 1)", border: "transparent", borderWidth: 0, radius: 3 },
+];
+
+function readHeatmapTheme(legendEl: HTMLElement | null): {
+  levels: HeatmapCellStyle[];
+  labelColor: string;
+  fontFamily: string;
+} {
+  const levels = DEFAULT_LEVEL_STYLES.map((s) => ({ ...s }));
+  let labelColor = "rgba(150, 152, 160, 0.9)";
+  let fontFamily = "system-ui, sans-serif";
+  if (!legendEl || typeof getComputedStyle !== "function") {
+    return { levels, labelColor, fontFamily };
+  }
+  const legendStyle = getComputedStyle(legendEl);
+  if (legendStyle.color) labelColor = legendStyle.color;
+  if (legendStyle.fontFamily) fontFamily = legendStyle.fontFamily;
+
+  const swatches = legendEl.querySelectorAll<HTMLElement>(".ui-overview-cell[data-level]");
+  swatches.forEach((swatch) => {
+    const lvl = Number(swatch.dataset.level);
+    if (!Number.isInteger(lvl) || lvl < 0 || lvl > 4) return;
+    const cs = getComputedStyle(swatch);
+    const radius = Number.parseFloat(cs.borderTopLeftRadius);
+    const borderWidth = Number.parseFloat(cs.borderTopWidth);
+    levels[lvl] = {
+      fill: cs.backgroundColor || DEFAULT_LEVEL_STYLES[lvl].fill,
+      border: cs.borderTopColor || DEFAULT_LEVEL_STYLES[lvl].border,
+      borderWidth: Number.isFinite(borderWidth) ? borderWidth : DEFAULT_LEVEL_STYLES[lvl].borderWidth,
+      radius: Number.isFinite(radius) ? radius : DEFAULT_LEVEL_STYLES[lvl].radius,
+    };
+  });
+  return { levels, labelColor, fontFamily };
+}
+
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+): void {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  ctx.beginPath();
+  const maybeRoundRect = (ctx as CanvasRenderingContext2D & {
+    roundRect?: (x: number, y: number, w: number, h: number, radii?: number) => void;
+  }).roundRect;
+  if (typeof maybeRoundRect === "function") {
+    maybeRoundRect.call(ctx, x, y, w, h, r);
+    return;
+  }
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
 
 /**
  * The small line under a summary number. Its line is always there, empty or not, so the summary row
@@ -215,19 +330,30 @@ const EditingPaceCard = React.memo(function EditingPaceCard({
   series: ActivityDay[];
 }) {
   const readoutRef = useRef<HTMLSpanElement | null>(null);
+  const lastTipRef = useRef("Last 14 days");
+  const lastPointerRef = useRef({ x: -1, y: -1 });
   const paceMax = Math.max(1, ...series.map((d) => d.count));
   const unit = cadenceMode === "tasks" ? "tasks" : "edits";
 
   useEffect(() => {
-    if (readoutRef.current) readoutRef.current.textContent = "Last 14 days";
+    lastTipRef.current = "Last 14 days";
+    if (readoutRef.current && readoutRef.current.textContent !== "Last 14 days") {
+      readoutRef.current.textContent = "Last 14 days";
+    }
   }, [series, cadenceMode]);
 
   const showTip = (target: EventTarget | null) => {
     const tip = (target as HTMLElement | null)?.closest<HTMLElement>("[data-pace-tip]")?.getAttribute("data-pace-tip");
-    if (readoutRef.current && tip) readoutRef.current.textContent = tip;
+    if (readoutRef.current && tip && tip !== lastTipRef.current) {
+      lastTipRef.current = tip;
+      readoutRef.current.textContent = tip;
+    }
   };
   const clearTip = () => {
-    if (readoutRef.current) readoutRef.current.textContent = "Last 14 days";
+    if (readoutRef.current && lastTipRef.current !== "Last 14 days") {
+      lastTipRef.current = "Last 14 days";
+      readoutRef.current.textContent = "Last 14 days";
+    }
   };
 
   return (
@@ -252,7 +378,7 @@ const EditingPaceCard = React.memo(function EditingPaceCard({
         </div>
         <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2">
-            <span className="text-[28px] font-semibold leading-none tracking-[-0.025em] text-ink-1 tabular-nums">
+            <span className="text-[26px] font-semibold leading-none tracking-[-0.025em] text-ink-1 tabular-nums">
               {cadenceMode === "tasks" ? tasksCompletedThisWeek : thisWeek}
             </span>
             <span className="text-[13px] text-ink-3">
@@ -269,8 +395,15 @@ const EditingPaceCard = React.memo(function EditingPaceCard({
           className="ui-overview-bars mt-5"
           role="group"
           aria-label="14-day pace"
-          onMouseOver={(e) => showTip(e.target)}
-          onMouseLeave={clearTip}
+          onMouseMove={(e) => {
+            if (e.clientX === lastPointerRef.current.x && e.clientY === lastPointerRef.current.y) return;
+            lastPointerRef.current = { x: e.clientX, y: e.clientY };
+            showTip(e.target);
+          }}
+          onMouseLeave={() => {
+            lastPointerRef.current = { x: -1, y: -1 };
+            clearTip();
+          }}
           onFocus={(e) => showTip(e.target)}
           onBlur={clearTip}
         >
@@ -307,7 +440,7 @@ const EditingPaceCard = React.memo(function EditingPaceCard({
   );
 });
 
-/** 22-week activity heatmap using delegated pointer hover to avoid per-cell closures and re-renders. */
+/** 22-week activity heatmap rendered onto a single DPR-aware canvas to keep Band 4 cheap on first scroll. */
 const ActivityHeatmapCard = React.memo(function ActivityHeatmapCard({
   peakDay,
   cadenceMode,
@@ -323,15 +456,174 @@ const ActivityHeatmapCard = React.memo(function ActivityHeatmapCard({
 }) {
   const weeks = useMemo(() => buildActivityWeeks(activeSeries, 1), [activeSeries]);
   const months = useMemo(() => activityMonthHeaders(weeks), [weeks]);
-  const monthByCol = useMemo(() => new Map(months.map((m) => [m.col, m.label])), [months]);
+  const logicalSize = useMemo(() => heatmapLogicalSize(weeks.length), [weeks.length]);
   const readoutRef = useRef<HTMLSpanElement | null>(null);
-
-  useEffect(() => {
-    if (readoutRef.current) readoutRef.current.textContent = "";
-  }, [activeSeries, cadenceMode]);
+  const legendRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastPointerRef = useRef({ x: -1, y: -1 });
+  const lastCellDateRef = useRef("");
+  const lastDprRef = useRef(0);
 
   const unit = cadenceMode === "tasks" ? "tasks" : "edits";
   const readoutUnit = cadenceMode === "tasks" ? "tasks completed" : "edits";
+
+  useEffect(() => {
+    lastPointerRef.current = { x: -1, y: -1 };
+    lastCellDateRef.current = "";
+    canvasRef.current?.removeAttribute("title");
+    if (readoutRef.current && readoutRef.current.textContent !== "") {
+      readoutRef.current.textContent = "";
+    }
+  }, [activeSeries, cadenceMode]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let cancelled = false;
+    let rafId = 0;
+
+    const draw = () => {
+      if (cancelled) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      lastDprRef.current = dpr;
+      const targetW = Math.round(logicalSize.width * dpr);
+      const targetH = Math.round(logicalSize.height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, logicalSize.width, logicalSize.height);
+
+      const { levels, labelColor, fontFamily } = readHeatmapTheme(legendRef.current);
+      const step = HEATMAP_LAYOUT.cellSize + HEATMAP_LAYOUT.cellGap;
+
+      ctx.fillStyle = labelColor;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.font = `400 11px ${fontFamily}`;
+      for (const m of months) {
+        ctx.fillText(m.label, HEATMAP_LAYOUT.labelWidth + m.col * step, HEATMAP_LAYOUT.headerHeight - 5);
+      }
+
+      ctx.textBaseline = "middle";
+      ctx.font = `400 10.5px ${fontFamily}`;
+      for (const w of WEEKDAY_LABELS) {
+        const cy = HEATMAP_LAYOUT.headerHeight + w.row * step + HEATMAP_LAYOUT.cellSize / 2;
+        ctx.fillText(w.label, 0, cy);
+      }
+
+      for (let col = 0; col < weeks.length; col++) {
+        const week = weeks[col];
+        const x = HEATMAP_LAYOUT.labelWidth + col * step;
+        for (let row = 0; row < week.length; row++) {
+          const cell = week[row];
+          if (!cell.inRange) continue;
+          const y = HEATMAP_LAYOUT.headerHeight + row * step;
+          const lvl = activityLevel(cell.count, activeMax);
+          const style = levels[lvl] ?? levels[0];
+          traceRoundedRect(ctx, x, y, HEATMAP_LAYOUT.cellSize, HEATMAP_LAYOUT.cellSize, style.radius);
+          ctx.fillStyle = style.fill;
+          ctx.fill();
+          if (
+            lvl === 0 &&
+            style.borderWidth > 0 &&
+            style.border !== "transparent" &&
+            style.border !== "rgba(0, 0, 0, 0)"
+          ) {
+            traceRoundedRect(
+              ctx,
+              x + 0.5,
+              y + 0.5,
+              HEATMAP_LAYOUT.cellSize - 1,
+              HEATMAP_LAYOUT.cellSize - 1,
+              Math.max(0, style.radius - 0.5),
+            );
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = style.border;
+            ctx.stroke();
+          }
+        }
+      }
+    };
+
+    draw();
+
+    const scheduleDraw = () => {
+      if (rafId || cancelled) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        draw();
+      });
+    };
+
+    const observer =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(scheduleDraw)
+        : null;
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-palette", "data-appearance", "data-glass", "data-shape", "data-theme", "data-design", "style"],
+    });
+
+    const fonts = typeof document !== "undefined" ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
+    if (fonts && fonts.status !== "loaded" && fonts.ready) {
+      void fonts.ready.then(() => {
+        if (!cancelled) draw();
+      });
+    }
+
+    const onResize = () => {
+      const nextDpr = Math.max(1, window.devicePixelRatio || 1);
+      if (nextDpr !== lastDprRef.current) scheduleDraw();
+    };
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
+  }, [weeks, months, activeMax, logicalSize.width, logicalSize.height]);
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (e.clientX === lastPointerRef.current.x && e.clientY === lastPointerRef.current.y) return;
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      const canvas = e.currentTarget;
+      const rect = canvas.getBoundingClientRect();
+      const cell = heatmapCellAtPoint(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, weeks);
+      const nextDate = cell?.date ?? "";
+      if (nextDate === lastCellDateRef.current) return;
+      lastCellDateRef.current = nextDate;
+      if (cell) {
+        const readout = `${cell.date} · ${cell.count} ${readoutUnit}`;
+        const tip = `${formatShortDate(cell.date)} · ${cell.count} ${unit}`;
+        if (readoutRef.current) readoutRef.current.textContent = readout;
+        canvas.title = tip;
+      } else {
+        if (readoutRef.current && readoutRef.current.textContent !== "") {
+          readoutRef.current.textContent = "";
+        }
+        canvas.removeAttribute("title");
+      }
+    },
+    [weeks, readoutUnit, unit],
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    lastPointerRef.current = { x: -1, y: -1 };
+    lastCellDateRef.current = "";
+    if (readoutRef.current && readoutRef.current.textContent !== "") {
+      readoutRef.current.textContent = "";
+    }
+    canvasRef.current?.removeAttribute("title");
+  }, []);
 
   return (
     <section className="ui-overview-card" aria-label="Edit activity">
@@ -365,7 +657,7 @@ const ActivityHeatmapCard = React.memo(function ActivityHeatmapCard({
               Tasks
             </button>
           </div>
-          <div className="ui-overview-legend" aria-hidden="true">
+          <div ref={legendRef} className="ui-overview-legend" aria-hidden="true">
             <span>Less</span>
             {([0, 1, 2, 3, 4] as const).map((lvl) => (
               <span key={lvl} className="ui-overview-cell" data-level={lvl} />
@@ -375,57 +667,18 @@ const ActivityHeatmapCard = React.memo(function ActivityHeatmapCard({
         </div>
       </div>
 
-      <div className="overflow-x-auto pb-1">
-        <div className="inline-flex min-w-full flex-col gap-1.5">
-          <div className="flex items-end gap-[3px] pl-8 text-[11px] text-ink-3">
-            {weeks.map((_, col) => (
-              <span key={col} className="w-[12px] shrink-0 overflow-visible whitespace-nowrap">
-                {monthByCol.get(col) ?? ""}
-              </span>
-            ))}
-          </div>
-          <div
-            className="ui-overview-heatmap flex gap-[3px]"
-            onMouseOver={(e) => {
-              const tip = (e.target as HTMLElement).closest<HTMLElement>("[data-cell-tip]")?.getAttribute("data-cell-tip");
-              if (readoutRef.current) readoutRef.current.textContent = tip ?? "";
-            }}
-            onMouseLeave={() => {
-              if (readoutRef.current) readoutRef.current.textContent = "";
-            }}
-          >
-            <div className="flex w-7 shrink-0 flex-col justify-between py-[1px] pr-1 text-[10.5px] leading-none text-ink-3">
-              {[0, 1, 2, 3, 4, 5, 6].map((row) => {
-                const hit = WEEKDAY_LABELS.find((w) => w.row === row);
-                return (
-                  <span key={row} className="flex h-[12px] items-center">
-                    {hit?.label ?? ""}
-                  </span>
-                );
-              })}
-            </div>
-            {weeks.map((week, col) => (
-              <div key={col} className="flex flex-col gap-[3px]">
-                {week.map((cell) => {
-                  const lvl = cell.inRange ? activityLevel(cell.count, activeMax) : 0;
-                  const tip = cell.inRange ? `${formatShortDate(cell.date)} · ${cell.count} ${unit}` : undefined;
-                  const readout = cell.inRange ? `${cell.date} · ${cell.count} ${readoutUnit}` : undefined;
-                  return (
-                    <span
-                      key={cell.date}
-                      className="ui-overview-cell"
-                      data-level={lvl}
-                      data-empty={!cell.inRange || undefined}
-                      data-cell-tip={readout}
-                      title={tip}
-                      aria-label={tip}
-                    />
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
+      <div className="ui-overview-heatmap pb-1">
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={`22-week ${cadenceMode === "tasks" ? "task completion" : "edit"} activity heatmap`}
+          width={logicalSize.width}
+          height={logicalSize.height}
+          style={{ width: `min(100%, ${logicalSize.width}px)`, aspectRatio: `${logicalSize.width} / ${logicalSize.height}` }}
+          className="ui-overview-heatmap-canvas"
+          onPointerMove={handlePointerMove}
+          onPointerLeave={handlePointerLeave}
+        />
       </div>
 
       <div className="mt-3 flex items-center justify-between border-t border-[var(--l-border,rgba(255,255,255,0.08))] pt-2.5 text-[11.5px] text-ink-3">
@@ -530,39 +783,46 @@ export const OverviewPanel = React.memo(function OverviewPanel({
     data.hygiene.staleDraftNotes.length > 0;
 
   return (
-    <div data-slot="canvas-stage" className="ui-overview mx-auto w-full max-w-[960px] px-6 pb-24">
-      <header className="ui-page-header ui-overview-header sticky top-0 z-20 -mx-6 flex h-14 items-center gap-2 px-6">
-        <button type="button" onClick={onBack} className="ghost -ml-2" aria-label="Back to notes">
-          <ArrowLeft size={16} />
-          Notes
-        </button>
-        <h1 className="text-[15px] font-semibold text-ink-1">Overview</h1>
-        <div className="ml-auto flex items-center gap-2">
-          {onToday && (
+    <div data-slot="canvas-stage" className="ui-overview-shell flex h-full min-h-0 flex-col">
+      <header className="ui-page-header ui-overview-header shrink-0">
+        <div className="mx-auto flex h-14 w-full max-w-[960px] items-center gap-2 px-6">
+          <button type="button" onClick={onBack} className="ghost -ml-2" aria-label="Back to notes">
+            <ArrowLeft size={16} />
+            Notes
+          </button>
+          <h1 className="text-[15px] font-semibold text-ink-1">Overview</h1>
+          <div className="ml-auto flex items-center gap-2">
+            {onToday && (
+              <button
+                type="button"
+                onClick={onToday}
+                className="btn h-8 px-2.5 text-[12.5px]"
+                title="Open today's daily note (Ctrl+D)"
+              >
+                <CalendarDays size={13.5} />
+                Today
+              </button>
+            )}
             <button
               type="button"
-              onClick={onToday}
-              className="btn h-8 px-2.5 text-[12.5px]"
-              title="Open today's daily note (Ctrl+D)"
+              onClick={onNewNote}
+              className="btn"
+              data-variant="primary"
+              title="New note (Ctrl+N)"
             >
-              <CalendarDays size={13.5} />
-              Today
+              <Plus size={14} />
+              New note
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onNewNote}
-            className="btn"
-            data-variant="primary"
-            title="New note (Ctrl+N)"
-          >
-            <Plus size={14} />
-            New note
-          </button>
+          </div>
         </div>
       </header>
 
-      <div className="space-y-4 pt-2">
+      <div
+        className="scroll relative min-h-0 flex-1 overflow-y-scroll"
+        style={{ scrollbarGutter: "stable", contain: "layout paint", overscrollBehaviorY: "contain" }}
+      >
+        <div className="ui-overview mx-auto w-full max-w-[960px] px-6 pb-24">
+          <div className="space-y-4 pt-2">
         {/* Band 1: 4 Interactive KPI cards */}
         <section aria-label="Workspace summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <button
@@ -988,6 +1248,8 @@ export const OverviewPanel = React.memo(function OverviewPanel({
             )}
           </section>
         )}
+          </div>
+        </div>
       </div>
     </div>
   );
