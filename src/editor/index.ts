@@ -5,4 +5,4 @@
 export { useNoteEditor, type NoteEditor } from "./useNoteEditor";
 export { NoteBody } from "./NoteBody";
 export { EditorOverlays } from "./EditorOverlays";
-export { NoteGallery, hasGallery } from "./NoteGallery";
+export { NoteGallery } from "./NoteGallery";

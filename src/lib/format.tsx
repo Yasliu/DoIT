@@ -4,9 +4,16 @@ import type { ContentItem } from "../api/tauriBridge";
 import { getMarkdownShortcuts, matchesCombo } from "./shortcuts";
 import { EMOJI_MAP } from "./emoji";
 import { INDENT_STEP, indentWidth, layoutLists, type ListLine, type ListPlace } from "./listLayout";
-import { figureOpening, isFigureClosing } from "../markdown/figures/catalog";
 import { isLikelyHexColor } from "./tags";
-import { classifyDueDate, parseDateKey, resolveNaturalDateToken } from "./taskDates";
+import {
+  classifyDueDate,
+  DUE_TOKEN_FIRST_RE,
+  DUE_TOKEN_RE,
+  NATURAL_DUE_WORD_WITH_DELIM_RE,
+  parseDateKey,
+  resolveNaturalDateToken,
+} from "./taskDates";
+import { extractTaskPriority, PRIORITY_EXACT_RE, PRIORITY_TOKEN_FIRST_RE, PRIORITY_TOKEN_RE, type TaskPriority } from "./taskPriority";
 
 /**
  * Renders inline markdown bold and italic formatting without raw asterisks.
@@ -274,7 +281,7 @@ function placeImageAtCaret(editor: HTMLElement, img: HTMLImageElement): void {
     block.tagName === "DIV" &&
     !isSpecialBlock(block) &&
     (block.textContent || "").trim() === "" &&
-    !block.querySelector("img, table, pre, hr, .md-figure")
+    !block.querySelector("img, table, pre, hr")
   ) {
     block.className = "";
     block.removeAttribute("data-p");
@@ -384,7 +391,19 @@ export function openExternalUrl(url: string): void {
     .catch(() => window.open(url, "_blank", "noopener,noreferrer"));
 }
 
-export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>): string {
+/** Keeps each `.md-task`'s `data-prio` attribute synced with its first `.md-prio` chip. */
+export function syncTaskPriorityAttrs(container: HTMLElement): void {
+  const tasks = container.matches(".md-task")
+    ? [container]
+    : Array.from(container.querySelectorAll<HTMLElement>(".md-task"));
+  for (const t of tasks) {
+    const level = t.querySelector<HTMLElement>("span.md-prio")?.getAttribute("data-prio");
+    if (level) t.setAttribute("data-prio", level);
+    else t.removeAttribute("data-prio");
+  }
+}
+
+export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>, task = false): string {
   // Pull images out first so their paths are never touched by other rules
   const images: string[] = [];
   let work = line.replace(IMAGE_MD, (match: string, alt: string, src: string) => {
@@ -457,14 +476,29 @@ export function inlineMarkdownToHtml(line: string, refMap?: Map<string, string>)
   );
 
   // Inline task due dates @YYYY-MM-DD (ignoring emails and invalid calendar dates)
+  DUE_TOKEN_RE.lastIndex = 0;
   formatted = formatted.replace(
-    /(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/g,
+    DUE_TOKEN_RE,
     (full: string, prefix: string, dateKey: string) => {
       if (!parseDateKey(dateKey)) return full;
       const state = classifyDueDate(dateKey);
       return `${prefix}<span class="md-due" data-due="${escapeAttr(dateKey)}" data-due-state="${state}">@${dateKey}</span>`;
     },
   );
+
+  // Inline task priority (!high / !low on task lines only; first valid mark wins)
+  if (task) {
+    let seen = false;
+    PRIORITY_TOKEN_RE.lastIndex = 0;
+    formatted = formatted.replace(
+      PRIORITY_TOKEN_RE,
+      (full: string, prefix: string, word: string) => {
+        if (seen) return full;
+        seen = true;
+        return `${prefix}<span class="md-prio" data-prio="${word.toLowerCase()}">!${word}</span>`;
+      },
+    );
+  }
 
   // Restore inline code, links, and images
   formatted = formatted.replace(/\u0005(\d+)\u0006/g, (_m: string, i: string) => codes[Number(i)] ?? "");
@@ -641,108 +675,6 @@ function preHtml(code: string, lang: string, fence: string): string {
   return `<pre class="md-pre" data-lang="${escapeAttr(lang)}" data-fence="${fence}" contenteditable="plaintext-only" spellcheck="false">${body}</pre>`;
 }
 
-/** A figure's placeholder: its source rides in `data-raw` (read back verbatim) and figures/mount draws it. */
-function figureHtml(source: string, tag: string): string {
-  return `<div class="md-figure" data-figure="${escapeAttr(tag)}" data-raw="${escapeAttr(source)}" contenteditable="false"></div>`;
-}
-
-/** A figure opened for editing: its source as a plain-text block, read back without fences. */
-function figureSourceHtml(source: string): string {
-  return `<pre class="md-pre md-figure-src" data-figure-src="1" contenteditable="plaintext-only" spellcheck="false">${escapeHtml(source)}</pre>`;
-}
-
-/** Swaps a drawn figure for its source, with the caret at the end of the source. */
-export function editFigure(figure: HTMLElement): HTMLElement {
-  const pre = firstElement(figureSourceHtml(figure.getAttribute("data-raw") || ""));
-  figure.replaceWith(pre);
-  ensureTrailingLine(pre);
-  pre.focus();
-  const range = document.createRange();
-  range.selectNodeContents(pre);
-  range.collapse(false);
-  const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
-  return pre;
-}
-
-/** Draws a figure's edited source again (or, if it no longer reads as a figure, as plain lines). */
-export function closeFigureSource(pre: HTMLElement): void {
-  const source = (pre.textContent || "").replace(/\u00a0/g, " ").replace(/\n$/, "");
-  const template = document.createElement("template");
-  template.innerHTML = source.trim() ? markdownToHtml(source) : "<div><br></div>";
-  pre.replaceWith(template.content);
-}
-
-/** Every figure source in `editor` the caret has left, drawn again. */
-export function closeFigureSourcesAwayFromCaret(editor: HTMLElement): void {
-  const anchor = window.getSelection()?.anchorNode ?? null;
-  // Some edits (a pasted line break) split one source into two blocks: join them back first.
-  editor.querySelectorAll<HTMLElement>("pre[data-figure-src]").forEach((pre) => {
-    const next = pre.nextElementSibling;
-    if (!pre.isConnected || !(next instanceof HTMLElement) || !next.hasAttribute("data-figure-src")) return;
-    const caretInNext = !!anchor && next.contains(anchor);
-    const offset = (pre.textContent || "").length + 1;
-    const tail = caretInNext && anchor ? caretOffsetInText(next, anchor, window.getSelection()!.anchorOffset) : -1;
-    pre.textContent = `${pre.textContent || ""}\n${next.textContent || ""}`;
-    next.remove();
-    if (tail >= 0 && pre.firstChild) window.getSelection()?.collapse(pre.firstChild, offset + tail);
-  });
-  editor.querySelectorAll<HTMLElement>("pre[data-figure-src]").forEach((pre) => {
-    if (!anchor || !pre.contains(anchor)) closeFigureSource(pre);
-  });
-}
-
-/** The text offset of (`node`, `offset`) inside `root`. */
-function caretOffsetInText(root: HTMLElement, node: Node, offset: number): number {
-  const range = document.createRange();
-  range.selectNodeContents(root);
-  range.setEnd(node, offset);
-  return range.toString().length;
-}
-
-/** Puts `source` (a figure block) at the caret as a drawn figure. */
-export function insertFigureAtCaret(editor: HTMLElement, source: string): void {
-  const tag = figureOpening(source.split("\n")[0]) ?? "";
-  const figure = firstElement(figureHtml(source, tag));
-  const block = currentBlock(editor);
-  if (block) {
-    if (!block.textContent?.trim() && block.tagName === "DIV" && !isSpecialBlock(block)) block.replaceWith(figure);
-    else block.after(figure);
-  } else {
-    editor.appendChild(figure);
-  }
-  ensureTrailingLine(figure);
-  const next = figure.nextElementSibling as HTMLElement | null;
-  if (next) placeCaretStart(next);
-}
-
-/**
- * Enter on a line that is just `::` closes a figure typed line by line: the lines from its
- * `::tag` opener down to here become one figure. True when it did.
- */
-function closeTypedFigure(editor: HTMLElement, block: HTMLElement): boolean {
-  if ((block.textContent || "").trim() !== "::") return false;
-  const lines: HTMLElement[] = [block];
-  let node = block.previousElementSibling as HTMLElement | null;
-  while (node && !node.hasAttribute("data-raw") && !node.hasAttribute("data-figure-src")) {
-    lines.unshift(node);
-    if (figureOpening(node.textContent || "")) break;
-    node = node.previousElementSibling as HTMLElement | null;
-  }
-  if (!node || !figureOpening(node.textContent || "")) return false;
-  const source = joinMarkdown([readMarkdown(editor, lines)]);
-  const tag = figureOpening(source.split("\n")[0]);
-  if (!tag) return false;
-  const figure = firstElement(figureHtml(source, tag));
-  lines[0].before(figure);
-  lines.forEach((line) => line.remove());
-  ensureTrailingLine(figure);
-  const next = figure.nextElementSibling as HTMLElement | null;
-  if (next) placeCaretStart(next);
-  return true;
-}
-
 export function insertCodeBlockAtCaret(editor: HTMLElement, lang = ""): void {
   const pre = firstElement(preHtml("", lang, "```"));
   if (!pre) return;
@@ -774,8 +706,18 @@ export function markdownToHtml(md: string): string {
   }
 
   // List lines are rendered once every line is known: their depth and number depend on their neighbours.
+  type PendingListBlock = {
+    prefix: string;
+    leadingIndentWidth: number;
+    isTask: boolean;
+    body: string;
+  };
   const blocks: { line: ListLine; html: (place: ListPlace) => string }[] = [];
-  const other = (html: string) => blocks.push({ line: { kind: "other" }, html: () => html });
+  let prevList: PendingListBlock | null = null;
+  const other = (html: string) => {
+    prevList = null;
+    blocks.push({ line: { kind: "other" }, html: () => html });
+  };
   let pendingTableMeta: { cols?: number[]; rows?: number[] } | null = null;
 
   for (let i = 0; i < lines.length; i++) {
@@ -797,18 +739,6 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    const figureTag = figureOpening(line);
-    if (figureTag) {
-      let j = i + 1;
-      while (j < lines.length && !isFigureClosing(lines[j])) j++;
-      // Unclosed, it is still being typed: the lines stay lines until `::` closes it.
-      if (j < lines.length) {
-        pendingTableMeta = null;
-        other(figureHtml(lines.slice(i, j + 1).join("\n"), figureTag));
-        i = j;
-        continue;
-      }
-    }
 
     const fence = t.match(/^(`{3,}|~{3,})\s*([^\s`]*)\s*$/);
     if (fence) {
@@ -859,19 +789,41 @@ export function markdownToHtml(md: string): string {
     const info = blockPrefix(line);
     if (info) {
       const rest = line.slice(info.consumed);
-      const body = rest ? inlineMarkdownToHtml(rest, refMap) : "<br>";
-      const cb = info.cls.startsWith("md-task") ? CHECKBOX_HTML : "";
+      const isTask = info.cls.startsWith("md-task");
+      const body = rest ? inlineMarkdownToHtml(rest, refMap, isTask) : "<br>";
+      const cb = isTask ? CHECKBOX_HTML : "";
+      const prio = isTask ? extractTaskPriority(rest) : "normal";
       const listLine = listLineOf(info.cls, info.prefix);
+      const isListContainer = info.cls === "md-ol" || info.cls === "md-li" || isTask;
+      const state: PendingListBlock = {
+        prefix: info.prefix,
+        leadingIndentWidth: indentWidth(info.prefix.match(/^\s*/)?.[0] ?? ""),
+        isTask,
+        body,
+      };
+      prevList = isListContainer ? state : null;
       blocks.push({
         line: listLine,
         html: (place) => {
           const prefix = place.number !== undefined ? numberedPrefix(info.prefix, place.number) : info.prefix;
           const fnBadge = info.cls === "md-footnote-def" ? `<span class="md-fn-badge" contenteditable="false">${escapeHtml(prefix)}</span>` : "";
           const depth = place.depth > 0 ? ` style="--md-depth:${place.depth}"` : "";
-          return `<div class="${info.cls}" data-p="${escapeAttr(prefix)}"${depth}>${cb}${fnBadge}${body}</div>`;
+          const prioAttr = prio !== "normal" ? ` data-prio="${prio}"` : "";
+          return `<div class="${info.cls}" data-p="${escapeAttr(prefix)}"${depth}${prioAttr}>${cb}${fnBadge}${state.body}</div>`;
         },
       });
       continue;
+    }
+
+    if (prevList) {
+      const leadSpaces = line.match(/^( +)/)?.[1] ?? "";
+      if (leadSpaces.length > 0 && indentWidth(leadSpaces) >= prevList.leadingIndentWidth + 2) {
+        const strip = Math.min(leadSpaces.length, prevList.prefix.length);
+        const contText = line.slice(strip);
+        const contHtml = inlineMarkdownToHtml(contText, refMap, prevList.isTask);
+        prevList.body = prevList.body === "<br>" ? `<br>${contHtml}` : `${prevList.body}<br>${contHtml}`;
+        continue;
+      }
     }
 
     other(line ? `<div>${inlineMarkdownToHtml(line, refMap)}</div>` : "<div><br></div>");
@@ -1120,8 +1072,24 @@ function reconcileTagAndDueSpans(container: HTMLElement): void {
   }
 }
 
+function reconcilePrioritySpans(container: HTMLElement): void {
+  for (const el of Array.from(container.querySelectorAll<HTMLElement>("span.md-prio"))) {
+    const taskBlock = el.closest(".md-task");
+    const raw = el.textContent || "";
+    const m = PRIORITY_EXACT_RE.exec(raw);
+    if (!m || !taskBlock || taskBlock.querySelector("span.md-prio") !== el) {
+      unwrapInlineSpanPreservingCaret(el);
+      continue;
+    }
+    const tokenLen = 1 + m[1].length;
+    if (m[2]) ejectTrailingTextFromSpan(el, tokenLen);
+    el.setAttribute("data-prio", m[1].toLowerCase());
+  }
+}
+
 function convertInlineInTextNodes(container: HTMLElement): void {
   reconcileTagAndDueSpans(container);
+  reconcilePrioritySpans(container);
 
   const sel = window.getSelection();
   const anchorNode = sel?.anchorNode;
@@ -1135,11 +1103,11 @@ function convertInlineInTextNodes(container: HTMLElement): void {
     if (
       parent &&
       !parent.closest("pre") &&
-      !parent.closest(".md-figure") &&
       !parent.closest("code.md-code") &&
       !parent.closest("a.md-link") &&
       !parent.closest("span.md-tag") &&
       !parent.closest("span.md-due") &&
+      !parent.closest("span.md-prio") &&
       !parent.classList.contains("md-cb") &&
       !parent.classList.contains("md-fn-badge") &&
       !parent.classList.contains("md-footnote-ref")
@@ -1438,9 +1406,7 @@ function convertInlineInTextNodes(container: HTMLElement): void {
 
     // 8.5 Natural due-date shortcut expansion on task lines (@today, @tomorrow, @mon..@sun, @next-week + space)
     if (node.parentElement?.closest(".md-task")) {
-      const natMatch = val.match(
-        /(^|[\s(])@(today|tod|tomorrow|tmrw|next-week|nextweek|sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(\s)/i,
-      );
+      const natMatch = val.match(NATURAL_DUE_WORD_WITH_DELIM_RE);
       if (natMatch && natMatch.index !== undefined) {
         const resolved = resolveNaturalDateToken(natMatch[2]);
         if (resolved) {
@@ -1474,7 +1440,7 @@ function convertInlineInTextNodes(container: HTMLElement): void {
     }
 
     // 9. Explicit due dates @YYYY-MM-DD (once completed by delimiter or when caret is elsewhere)
-    const dueMatch = val.match(/(^|[\s(])@(20\d{2}-\d{2}-\d{2})(?=$|[\s)]|[.,;:!?](?=$|\s))/);
+    const dueMatch = val.match(DUE_TOKEN_FIRST_RE);
     if (dueMatch && dueMatch.index !== undefined && parseDateKey(dueMatch[2])) {
       const prefixLen = dueMatch[1].length;
       const startIdx = dueMatch.index + prefixLen;
@@ -1492,6 +1458,40 @@ function convertInlineInTextNodes(container: HTMLElement): void {
         node.data = val.slice(0, startIdx);
         node.after(dueEl);
         if (afterNode.data) dueEl.after(afterNode);
+
+        if (anchorNode === node && anchorOffset > startIdx + tokenLen && sel && afterNode.data) {
+          const r = document.createRange();
+          r.setStart(afterNode, Math.min(anchorOffset - (startIdx + tokenLen), afterNode.data.length));
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        return;
+      }
+    }
+
+    // 9.5 Inline task priority !high / !low (first valid mark on a task line, once completed by delimiter or caret elsewhere)
+    const taskBlock = node.parentElement?.closest(".md-task");
+    const prioMatch =
+      taskBlock && !taskBlock.querySelector("span.md-prio")
+        ? val.match(PRIORITY_TOKEN_FIRST_RE)
+        : null;
+    if (prioMatch && prioMatch.index !== undefined) {
+      const prefixLen = prioMatch[1].length;
+      const startIdx = prioMatch.index + prefixLen;
+      const tokenLen = 1 + prioMatch[2].length;
+      const afterToken = val.slice(startIdx + tokenLen);
+      const typingInside = anchorNode === node && anchorOffset >= startIdx && anchorOffset <= startIdx + tokenLen && afterToken === "";
+      if (!typingInside) {
+        const prioEl = document.createElement("span");
+        prioEl.className = "md-prio";
+        prioEl.setAttribute("data-prio", prioMatch[2].toLowerCase());
+        prioEl.textContent = `!${prioMatch[2]}`;
+
+        const afterNode = document.createTextNode(afterToken || "");
+        node.data = val.slice(0, startIdx);
+        node.after(prioEl);
+        if (afterNode.data) prioEl.after(afterNode);
 
         if (anchorNode === node && anchorOffset > startIdx + tokenLen && sel && afterNode.data) {
           const r = document.createRange();
@@ -1538,6 +1538,7 @@ function convertInlineInTextNodes(container: HTMLElement): void {
 
   if (!only) wrapStrayNodes(editor);
   convertInlineInTextNodes(only ?? editor);
+  syncTaskPriorityAttrs(only ?? editor);
   const caretBlock = currentBlock(editor);
 
   // Fenced code block detection: merge consecutive divs bounded by ``` ... ``` or ~~~ ... ~~~
@@ -1626,7 +1627,11 @@ function convertInlineInTextNodes(container: HTMLElement): void {
       child.appendChild(document.createElement("br"));
       if (child === caretBlock && !info.cls.startsWith("md-task")) placeCaretStart(child);
     }
-    if (info.cls.startsWith("md-task")) ensureCheckbox(child, child === caretBlock);
+    if (info.cls.startsWith("md-task")) {
+      ensureCheckbox(child, child === caretBlock);
+      convertInlineInTextNodes(child);
+      syncTaskPriorityAttrs(child);
+    }
   }
 
   if (!only) renumberOrderedLists(editor);
@@ -1760,6 +1765,7 @@ export function readMarkdown(container: HTMLElement, nodes: Node[]): MarkdownPie
   const lines: string[] = [];
   const refDefinitions = new Map<string, string>();
   let cur = "";
+  let activeContIndent = "";
   const flush = () => {
     lines.push(cur);
     cur = "";
@@ -1815,13 +1821,6 @@ export function readMarkdown(container: HTMLElement, nodes: Node[]): MarkdownPie
       return;
     }
 
-    if (el.hasAttribute("data-figure-src")) {
-      if (cur !== "") flush();
-      const body = (el.textContent || "").replace(/\u00a0/g, " ").replace(/\n$/, "");
-      body.split("\n").forEach((l) => lines.push(l));
-      return;
-    }
-
     if (el.classList.contains("md-pre")) {
       if (cur !== "") flush();
       const fence = el.getAttribute("data-fence") || "```";
@@ -1856,7 +1855,10 @@ export function readMarkdown(container: HTMLElement, nodes: Node[]): MarkdownPie
 
     if (tag === "BR") {
       // A trailing <br> inside a block is just Chrome's empty-line placeholder.
-      if (!isTrailingBr(el)) flush();
+      if (!isTrailingBr(el)) {
+        flush();
+        if (activeContIndent) cur = activeContIndent;
+      }
       return;
     }
 
@@ -1866,9 +1868,18 @@ export function readMarkdown(container: HTMLElement, nodes: Node[]): MarkdownPie
       // Block elements always begin on a fresh line (fixes nested <div> merging into the previous line)
       if (cur !== "") flush();
       const start = lines.length;
+      const prevContIndent = activeContIndent;
+      const isListBlockEl =
+        el.classList.contains("md-ol") || el.classList.contains("md-li") || el.classList.contains("md-task");
+      activeContIndent = isListBlockEl ? " ".repeat((el.getAttribute("data-p") ?? "").length) : "";
       cur = el.getAttribute("data-p") ?? "";
       for (const child of Array.from(el.childNodes)) walk(child);
-      if (cur !== "" || lines.length === start) flush();
+      if (activeContIndent && cur === activeContIndent && lines.length > start) {
+        cur = "";
+      } else if (cur !== "" || lines.length === start) {
+        flush();
+      }
+      activeContIndent = prevContIndent;
       return;
     }
 
@@ -2449,8 +2460,7 @@ export function handleRichEditorKeyDown(
     if (e.key === "Enter") {
       const text = (preBlock.textContent || "").replace(/\u00a0/g, " ");
       const isShift = e.shiftKey;
-      // A figure's source may hold a fenced block of its own: there a fence is content.
-      const endsWithFence = !preBlock.hasAttribute("data-figure-src") && /(?:^|\n)(`{3,}|~{3,})\s*$/.test(text);
+      const endsWithFence = /(?:^|\n)(`{3,}|~{3,})\s*$/.test(text);
       if (isShift || endsWithFence) {
         e.preventDefault();
         if (endsWithFence) {
@@ -2566,7 +2576,7 @@ export function handleRichEditorKeyDown(
   const isEmpty = cleanContent === "" || cleanContent === "-" || cleanContent === "*" || cleanContent === "•";
   const isHr = HR_RE.test(cleanContent) || HR_RE.test(block.textContent || "");
 
-  if (e.key === "Enter" && isHr) {
+  if (e.key === "Enter" && !e.shiftKey && isHr) {
     e.preventDefault();
     const hrNode = firstElement(`<div class="md-hr" data-raw="${escapeAttr(cleanContent)}" contenteditable="false"><hr></div>`);
     if (hrNode) {
@@ -2581,15 +2591,8 @@ export function handleRichEditorKeyDown(
     }
   }
 
-  if (e.key === "Enter" && closeTypedFigure(editor, block)) {
-    e.preventDefault();
-    scrollCaretIntoView(editor);
-    onInput();
-    return true;
-  }
-
   const fenceMatch = (block.textContent || "").trim().match(/^(`{3,}|~{3,})\s*([^\s`]*)\s*$/);
-  if (e.key === "Enter" && fenceMatch) {
+  if (e.key === "Enter" && !e.shiftKey && fenceMatch) {
     e.preventDefault();
     const marker = fenceMatch[1];
     const lang = fenceMatch[2] || "";
@@ -2622,7 +2625,31 @@ export function handleRichEditorKeyDown(
     return false;
   }
 
-  if (e.key === "Enter") {
+  if (e.key === "Enter" && e.shiftKey && (isOl || isList || isTask)) {
+    e.preventDefault();
+    if (!range.collapsed) range.deleteContents();
+    const br = document.createElement("br");
+    range.insertNode(br);
+    // Keep a trailing placeholder <br> when inserting at the end of a block so the caret moves
+    // visually onto the continuation line immediately inside WebView2/WebKitGTK.
+    let sib: ChildNode | null = br.nextSibling;
+    while (sib && sib.nodeType === Node.TEXT_NODE && !(sib.textContent || "").length) {
+      sib = sib.nextSibling;
+    }
+    if (!sib) {
+      br.after(document.createElement("br"));
+    }
+    const nextRange = document.createRange();
+    nextRange.setStartAfter(br);
+    nextRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(nextRange);
+    scrollCaretIntoView(editor);
+    onInput();
+    return true;
+  }
+
+  if (e.key === "Enter" && !e.shiftKey) {
     // Empty nested list line: step out one level first, like every outliner.
     if (isEmpty && lineWidth(block) > 0 && outdentLines(editor, [block])) {
       e.preventDefault();
@@ -2682,6 +2709,22 @@ export function handleRichEditorKeyDown(
 
       const atEnd = caretAtEnd(block, range);
       if (atEnd) {
+        while (block.lastChild && block.lastChild.nodeType === Node.TEXT_NODE && !(block.lastChild.textContent || "").length) {
+          block.lastChild.remove();
+        }
+        while (
+          block.lastElementChild?.tagName === "BR" &&
+          block.lastChild === block.lastElementChild
+        ) {
+          const beforeBr = block.lastElementChild.previousSibling;
+          const hasSecondTrailingBr = beforeBr instanceof HTMLElement && beforeBr.tagName === "BR";
+          const hadRealContent = Boolean((block.textContent || "").trim() || block.querySelector("img, svg, a, span"));
+          if (!hasSecondTrailingBr && !hadRealContent) break;
+          block.lastElementChild.remove();
+          while (block.lastChild && block.lastChild.nodeType === Node.TEXT_NODE && !(block.lastChild.textContent || "").length) {
+            block.lastChild.remove();
+          }
+        }
         next.appendChild(document.createElement("br"));
       } else {
         try {
@@ -3674,6 +3717,30 @@ export function setCurrentTaskDueDate(
   return true;
 }
 
+/** Sets the `!high` or `!low` mark at the end of the task line `block`, or removes it for normal. */
+export function setTaskLinePriority(block: HTMLElement, priority: TaskPriority): void {
+  const existing = block.querySelector<HTMLElement>("span.md-prio");
+  if (existing) {
+    const prev = existing.previousSibling;
+    if (prev && prev.nodeType === Node.TEXT_NODE && prev.textContent?.endsWith(" ")) {
+      prev.textContent = prev.textContent.slice(0, -1);
+    }
+    existing.remove();
+  }
+  if (priority !== "normal") {
+    const trailingBr = block.lastElementChild?.tagName === "BR" ? block.lastElementChild : null;
+    const put = (node: Node) => (trailingBr ? trailingBr.before(node) : block.appendChild(node));
+    const visibleText = (block.textContent || "").replace(/​/g, "");
+    if (visibleText.length > 0 && !/\s$/.test(visibleText)) put(document.createTextNode(" "));
+    const chip = document.createElement("span");
+    chip.className = "md-prio";
+    chip.setAttribute("data-prio", priority);
+    chip.textContent = `!${priority}`;
+    put(chip);
+  }
+  syncTaskPriorityAttrs(block);
+}
+
 /** Click on a rendered checkbox flips `- [ ]` <-> `- [x]` on that line only. Returns true when handled. */
 export function handleCheckboxClick(e: React.MouseEvent<HTMLElement>, editor: HTMLElement | null): boolean {
   const cb = (e.target as HTMLElement).closest?.(".md-cb");
@@ -3791,11 +3858,6 @@ const IMAGE_REFERENCE_LINE = /^\s*\[[a-zA-Z0-9_\-]+\]:\s*\S+\s*$/;
 function previewContent(content: ContentItem[]): ContentItem[] {
   if (content.length <= PREVIEW_LINES) return content;
   let end = PREVIEW_LINES;
-  const open = content.slice(0, end).reduce((inFigure, item) => (inFigure ? !isFigureClosing(item.text) : !!figureOpening(item.text)), false);
-  if (open) {
-    while (end < content.length && !isFigureClosing(content[end].text)) end++;
-    end = Math.min(content.length, end + 1);
-  }
   if (isTableRow(content[end - 1]?.text ?? "")) {
     while (end < content.length && isTableRow(content[end].text)) end++;
   }
@@ -3819,18 +3881,8 @@ export function previewMarkup(fullContent: ContentItem[]): { html: string; taskI
 
   const taskIds: string[] = [];
   let fence: string | null = null;
-  let figureEnd = -1;
-  for (const [index, item] of content.entries()) {
+  for (const item of content) {
     const line = item.is_todo ? `- [${item.completed ? "x" : " "}] ${item.text}` : item.text;
-    // A closed figure draws its own checkboxes; only the note's own task lines map to card checkboxes.
-    if (index <= figureEnd) continue;
-    if (!fence && figureOpening(line)) {
-      const close = content.findIndex((next, at) => at > index && isFigureClosing(next.text));
-      if (close > index) {
-        figureEnd = close;
-        continue;
-      }
-    }
     const t = line.trim();
     const m = t.match(/^(`{3,}|~{3,})/);
     if (fence) {

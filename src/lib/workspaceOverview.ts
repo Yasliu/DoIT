@@ -1,6 +1,7 @@
 import type { ActivityLog, NoteItem } from "../api/tauriBridge";
 import { computeWorkspaceTags, extractTagsFromText, type WorkspaceTagSummary } from "./tags";
 import { classifyDueDate, extractTaskDueDate, stripTaskDueDate, type DueBucket } from "./taskDates";
+import { extractTaskPriority, stripTaskPriority, type TaskPriority } from "./taskPriority";
 
 export interface ActivityDay {
   date: string;
@@ -28,6 +29,7 @@ export interface OverviewTask {
   completed: boolean;
   dueDate: string | null;
   dueBucket: DueBucket;
+  priority: TaskPriority;
   tags: string[];
 }
 
@@ -55,6 +57,7 @@ export interface WorkspaceOverviewData {
   overdueTaskCount: number;
   todayTaskCount: number;
   upcomingTaskCount: number;
+  highTaskCount: number;
   completionRatio: number;
   days: ActivityDay[];
   maxDayCount: number;
@@ -95,6 +98,36 @@ const DUE_ORDER: Record<DueBucket, number> = {
   later: 3,
   none: 4,
 };
+const PRIORITY_ORDER: Record<TaskPriority, number> = {
+  high: 0,
+  normal: 1,
+  low: 2,
+};
+
+function isTopOverviewTask(task: Pick<OverviewTask, "dueBucket" | "priority">): boolean {
+  return task.dueBucket === "overdue" || task.dueBucket === "today" || task.priority === "high";
+}
+
+export interface ComparableOpenTask {
+  dueBucket: DueBucket;
+  priority: TaskPriority;
+  dueDate: string | null;
+  lastEdited: number;
+}
+
+/** Shared Overview ordering: overdue, today, and `!high` first; inside each tier sort by due group, priority, date, then note recency. */
+export function compareOpenTasks(a: ComparableOpenTask, b: ComparableOpenTask): number {
+  const topDiff = Number(!isTopOverviewTask(a)) - Number(!isTopOverviewTask(b));
+  if (topDiff !== 0) return topDiff;
+  const bucketDiff = DUE_ORDER[a.dueBucket] - DUE_ORDER[b.dueBucket];
+  if (bucketDiff !== 0) return bucketDiff;
+  const prioDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+  if (prioDiff !== 0) return prioDiff;
+  if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
+    return a.dueDate.localeCompare(b.dueDate);
+  }
+  return b.lastEdited - a.lastEdited;
+}
 
 /** A local calendar day formatted as YYYY-MM-DD. */
 export function isoDay(ts: number): string {
@@ -158,7 +191,9 @@ export function computeWorkspaceOverview(
       if (!c.completed) noteOpen += 1;
       const dueDate = extractTaskDueDate(c.text);
       const dueBucket = classifyDueDate(dueDate, nowDate);
-      const labelSource = dueDate ? stripTaskDueDate(c.text) : c.text;
+      const priority = extractTaskPriority(c.text);
+      const labelWithoutDue = dueDate ? stripTaskDueDate(c.text) : c.text;
+      const labelSource = priority !== "normal" ? stripTaskPriority(labelWithoutDue) : labelWithoutDue;
       allTasks.push({
         note: n,
         itemId: c.id,
@@ -166,6 +201,7 @@ export function computeWorkspaceOverview(
         completed: c.completed,
         dueDate,
         dueBucket,
+        priority,
         tags: extractTagsFromText(c.text),
       });
     }
@@ -186,9 +222,11 @@ export function computeWorkspaceOverview(
   );
 
   const perDayFallback = new Map<string, number>();
-  for (const n of notes) {
-    const key = isoDay(n.last_edited);
-    perDayFallback.set(key, (perDayFallback.get(key) ?? 0) + 1);
+  if (!usingPersistentActivity) {
+    for (const n of notes) {
+      const key = isoDay(n.last_edited);
+      perDayFallback.set(key, (perDayFallback.get(key) ?? 0) + 1);
+    }
   }
 
   let maxDayCount = 0;
@@ -243,12 +281,21 @@ export function computeWorkspaceOverview(
   const lastTwoWeekTaskDays = taskDays.slice(-14);
   const tasksCompletedThisWeek = lastTwoWeekTaskDays.slice(-7).reduce((a, b) => a + b.count, 0);
 
+  const shelfStats = new Map<string, { count: number; openTasks: number }>();
+  for (const n of desk) {
+    const shelf = n.category || "Uncategorized";
+    let entry = shelfStats.get(shelf);
+    if (!entry) {
+      entry = { count: 0, openTasks: 0 };
+      shelfStats.set(shelf, entry);
+    }
+    entry.count += 1;
+    entry.openTasks += openTasksByNoteId[n.id] ?? 0;
+  }
   const nonEmptyShelves = shelves
     .map((shelf) => {
-      const inShelf = desk.filter((n) => (n.category || "Uncategorized") === shelf);
-      const count = inShelf.length;
-      const openTasksInShelf = inShelf.reduce((sum, n) => sum + (openTasksByNoteId[n.id] ?? 0), 0);
-      return { shelf, count, openTasks: openTasksInShelf };
+      const entry = shelfStats.get(shelf);
+      return { shelf, count: entry?.count ?? 0, openTasks: entry?.openTasks ?? 0 };
     })
     .filter((r) => r.count > 0)
     .sort((a, b) => b.count - a.count);
@@ -264,22 +311,35 @@ export function computeWorkspaceOverview(
     pctOfDesk: deskCount > 0 ? Math.round((r.count / deskCount) * 100) : 0,
   }));
 
-  const recentNotes = [...notes].sort((a, b) => b.last_edited - a.last_edited).slice(0, 6);
+  const recentNotes: NoteItem[] = [];
+  for (const n of notes) {
+    if (recentNotes.length < 6 || n.last_edited > recentNotes[recentNotes.length - 1].last_edited) {
+      let idx = recentNotes.findIndex((existing) => n.last_edited > existing.last_edited);
+      if (idx === -1) idx = recentNotes.length;
+      recentNotes.splice(idx, 0, n);
+      if (recentNotes.length > 6) recentNotes.pop();
+    }
+  }
 
   const allOpenTasks = allTasks
     .filter((t) => !t.completed)
-    .sort((a, b) => {
-      const bucketDiff = DUE_ORDER[a.dueBucket] - DUE_ORDER[b.dueBucket];
-      if (bucketDiff !== 0) return bucketDiff;
-      if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
-        return a.dueDate.localeCompare(b.dueDate);
-      }
-      return b.note.last_edited - a.note.last_edited;
-    });
+    .sort((a, b) =>
+      compareOpenTasks(
+        { dueBucket: a.dueBucket, priority: a.priority, dueDate: a.dueDate, lastEdited: a.note.last_edited },
+        { dueBucket: b.dueBucket, priority: b.priority, dueDate: b.dueDate, lastEdited: b.note.last_edited },
+      ),
+    );
 
-  const overdueTaskCount = allOpenTasks.filter((t) => t.dueBucket === "overdue").length;
-  const todayTaskCount = allOpenTasks.filter((t) => t.dueBucket === "today").length;
-  const upcomingTaskCount = allOpenTasks.filter((t) => t.dueBucket === "upcoming").length;
+  let overdueTaskCount = 0;
+  let todayTaskCount = 0;
+  let upcomingTaskCount = 0;
+  let highTaskCount = 0;
+  for (const t of allOpenTasks) {
+    if (t.dueBucket === "overdue") overdueTaskCount += 1;
+    else if (t.dueBucket === "today") todayTaskCount += 1;
+    else if (t.dueBucket === "upcoming") upcomingTaskCount += 1;
+    if (t.priority === "high") highTaskCount += 1;
+  }
 
   const allClosedTasks = allTasks.filter((t) => t.completed);
   const openTasks = allOpenTasks.slice(0, 7);
@@ -304,6 +364,7 @@ export function computeWorkspaceOverview(
     overdueTaskCount,
     todayTaskCount,
     upcomingTaskCount,
+    highTaskCount,
     completionRatio,
     days,
     maxDayCount,

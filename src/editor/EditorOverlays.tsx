@@ -4,12 +4,13 @@ import { EmojiPickerModal } from "../components/EmojiPickerModal";
 import { ImageContextMenu } from "../components/ImageContextMenu";
 import { ImageLightbox } from "../components/ImageLightbox";
 import { TableMenu } from "../components/TableMenu";
+import { WritingMenu } from "../components/WritingMenu";
 import { imageMarkdownWithAlt } from "../lib/format";
 import type { NoteEditor } from "./useNoteEditor";
 
-/** The editor's popovers: emoji, image menu and alt text, table menu and the image lightbox. */
+/** The editor's popovers: emoji, image menu and alt text, table menu, writing fixes, and image lightbox. */
 export function EditorOverlays({ editor }: { editor: NoteEditor }) {
-  const { imageMenu, imageEdit, tableMenu } = editor;
+  const { imageMenu, imageEdit, tableMenu, writing } = editor;
   return (
     <>
       <EmojiAutocomplete editorRef={editor.bodyRef} onEmojiInserted={() => editor.input()} />
@@ -67,6 +68,16 @@ export function EditorOverlays({ editor }: { editor: NoteEditor }) {
 
       {tableMenu && (
         <TableMenu x={tableMenu.x} y={tableMenu.y} cell={tableMenu.cell} onClose={() => editor.setTableMenu(null)} onChanged={() => editor.input()} />
+      )}
+
+      {writing.menu && (
+        <WritingMenu
+          menu={writing.menu}
+          onClose={writing.closeMenu}
+          onApplySuggestion={writing.applySuggestion}
+          onAddVocabulary={(word) => void writing.addWordToVocabulary(word)}
+          onIgnore={writing.ignoreInNote}
+        />
       )}
 
       {editor.previewImage && <ImageLightbox src={editor.previewImage} onClose={() => editor.setPreviewImage(null)} />}

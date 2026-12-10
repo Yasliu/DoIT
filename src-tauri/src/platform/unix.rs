@@ -86,8 +86,7 @@ fn probe_device_profile() -> super::DeviceProfile {
     let boot = read_boot_settings();
     let mode = super::normalize_performance_mode(boot.performance_mode.as_deref()).to_string();
     let low_end_active = super::resolve_low_end(Some(&mode), low_end_detected);
-    let is_markdown = boot.design.as_deref() == Some("markdown");
-    let glass_enabled = !is_markdown && boot.glass.unwrap_or_else(|| boot.palette.as_deref() == Some("glass"));
+    let glass_enabled = boot.glass.unwrap_or_else(|| boot.palette.as_deref() == Some("glass"));
     #[cfg(target_os = "linux")]
     let window_opaque = low_end_active && !glass_enabled;
     #[cfg(not(target_os = "linux"))]
@@ -670,6 +669,36 @@ pub fn present_pill(window: &tauri::Window, frame: crate::platform::PillFrame) {
 /// Microsoft Store packages exist only on Windows.
 pub fn is_store_package() -> bool {
     false
+}
+
+pub fn mcp_setup_info() -> super::McpSetupInfo {
+    let preview = option_env!("DOIT_PREVIEW").is_some();
+    let server_name = if preview { "doit-preview" } else { "doit" }.to_string();
+    let (executable_path, install_kind) = match std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
+        Some(appimage) => (
+            PathBuf::from(appimage).to_string_lossy().into_owned(),
+            "appimage".to_string(),
+        ),
+        None => (
+            std::env::current_exe()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "/usr/bin/doit".to_string()),
+            "linux".to_string(),
+        ),
+    };
+    let default_xdg = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"));
+    let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && default_xdg.as_ref().is_none_or(|d| d != p))
+        .map(|p| p.to_string_lossy().into_owned());
+    super::McpSetupInfo {
+        server_name,
+        executable_path,
+        install_kind,
+        xdg_config_home,
+        available: true,
+        unavailable_reason: None,
+    }
 }
 
 /// A Wayland session hands keys only to the focused window, XWayland's included, so a shortcut

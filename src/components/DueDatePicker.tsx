@@ -13,20 +13,27 @@ interface DueDatePickerProps {
   onClose: () => void;
 }
 
+const DEFAULT_WIDTH = 232;
+const DEFAULT_HEIGHT = 196;
+
+function computeDuePlace(anchor: DOMRect, measuredWidth?: number, measuredHeight?: number) {
+  const width =
+    window.innerWidth > 16 ? Math.min(measuredWidth || DEFAULT_WIDTH, window.innerWidth - 16) : (measuredWidth || DEFAULT_WIDTH);
+  const height = measuredHeight || DEFAULT_HEIGHT;
+  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
+  const spaceBelow = window.innerHeight - anchor.bottom - 10;
+  const top = spaceBelow >= height ? anchor.bottom + 6 : Math.max(8, Math.min(anchor.top - height - 6, window.innerHeight - height - 8));
+  return { top, left, width };
+}
+
 export function DueDatePicker({ anchor, value, onSelect, onClose }: DueDatePickerProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number }>({
-    top: anchor.bottom + 6,
-    left: anchor.left,
-  });
+  const [pos, setPos] = useState<{ top: number; left: number; width: number }>(() => computeDuePlace(anchor));
 
   useLayoutEffect(() => {
-    const w = 232;
-    const h = 196;
-    const left = Math.max(8, Math.min(anchor.left, window.innerWidth - w - 8));
-    const spaceBelow = window.innerHeight - anchor.bottom - 10;
-    const top = spaceBelow >= h ? anchor.bottom + 6 : Math.max(8, anchor.top - h - 6);
-    setPos({ top, left });
+    const el = ref.current;
+    const next = computeDuePlace(anchor, el?.offsetWidth, el?.offsetHeight);
+    setPos((prev) => (prev.top === next.top && prev.left === next.left && prev.width === next.width ? prev : next));
   }, [anchor]);
 
   useEffect(() => {
@@ -67,7 +74,15 @@ export function DueDatePicker({ anchor, value, onSelect, onClose }: DueDatePicke
       role="dialog"
       aria-label="Set due date"
       onMouseDown={(e) => e.stopPropagation()}
-      style={{ position: "fixed", top: pos.top, left: pos.left, width: 232 }}
+      style={{
+        position: "fixed",
+        top: pos.top,
+        left: pos.left,
+        width: pos.width,
+        maxWidth: "calc(100vw - 16px)",
+        maxHeight: "calc(100vh - 16px)",
+        overflowY: "auto",
+      }}
       className="ui-due-popover z-[140] rounded-xl p-2 shadow-xl"
     >
       <div className="mb-1.5 flex items-center justify-between px-1.5 text-[11px] font-medium text-ink-3">

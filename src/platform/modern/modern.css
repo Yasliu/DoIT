@@ -68,6 +68,8 @@ html[data-design="modern"] [data-theme] {
   --shadow-knob: 0 1px 2px rgb(0 0 0 / 0.2);
   /* The edge of anything that floats over the page: menus, dialogs, the open note. */
   --edge-float: var(--l-border);
+  --writing-spell: #dc2626;
+  --writing-grammar: #2563eb;
 }
 
 /* Corner radii. Every rounded corner in this layer and in src/platform/modern reads one of these. */
@@ -78,12 +80,40 @@ html[data-design="modern"] {
   --r-lg: 10px; /* menus, dock pill, dock search */
   --r-xl: 12px; /* window frame, cards, settings groups */
   --r-2xl: 14px; /* dialogs, Spotlight, open note, dock panel */
+  --r-card: 16px; /* note tiles, empty lanes and shelves, the drag ghost */
   --r-full: 999px; /* chips, switches, window buttons */
 }
 
 html[data-design="modern"][data-appearance="dark"] {
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.02);
+  --writing-spell: #fb7185;
+  --writing-grammar: #60a5fa;
+}
+
+/* Tiles are set apart by a soft halo, not a border. Declared on <html> only: the chassis re-declares
+   the tokens block, which would put the light values back under a dark theme. Blur layers don't
+   show on dark, so dark and low-end keep only the rings; boxy comes last and voids the rest. */
+html[data-design="modern"] {
+  --card-ring: 0 0 0 3px color-mix(in oklab, var(--l-border) 28%, transparent);
+  --card-ring-hover: 0 0 0 3px color-mix(in oklab, var(--l-border) 45%, transparent);
+  --shadow-card: var(--card-ring), 0 1px 2px rgb(0 0 0 / 0.05), 0 2px 4px rgb(0 0 0 / 0.04);
+  --shadow-card-hover: var(--card-ring-hover), 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 12px rgb(0 0 0 / 0.07);
+}
+html[data-design="modern"][data-appearance="dark"] {
+  --card-ring: 0 0 0 1px var(--l-border), 0 0 0 3px color-mix(in oklab, var(--l-border) 35%, transparent);
+  --card-ring-hover: 0 0 0 1px var(--line-strong), 0 0 0 3px color-mix(in oklab, var(--l-border) 55%, transparent);
+  --shadow-card: var(--card-ring);
+  --shadow-card-hover: var(--card-ring-hover);
+}
+html[data-design="modern"][data-perf="low"] {
+  --shadow-card: var(--card-ring);
+  --shadow-card-hover: var(--card-ring-hover);
+}
+html[data-design="modern"][data-shape="boxy"] {
+  --r-card: 2px;
+  --shadow-card: 0 0 0 1px var(--line-strong);
+  --shadow-card-hover: 0 0 0 1px color-mix(in oklab, var(--l-text) 40%, var(--l-border));
 }
 
 /* Boxy: near-square corners and hairline edges instead of soft shadows, over any theme. Shadows
@@ -200,9 +230,11 @@ html[data-design="modern"] .chassis {
 }
 /* Linux draws the frame of its undecorated window; Windows 11 rounds and borders it itself, and a
    second frame inside would double up. Rounded by painting, never by clipping: overflow:hidden with
-   a radius makes WebKit mask every layer under it each frame, which halved the scrolling frame rate. */
+   a radius makes WebKit mask every layer under it each frame, which halved the scrolling frame rate.
+   The canvas and the open note run to the bottom and right edges, so only the top corners round
+   (as GTK3 windows do); a rounded bottom corner would need that clip. */
 html[data-design="modern"][data-platform="linux"]:not([data-maximized]) .chassis {
-  border-radius: var(--r-xl);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
   border: 1px solid var(--line-strong);
   overflow: visible;
 }
@@ -210,7 +242,7 @@ html[data-design="modern"][data-platform="windows"]:not([data-maximized]) .chass
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 html[data-design="modern"][data-platform="linux"]:not([data-maximized]) .ui-sidebar {
-  border-radius: calc(var(--r-xl) - 1px) 0 0 calc(var(--r-xl) - 1px);
+  border-radius: calc(var(--r-xl) - 1px) 0 0 0;
 }
 html[data-design="modern"][data-opaque-window] .chassis,
 html[data-design="modern"][data-opaque-window] .ui-sidebar {
@@ -305,7 +337,7 @@ html[data-design="modern"] .icon-btn {
   border-radius: var(--r-sm);
   color: var(--ui-inactive-ink);
 }
-html[data-design="modern"] .icon-btn:hover {
+html[data-design="modern"] :is(.icon-btn:hover, .icon-btn[data-open]) {
   background-color: var(--hover);
   color: var(--l-text);
 }
@@ -428,6 +460,22 @@ html[data-design="modern"][data-platform="linux"] [data-slot="window-control"]:h
 html[data-design="modern"][data-platform="linux"] [data-slot="window-control"]:active {
   background-color: color-mix(in oklab, var(--l-text) 20%, transparent);
 }
+html[data-design="modern"][data-platform="linux"] [data-slot="window-control"][data-window-action="close"] {
+  background-color: color-mix(in oklab, var(--l-error) 20%, transparent);
+  color: var(--l-error-foreground);
+}
+html[data-design="modern"][data-platform="linux"][data-appearance="dark"] [data-slot="window-control"][data-window-action="close"] {
+  background-color: color-mix(in oklab, var(--l-error) 26%, transparent);
+  color: color-mix(in oklab, var(--l-error) 62%, var(--l-text));
+}
+html[data-design="modern"][data-platform="linux"] [data-slot="window-control"][data-window-action="close"]:hover {
+  background-color: var(--l-error);
+  color: #ffffff;
+}
+html[data-design="modern"][data-platform="linux"] [data-slot="window-control"][data-window-action="close"]:active {
+  background-color: color-mix(in oklab, var(--l-error) 82%, var(--l-text));
+  color: #ffffff;
+}
 /* Windows caption buttons: full title-bar height, flush with the window's right edge, red close. */
 html[data-design="modern"][data-platform="windows"] [data-slot="titlebar"] {
   padding-right: 0;
@@ -439,7 +487,7 @@ html[data-design="modern"][data-platform="windows"] [data-slot="window-control"]
   border-radius: 0;
   color: var(--l-text);
   background-color: transparent;
-  transition: background-color 120ms linear;
+  transition: background-color 120ms linear, color 120ms linear;
 }
 html[data-design="modern"][data-platform="windows"] [data-slot="window-control"]:hover {
   background-color: var(--hover);
@@ -449,13 +497,21 @@ html[data-design="modern"][data-platform="windows"] [data-slot="window-control"]
   background-color: var(--press);
   transform: none;
 }
-html[data-design="modern"][data-platform="windows"] [data-slot="window-control"]:last-child:hover {
-  background-color: #c42b1c;
-  color: #fff;
+html[data-design="modern"][data-platform="windows"] [data-slot="window-control"][data-window-action="close"] {
+  background-color: color-mix(in oklab, var(--l-error) 12%, transparent);
+  color: var(--l-error-foreground);
 }
-html[data-design="modern"][data-platform="windows"] [data-slot="window-control"]:last-child:active {
+html[data-design="modern"][data-platform="windows"][data-appearance="dark"] [data-slot="window-control"][data-window-action="close"] {
+  background-color: color-mix(in oklab, var(--l-error) 16%, transparent);
+  color: color-mix(in oklab, var(--l-error) 62%, var(--l-text));
+}
+html[data-design="modern"][data-platform="windows"] [data-slot="window-control"][data-window-action="close"]:hover {
+  background-color: #c42b1c;
+  color: #ffffff;
+}
+html[data-design="modern"][data-platform="windows"] [data-slot="window-control"][data-window-action="close"]:active {
   background-color: color-mix(in srgb, #c42b1c 85%, #fff);
-  color: #fff;
+  color: #ffffff;
 }
 
 /* ---------- canvas ---------- */
@@ -501,58 +557,90 @@ html[data-design="modern"] [data-slot="shelf-count"] {
   font-size: 12px;
   color: var(--l-text-muted);
 }
+/* Room for the tiles' halo and focus ring, which the shelf's collapse clip would cut off. */
+html[data-design="modern"] [data-slot="shelf-clip"] {
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
 html[data-design="modern"] .shelf-rule {
   background-color: var(--l-border);
   transform: none;
 }
-html[data-design="modern"] [data-slot="empty-shelf"] {
-  border: 1px dashed var(--l-border);
-  border-radius: var(--r-xl);
+/* An empty shelf or Board lane: a dashed, lightly filled box, its two lines centred. */
+html[data-design="modern"] :is([data-slot="empty-shelf"], .board-empty) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 108px;
   padding: 20px;
+  border: 1px dashed var(--l-border);
+  border-radius: var(--r-card);
+  background-color: color-mix(in oklab, var(--l-text) 2.5%, var(--l-canvas));
+  text-align: center;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out);
 }
-html[data-design="modern"] [data-slot="empty-shelf"]:hover {
+html[data-design="modern"] :is([data-slot="empty-shelf"], .board-empty):hover {
   border-color: var(--line-strong);
-  background-color: var(--hover);
+  background-color: color-mix(in oklab, var(--l-text) 4.5%, var(--l-canvas));
+}
+html[data-design="modern"][data-glass] :is([data-slot="empty-shelf"], .board-empty) {
+  background-color: color-mix(in oklab, var(--l-text) 3%, transparent);
+}
+html[data-design="modern"] [data-slot="empty-shelf"][data-drop-active] {
+  border-color: color-mix(in oklab, var(--l-accent) 55%, var(--l-border));
+  background-color: color-mix(in oklab, var(--l-accent) 5%, var(--l-canvas));
 }
 
 /* ---------- note cards ---------- */
 
 html[data-design="modern"] .card {
-  border-radius: var(--r-xl);
-  padding: 16px;
+  border-radius: var(--r-card);
+  /* No bottom padding: the footer closes the tile. */
+  padding: 16px 16px 0;
   background-color: var(--l-surface);
-  border: 1px solid var(--l-border);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  box-shadow: var(--shadow-card);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transition:
-    border-color 150ms var(--ease-out),
-    transform 180ms var(--ease-out);
+    box-shadow 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
 }
 html[data-design="modern"] .card::before {
   display: none;
   content: none;
 }
-@media (hover: hover) and (pointer: fine) {
-  html[data-design="modern"] .card:not([data-dragging="true"]):hover {
-    transform: translate3d(0, -1.5px, 0);
-  }
-}
 html[data-design="modern"] .card[data-pressed="true"]:not([data-dragging="true"]) {
   transform: scale(0.995);
 }
+/* Hover deepens the shadow; nothing moves. */
 html[data-design="modern"] .card:hover {
   background-color: var(--l-surface);
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-raise);
+  box-shadow: var(--shadow-card-hover);
 }
+html[data-design="modern"] .card:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1px var(--l-focus),
+    0 0 0 4px color-mix(in oklab, var(--l-focus) 18%, transparent);
+}
+/* The card being dragged becomes the hole it leaves, so nothing reflows. */
 html[data-design="modern"] .card[data-dragging="true"] {
-  opacity: 0.4;
-  border-style: dashed;
+  background-color: color-mix(in oklab, var(--l-text) 2.5%, var(--l-canvas));
+  box-shadow: none;
+  outline: 1px dashed var(--line-strong);
+  outline-offset: -1px;
+}
+html[data-design="modern"] .card[data-dragging="true"] > * {
+  visibility: hidden;
 }
 html[data-design="modern"] .card h3 {
-  font-size: 14.5px;
-  letter-spacing: -0.008em;
+  font-size: 14px;
+  letter-spacing: -0.014em;
 }
 html[data-design="modern"] .strip {
   width: 3px;
@@ -566,8 +654,28 @@ html[data-design="modern"] .strip-label {
   letter-spacing: 0.04em;
   color: var(--l-text-muted);
 }
-html[data-design="modern"] [data-slot="card-meta"] > span {
+/* The footer runs edge to edge under a hairline. Its margin-top stays auto, so the footers of a
+   bento row line up. Three greys: title in text, chip labels muted, meta lighter still. */
+html[data-design="modern"] .card [data-slot="card-meta"] {
+  margin-inline: -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--l-border);
+}
+html[data-design="modern"] [data-slot="card-stamp"] {
   font-size: 12px;
+  line-height: 22px;
+  color: var(--color-ink-4);
+  font-variant-numeric: tabular-nums;
+}
+html[data-design="modern"] [data-slot="card-time"][data-after]::before {
+  content: "·";
+  margin-inline: 6px;
+  color: var(--color-ink-4);
+}
+html[data-design="modern"] [data-slot="card-time"] {
+  transition: color 150ms var(--ease-out);
+}
+html[data-design="modern"] .card:hover [data-slot="card-time"] {
   color: var(--l-text-muted);
 }
 html[data-design="modern"] .done-line {
@@ -577,11 +685,21 @@ html[data-design="modern"] .done-line {
 
 /* ---------- note sheet ---------- */
 
+/* The open note is a flush panel at the window's edge, set off from the canvas by one hairline:
+   on its left beside the canvas, on its top below it, none when maximized. */
 html[data-design="modern"] [data-slot="note-sheet"] {
-  border-radius: var(--r-2xl);
+  border-radius: 0;
   background-color: var(--l-surface);
-  border: 1px solid var(--edge-float);
-  box-shadow: var(--shadow-pop);
+  border: 0;
+}
+html[data-design="modern"] [data-slot="sheet-dock"] [data-slot="note-sheet"].glass-sheet {
+  box-shadow: none !important;
+}
+html[data-design="modern"] [data-slot="sheet-dock"][data-mode="side"] [data-slot="note-sheet"] {
+  border-left: 1px solid var(--l-border);
+}
+html[data-design="modern"] [data-slot="sheet-dock"][data-mode="below"] [data-slot="note-sheet"] {
+  border-top: 1px solid var(--l-border);
 }
 html[data-design="modern"] .sheet-scrim {
   background-color: rgb(0 0 0 / 0.32);
@@ -696,59 +814,212 @@ html[data-design="modern"] .md-code {
   border-radius: var(--r-xs);
   padding: 0.1em 0.32em;
 }
-html[data-design="modern"] .md-tag {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
-  font-weight: 500;
-  padding: 0.06em 0.42em;
+/* ---------- chips ---------- */
+
+/* One recipe for every chip: a neutral pill drawn by an inset ring, which adds no width. Colour goes
+   only on the word that needs attention: due today, overdue, and !high, the one filled chip. States
+   set --chip-ring. */
+html[data-design="modern"]
+  :is(.md-tag, .md-due, .md-prio, .ui-card-tag, .ui-card-tag-more, .ui-due-chip, .ui-prio-chip, .ui-tag-chip) {
+  --chip-ring: var(--l-border);
+  border: 0;
   border-radius: var(--r-full);
-  background-color: color-mix(in oklab, var(--l-accent) 12%, transparent);
-  border: 1px solid color-mix(in oklab, var(--l-accent) 34%, var(--l-border));
-  color: var(--l-accent);
-  cursor: pointer;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--chip-ring);
+  color: var(--l-text-muted);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-variant-numeric: proportional-nums;
+  white-space: nowrap;
+  transition:
+    box-shadow 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
 }
-html[data-design="modern"] .md-tag:hover {
-  background-color: color-mix(in oklab, var(--l-accent) 20%, transparent);
-  border-color: var(--l-accent);
-  color: var(--l-accent);
-}
-html[data-design="modern"] .md-due {
-  font-family: var(--font-mono);
-  font-size: 0.83em;
-  font-weight: 600;
-  padding: 0.06em 0.42em;
-  border-radius: var(--r-sm);
-  background-color: var(--l-surface-raised);
-  border: 1px solid var(--line-strong);
+html[data-design="modern"] :is(.md-tag, .md-due, .ui-card-tag, .ui-tag-chip):hover {
+  --chip-ring: var(--line-strong);
   color: var(--l-text);
+}
+/* Inline, in a note's text: sized to the line, and never split across two. */
+html[data-design="modern"] :is(.md-tag, .md-due, .md-prio) {
+  font-size: 0.86em;
+  padding: 0.08em 0.5em;
+}
+html[data-design="modern"] :is(.md-tag, .md-due) {
   cursor: pointer;
 }
-html[data-design="modern"] .md-due:hover {
-  background-color: var(--hover);
-  border-color: var(--l-text-muted);
+/* A tile's footer. */
+html[data-design="modern"] :is(.ui-card-tag, .ui-card-tag-more) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1;
 }
-html[data-design="modern"] .md-due[data-due-state="overdue"] {
-  background-color: var(--l-error-surface, color-mix(in oklab, var(--l-error) 14%, var(--l-surface)));
-  border-color: color-mix(in oklab, var(--l-error) 46%, var(--l-border));
-  color: var(--l-error);
+html[data-design="modern"] .ui-card-tag {
+  cursor: pointer;
 }
-html[data-design="modern"][data-appearance="dark"] .md-due[data-due-state="overdue"] {
-  color: var(--l-error-foreground, var(--l-error));
+html[data-design="modern"] .ui-card-tag::before {
+  content: "#";
+  color: var(--color-ink-4);
 }
-html[data-design="modern"] .md-due[data-due-state="today"] {
-  background-color: color-mix(in oklab, #d97706 14%, var(--l-surface));
-  border-color: color-mix(in oklab, #d97706 42%, var(--l-border));
-  color: #92400e;
+/* Overview rows. */
+html[data-design="modern"] :is(.ui-due-chip, .ui-prio-chip, .ui-tag-chip[data-size="row"]) {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11.5px;
 }
-html[data-design="modern"][data-appearance="dark"] .md-due[data-due-state="today"] {
-  background-color: color-mix(in oklab, #f59e0b 18%, var(--l-surface));
-  border-color: color-mix(in oklab, #fbbf24 44%, var(--l-border));
-  color: #fde68a;
+/* The tag filter row. */
+html[data-design="modern"] .ui-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  cursor: pointer;
 }
-html[data-design="modern"] .md-due[data-due-state="upcoming"] {
-  background-color: color-mix(in oklab, var(--l-accent) 11%, var(--l-surface));
-  border-color: color-mix(in oklab, var(--l-accent) 36%, var(--l-border));
-  color: var(--l-accent);
+html[data-design="modern"] .ui-tag-chip[data-active="true"] {
+  --chip-ring: var(--l-accent);
+  background-color: var(--l-accent);
+  color: var(--l-accent-foreground);
+}
+/* States. Each palette brings its own amber and red; upcoming and later dates stay neutral. */
+html[data-design="modern"] :is(.md-due, .ui-due-chip)[data-due-state="today"] {
+  color: color-mix(in oklab, var(--l-warning) 60%, var(--l-text));
+}
+html[data-design="modern"] :is(.md-due, .ui-due-chip)[data-due-state="overdue"] {
+  color: var(--l-error-foreground);
+}
+/* Dark palettes' error foreground is often pale enough to read as plain text (Orchid's is pink-white),
+   and their error colour too deep to read on the surface; a mix of the two with the text reads red. */
+html[data-design="modern"][data-appearance="dark"] :is(.md-due, .ui-due-chip)[data-due-state="overdue"] {
+  color: color-mix(in oklab, var(--l-error) 65%, var(--l-text));
+}
+/* Filled, because accent text on the surface doesn't read in every palette; its foreground pair does. */
+html[data-design="modern"] :is(.md-prio, .ui-prio-chip)[data-prio="high"] {
+  --chip-ring: var(--l-accent);
+  background-color: var(--l-accent);
+  color: var(--l-accent-foreground);
+  font-weight: 600;
+}
+/* On a ticked task, every chip takes the line's colour and loses its pill. */
+html[data-design="modern"] .md-task-done :is(.md-tag, .md-due, .md-prio) {
+  --chip-ring: transparent;
+  background-color: transparent;
+  color: inherit;
+}
+
+/* ---------- segmented pill ---------- */
+
+/* One rounded tray holding its options, the selected one raised onto the surface with a hairline
+   ring: the tag filter and the By shelf / Board switch. When its options don't fit, the tray
+   scrolls inside itself and fades the edge it cuts. The ring is inset so the tray's clip keeps it. */
+html[data-design="modern"] .ui-pill {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--r-lg);
+  background-color: color-mix(in oklab, var(--l-text) 6%, var(--l-canvas));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+html[data-design="modern"] .ui-pill[data-fade-end] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+html[data-design="modern"] .ui-pill[data-fade-start] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+}
+html[data-design="modern"] .ui-pill[data-fade-start][data-fade-end] {
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+html[data-design="modern"] .ui-pill-option {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 200px;
+  padding: 0 10px;
+  border-radius: var(--r-lg);
+  color: var(--l-text-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 150ms var(--ease-out);
+}
+html[data-design="modern"] :is(.ui-pill-option:hover, .ui-pill-option[aria-checked="true"]) {
+  color: var(--l-text);
+}
+html[data-design="modern"] .ui-pill-thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--l-surface);
+  box-shadow: inset 0 0 0 1px var(--l-border);
+}
+html[data-design="modern"][data-appearance="dark"] .ui-pill-thumb {
+  background-color: var(--l-surface-raised);
+}
+html[data-design="modern"] .ui-pill-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+html[data-design="modern"] .ui-pill-count {
+  position: relative;
+  color: var(--color-ink-4);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The canvas header's controls: quiet raised buttons beside the pills. New note, the one way to
+   make a note on screen, takes the palette's accent. */
+html[data-design="modern"] .btn[data-slot="header-action"] {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background-color: var(--l-surface);
+  box-shadow:
+    0 0 0 1px var(--l-border),
+    0 1px 2px rgb(0 0 0 / 0.06);
+  color: var(--l-text-muted);
+  font-size: 13.5px;
+  letter-spacing: -0.01em;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+html[data-design="modern"] .btn[data-slot="header-action"]:hover {
+  background-color: color-mix(in oklab, var(--l-text) 3%, var(--l-surface));
+  color: var(--l-text);
+}
+html[data-design="modern"][data-appearance="dark"] .btn[data-slot="header-action"] {
+  background-color: var(--l-surface-raised);
+}
+html[data-design="modern"] .btn[data-slot="header-action"][data-variant="primary"] {
+  background-color: var(--l-accent);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--l-accent) 80%, var(--l-text)),
+    0 1px 2px rgb(0 0 0 / 0.08);
+  color: var(--l-accent-foreground);
+}
+html[data-design="modern"] .btn[data-slot="header-action"][data-variant="primary"]:hover {
+  background-color: color-mix(in oklab, var(--l-accent) 88%, var(--l-text));
+  color: var(--l-accent-foreground);
 }
 html[data-design="modern"] :is(.md-tbl th, .md-tbl td) {
   border-color: var(--l-border);
@@ -818,21 +1089,25 @@ html[data-design="modern"] [data-slot="sheet-footer"] {
 /* ---------- Linux-only components (ModernSidebar, ModernShelfDialog) ----------
    The ui-* classes are rendered only on Linux, so they need no platform prefix. */
 
+/* Three greys, as on the tiles: the active row in the foreground, rows and labels muted, icons and
+   counts lighter still. The selected row is a soft pill, a shade off the sidebar. */
 html[data-design="modern"] {
-  --ui-row-hover: color-mix(in oklab, var(--l-sidebar-foreground) 6%, transparent);
-  --ui-row-selected: color-mix(in oklab, var(--l-sidebar-foreground) 9%, transparent);
-  --ui-icon: color-mix(in oklab, var(--l-sidebar-muted-foreground) 85%, var(--l-sidebar));
+  --ui-row-hover: color-mix(in oklab, var(--l-sidebar-foreground) 4%, transparent);
+  --ui-row-selected: color-mix(in oklab, var(--l-sidebar-foreground) 5%, transparent);
+  --ui-icon: color-mix(in oklab, var(--l-sidebar-muted-foreground) 62%, var(--l-sidebar));
+  --ui-count: color-mix(in oklab, var(--l-sidebar-muted-foreground) 70%, var(--l-sidebar));
 }
 
 .ui-sidebar {
+  --sidebar-pad: 16px;
   position: relative;
   z-index: 20;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  width: 256px;
+  width: 260px;
   height: 100%;
-  padding: 0 8px 8px;
+  padding: 0 var(--sidebar-pad) 12px;
   background-color: var(--l-sidebar);
   border-right: 1px solid var(--l-sidebar-border);
   color: var(--l-sidebar-foreground);
@@ -840,6 +1115,7 @@ html[data-design="modern"] {
   transition: width 260ms var(--ease-drawer);
 }
 .ui-sidebar[data-open="false"] {
+  --sidebar-pad: 8px;
   width: 52px;
 }
 .ui-sidebar-brand {
@@ -848,7 +1124,7 @@ html[data-design="modern"] {
   align-items: center;
   gap: 10px;
   height: 48px;
-  padding: 0 0 0 6px;
+  padding: 0;
 }
 .ui-sidebar[data-open="false"] .ui-sidebar-brand {
   padding: 0;
@@ -857,25 +1133,14 @@ html[data-design="modern"] {
 .ui-sidebar[data-open="false"] .ui-sidebar-brand .ui-icon-button {
   margin: 0;
 }
-.ui-sidebar-header {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-bottom: 8px;
-}
-.ui-sidebar[data-open="false"] .ui-sidebar-header {
-  flex-direction: column;
-  gap: 4px;
-}
-
 .ui-icon-button {
   margin: 0;
 }
+/* The hairline under it holds the space. */
 .ui-sidebar-header {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-bottom: 8px;
 }
 .ui-sidebar[data-open="false"] .ui-sidebar-header {
   flex-direction: column;
@@ -946,12 +1211,15 @@ html[data-design="modern"] .ui-search-hint {
   color: var(--l-sidebar-foreground);
 }
 
+/* Edge to edge, padded back in, so a hairline inside the scroller can still reach both sides. */
 .ui-sidebar-list {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
   min-height: 0;
+  margin-inline: calc(-1 * var(--sidebar-pad));
+  padding-inline: var(--sidebar-pad);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -967,18 +1235,19 @@ html[data-design="modern"] .ui-search-hint {
   isolation: isolate;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--r-md);
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--r-lg);
   color: var(--l-sidebar-muted-foreground);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
+  letter-spacing: -0.01em;
   text-align: left;
   transition:
-    background-color 120ms var(--ease-out),
-    color 120ms var(--ease-out);
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
 }
 .ui-row:hover {
   background-color: var(--ui-row-hover);
@@ -994,19 +1263,21 @@ html[data-design="modern"] .ui-search-hint {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   background-color: var(--ui-row-selected);
 }
 .ui-row-icon {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   color: var(--ui-icon);
-  transition: color 120ms var(--ease-out);
+  transition: color 150ms var(--ease-out);
 }
-.ui-row:hover .ui-row-icon,
+.ui-row:hover .ui-row-icon {
+  color: var(--l-sidebar-muted-foreground);
+}
 .ui-row[data-active] .ui-row-icon {
   color: var(--l-sidebar-foreground);
 }
@@ -1018,14 +1289,27 @@ html[data-design="modern"] .ui-search-hint {
   white-space: nowrap;
 }
 .ui-row-count {
-  color: var(--l-sidebar-muted-foreground);
+  color: var(--ui-count);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
+}
+/* Groups are set apart by hairlines that run edge to edge, through the sidebar's padding. */
+.ui-sidebar-rule {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 12px calc(-1 * var(--sidebar-pad));
+  background-color: var(--l-sidebar-border);
+}
+.ui-sidebar-label {
+  padding: 4px 8px 6px;
+  color: var(--l-sidebar-muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
 }
 .ui-row-more {
   position: absolute;
-  top: 4px;
+  top: 3px;
   right: 4px;
   opacity: 0;
 }
@@ -1055,8 +1339,10 @@ html[data-design="modern"] .ui-search-hint {
 .ui-sidebar-footer {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding-top: 8px;
+  gap: 4px;
+  margin-inline: calc(-1 * var(--sidebar-pad));
+  padding: 12px var(--sidebar-pad) 0;
+  border-top: 1px solid var(--l-sidebar-border);
 }
 
 /* The update control at the end of the brand row: quiet until there is an update. */
@@ -1181,7 +1467,9 @@ html[data-design="modern"] .ui-search-hint {
   font-size: 12.5px;
   line-height: 1.45;
 }
-.ui-update-notes > * + * {
+/* `* + p`, not `* + *`: a bare `*` after `+` or `~` makes WebView2 restyle a whole list each time
+   it grows (a Board lane on every "Show more"). Headings set their own margin below. */
+.ui-update-notes > * + p {
   margin-top: 4px;
 }
 .ui-update-notes h4 {
@@ -1278,6 +1566,123 @@ html[data-design="modern"] .ui-search-hint {
 }
 .ui-menu-item:hover {
   background-color: var(--hover);
+}
+/* A menu shows its keyboard row as a fill, like the pointer's, not as a ring around it. The `/`
+   menu never takes focus, so its row is marked instead. */
+html[data-design="modern"] .ui-menu-item:focus-visible,
+.ui-menu-item[data-active] {
+  outline: none;
+  background-color: var(--hover);
+}
+
+/* The insert menu: blocks beside text marks, each with the Markdown or keys that do the same. */
+.ui-insert-menu {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 6px;
+  width: 460px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+}
+.ui-insert-row {
+  height: 30px;
+  font-size: 13px;
+}
+.ui-insert-hint {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-sm);
+  background-color: var(--hover);
+  color: var(--color-ink-4);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.ui-slash-menu {
+  max-height: 280px;
+  overflow-y: auto;
+}
+.ui-font-picker {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The open note's shelf and lane, side by side at the top left. */
+.ui-sheet-chip {
+  display: inline-flex;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-md);
+  background-color: var(--l-surface-raised);
+  color: var(--ui-inactive-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+.ui-sheet-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-sheet-chip > svg {
+  flex-shrink: 0;
+}
+.ui-sheet-chip:hover,
+.ui-sheet-chip[data-open] {
+  border-color: var(--line-strong);
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+
+/* A task line's due date and priority buttons, parked in its right-hand gutter on line 1. */
+.ui-task-actions {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 1px;
+  border-radius: var(--r-md);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 150ms var(--ease-out);
+}
+/* Quieter while only the caret is on the line so it never distracts beside typed text. */
+.ui-task-actions[data-passive="true"] {
+  opacity: 0.45;
+}
+.ui-task-actions:hover,
+.ui-task-actions:focus-within {
+  opacity: 1;
+}
+.ui-task-actions button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  color: var(--color-ink-4);
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+.ui-task-actions button:hover {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+/* A filled flag is high, as the line's own chip says. */
+.ui-task-actions button[data-prio="high"] {
+  color: var(--l-text);
 }
 
 /* Dialogs: a quick fade and a slight scale, never from zero. */
@@ -1383,31 +1788,7 @@ html[data-design="modern"] .card .md-preview-raw {
   margin-top: 6px;
   padding-top: 0;
 }
-html[data-design="modern"] [data-slot="card-meta"] {
-  padding-top: 12px;
-}
 
-/* The note's shelf: just its name and a chevron. */
-html[data-design="modern"] [data-slot="shelf-picker"] > span:first-child {
-  display: none;
-}
-html[data-design="modern"] [data-slot="shelf-picker"] .fade-end {
-  max-width: 16rem;
-  -webkit-mask-image: none;
-  mask-image: none;
-  text-overflow: ellipsis;
-}
-html[data-design="modern"] [data-slot="shelf-picker"] {
-  border: 1px solid var(--l-border);
-  background-color: var(--l-surface-raised);
-  font-weight: 500;
-  color: var(--ui-inactive-ink);
-}
-html[data-design="modern"] [data-slot="shelf-picker"]:hover {
-  background-color: var(--hover);
-  border-color: var(--line-strong);
-  color: var(--l-text);
-}
 
 /* ---------- dock panel (ModernDockHome) ---------- */
 
@@ -1417,6 +1798,14 @@ html[data-design="modern"] [data-slot="dock-panel"] {
 html[data-design="modern"] [data-slot="dock-panel"] > div:first-of-type {
   height: 32px;
   padding-inline: 6px 0;
+}
+/* The dock's one solid button, sized to its 32 px top bar. */
+html[data-design="modern"] .btn[data-slot="dock-new"] {
+  height: 28px;
+  margin-inline: 2px 4px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 12.5px;
 }
 html[data-design="modern"] :is([data-slot="dock-canvas"], [data-slot="dock-close"]) {
   width: 28px;
@@ -1489,8 +1878,50 @@ html[data-design="modern"] :is([data-slot="dock-canvas"], [data-slot="dock-close
   transition: background-color 120ms var(--ease-out);
 }
 .ui-dock-row:hover,
-.ui-dock-row:focus-visible {
+.ui-dock-row:focus-visible,
+.ui-dock-row[data-active] {
   background-color: var(--hover);
+}
+/* The shelf filter: one line that scrolls sideways rather than wrapping. */
+.ui-dock-shelves {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-inline: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.ui-dock-shelves::-webkit-scrollbar {
+  display: none;
+}
+.ui-dock-shelves .ui-chip {
+  flex-shrink: 0;
+}
+/* Add a task: a quiet field at the foot of the list. */
+.ui-dock-capture {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--l-border);
+  border-radius: var(--r-lg);
+  background-color: var(--l-surface);
+  cursor: text;
+  transition: border-color 120ms var(--ease-out);
+}
+.ui-dock-capture:focus-within {
+  border-color: color-mix(in oklab, var(--l-focus) 55%, var(--l-border));
+}
+.ui-dock-capture input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--l-text);
+  font-size: 13.5px;
 }
 
 /* Same as the cards: no decorative accent bar on the open note. */
@@ -1539,41 +1970,6 @@ html[data-design="modern"] [data-slot="sheet-toolbar"] {
   padding-block: 6px 8px;
   border-bottom-color: var(--l-border);
 }
-/* Zoom stays on Ctrl +/-/0, and the footer shows it whenever it is not 100%. */
-html[data-design="modern"] :is([data-slot="zoom"], span:has(+ [data-slot="zoom"]), [data-slot="zoom"] + span) {
-  display: none;
-}
-
-html[data-design="modern"] [data-slot="mode-toggle"] {
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background-color: color-mix(in oklab, var(--l-canvas) 86%, var(--l-text) 4%);
-}
-html[data-design="modern"] [data-slot="mode-toggle"] button {
-  height: 24px;
-  padding: 0 8px;
-  gap: 5px;
-  border-radius: var(--r-sm);
-  background-color: transparent;
-  color: var(--ui-inactive-ink);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-}
-html[data-design="modern"] [data-slot="mode-toggle"] button:hover {
-  color: var(--l-text);
-  background-color: var(--hover);
-}
-html[data-design="modern"] [data-slot="mode-toggle"] button[aria-pressed="true"] {
-  background-color: var(--l-surface);
-  color: var(--l-text);
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-xs);
-}
-html[data-design="modern"][data-appearance="dark"] [data-slot="mode-toggle"] button[aria-pressed="true"] {
-  background-color: var(--l-surface-raised);
-}
 html[data-design="modern"] :is([data-slot="sheet-toolbar"], [data-slot="dock-toolbar"]) button:not([aria-pressed="true"]):not([data-active="true"]):not([data-variant="primary"]):not([data-dirty="true"]) {
   color: var(--ui-inactive-ink);
 }
@@ -1581,10 +1977,6 @@ html[data-design="modern"] :is([data-slot="sheet-toolbar"], [data-slot="dock-too
   color: var(--l-text);
   background-color: var(--hover);
 }
-html[data-design="modern"] [data-slot="mode-toggle"] button > span > span {
-  display: none;
-}
-
 html[data-design="modern"] [data-slot="note-title"] {
   margin-top: 16px;
   font-size: 24px;
@@ -1595,7 +1987,8 @@ html[data-design="modern"] [data-slot="note-title"] {
 html[data-design="modern"] [data-slot="title-rule"] {
   display: none;
 }
-html[data-design="modern"] [data-slot="title-rule"] + * {
+/* Named, not `+ *`: see .ui-update-notes. */
+html[data-design="modern"] [data-slot="title-rule"] + [data-undo="body"] {
   margin-top: 14px;
 }
 
@@ -1620,6 +2013,9 @@ html[data-design="modern"][data-glass] .ui-sidebar {
 }
 html[data-design="modern"][data-glass] :is(.card, .card:hover, .ui-overview-card, .ui-overview-stat) {
   background-color: color-mix(in oklab, var(--l-surface) 55%, transparent);
+}
+html[data-design="modern"][data-glass] .card[data-dragging="true"] {
+  background-color: color-mix(in oklab, var(--l-text) 3%, transparent);
 }
 html[data-design="modern"][data-glass] [data-slot="note-sheet"] {
   background-color: color-mix(in oklab, var(--l-surface) 86%, transparent);
@@ -1661,14 +2057,6 @@ html[data-design="modern"] [data-slot="dock-toolbar"] {
   padding-bottom: 8px;
   border-bottom-color: var(--l-border);
 }
-html[data-design="modern"] [data-slot="dock-toolbar"] [data-slot="shelf-picker"] {
-  height: 28px;
-  padding-inline: 8px;
-  border-radius: var(--r-sm);
-}
-html[data-design="modern"] [data-slot="dock-toolbar"] [data-slot="shelf-picker"] > span:nth-child(2) {
-  max-width: 10rem;
-}
 html[data-design="modern"] [data-slot="dock-note-title"] {
   margin-top: 4px;
   font-size: 18px;
@@ -1686,34 +2074,40 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
 .ui-sidebar-header {
   gap: 6px;
 }
+/* Today and New shelf, side by side above the shelves. New note lives in the canvas header. */
 .ui-create {
   display: flex;
   flex: 1;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 32px;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 30px;
   min-width: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background-color: var(--l-surface-raised);
-  box-shadow: var(--shadow-xs);
-  color: var(--l-text);
-  font-size: 13px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background-color: transparent;
+  color: var(--l-sidebar-muted-foreground);
+  font-size: 14px;
   font-weight: 500;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   transition:
-    background-color 120ms var(--ease-out),
-    border-color 120ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
     transform 120ms var(--ease-out);
 }
 .ui-create svg {
   flex-shrink: 0;
-  color: var(--ui-inactive-ink);
+  color: var(--ui-icon);
+  transition: color 150ms var(--ease-out);
 }
 .ui-create:hover {
-  border-color: color-mix(in oklab, var(--l-text) 34%, var(--l-border));
-  background-color: color-mix(in oklab, var(--l-text) 8%, var(--l-surface-raised));
+  background-color: var(--ui-row-hover);
+  color: var(--l-sidebar-foreground);
+}
+.ui-create:hover svg {
+  color: var(--l-sidebar-muted-foreground);
 }
 .ui-create:active {
   transform: scale(0.97);
@@ -1728,6 +2122,18 @@ html[data-design="modern"] [data-slot="dock-panel"] [contenteditable="true"] {
 }
 .ui-sidebar[data-open="false"] .ui-create:hover {
   background-color: var(--ui-row-hover);
+}
+/* New shelf takes a soft accent: the canvas header's New note is the solid one. */
+.ui-sidebar .ui-create[data-accent] {
+  background-color: color-mix(in oklab, var(--l-accent) 12%, transparent);
+  color: color-mix(in oklab, var(--l-accent) 45%, var(--l-sidebar-foreground));
+}
+.ui-sidebar .ui-create[data-accent]:hover {
+  background-color: color-mix(in oklab, var(--l-accent) 20%, transparent);
+  color: color-mix(in oklab, var(--l-accent) 45%, var(--l-sidebar-foreground));
+}
+.ui-sidebar .ui-create[data-accent] svg {
+  color: currentColor;
 }
 
 /* Centred in the title bar; looks like a field, opens the palette. */
@@ -1951,6 +2357,7 @@ html[data-design="modern"] .ui-overview-header {
   background-color: var(--l-canvas);
 }
 html[data-design="modern"] .ui-overview-stat {
+  contain: layout style;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -2001,11 +2408,15 @@ html[data-design="modern"] .ui-overview-stat-hint {
   white-space: nowrap;
 }
 html[data-design="modern"] .ui-overview-card {
+  contain: layout style;
   padding: 16px 18px;
   border: 1px solid var(--l-border);
   border-radius: var(--r-xl);
   background-color: var(--l-surface);
   box-shadow: var(--shadow-xs);
+}
+html[data-design="modern"] .ui-overview-heatmap {
+  contain: layout style paint;
 }
 html[data-design="modern"] .ui-overview-card-head {
   display: flex;
@@ -2030,29 +2441,29 @@ html[data-design="modern"] .ui-overview-cell {
   display: block;
   width: 12px;
   height: 12px;
+  border: 1px solid color-mix(in oklab, var(--l-text) 10%, transparent);
   border-radius: calc(var(--r-xs) - 1px);
   background-color: color-mix(in oklab, var(--l-text) 8%, var(--l-canvas));
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--l-text) 10%, transparent);
 }
 html[data-design="modern"] .ui-overview-cell[data-empty="true"] {
   opacity: 0;
   pointer-events: none;
 }
 html[data-design="modern"] .ui-overview-cell[data-level="1"] {
+  border-color: transparent;
   background-color: color-mix(in oklab, var(--l-accent) 28%, var(--l-surface));
-  box-shadow: none;
 }
 html[data-design="modern"] .ui-overview-cell[data-level="2"] {
+  border-color: transparent;
   background-color: color-mix(in oklab, var(--l-accent) 52%, var(--l-surface));
-  box-shadow: none;
 }
 html[data-design="modern"] .ui-overview-cell[data-level="3"] {
+  border-color: transparent;
   background-color: color-mix(in oklab, var(--l-accent) 76%, var(--l-surface));
-  box-shadow: none;
 }
 html[data-design="modern"] .ui-overview-cell[data-level="4"] {
+  border-color: transparent;
   background-color: var(--l-accent);
-  box-shadow: none;
 }
 html[data-design="modern"] .ui-overview-sparkline {
   color: var(--l-accent);
@@ -2368,97 +2779,6 @@ html[data-design="modern"] .ui-quick-task-btn[data-has-value="true"] {
   color: var(--l-accent);
 }
 
-html[data-design="modern"] .ui-due-chip {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line-strong);
-  background-color: var(--l-surface-raised);
-  color: var(--ui-inactive-ink);
-  font-size: 11px;
-  font-weight: 600;
-}
-html[data-design="modern"] .ui-due-chip[data-due-state="overdue"] {
-  background-color: var(--l-error-surface, color-mix(in oklab, var(--l-error) 14%, var(--l-surface)));
-  border-color: color-mix(in oklab, var(--l-error) 46%, var(--l-border));
-  color: var(--l-error);
-}
-html[data-design="modern"][data-appearance="dark"] .ui-due-chip[data-due-state="overdue"] {
-  color: var(--l-error-foreground, var(--l-error));
-}
-html[data-design="modern"] .ui-due-chip[data-due-state="today"] {
-  background-color: color-mix(in oklab, #d97706 14%, var(--l-surface));
-  border-color: color-mix(in oklab, #d97706 42%, var(--l-border));
-  color: #92400e;
-}
-html[data-design="modern"][data-appearance="dark"] .ui-due-chip[data-due-state="today"] {
-  background-color: color-mix(in oklab, #f59e0b 18%, var(--l-surface));
-  border-color: color-mix(in oklab, #fbbf24 44%, var(--l-border));
-  color: #fde68a;
-}
-html[data-design="modern"] .ui-due-chip[data-due-state="upcoming"] {
-  background-color: color-mix(in oklab, var(--l-accent) 12%, var(--l-surface));
-  border-color: color-mix(in oklab, var(--l-accent) 36%, var(--l-border));
-  color: var(--l-accent);
-}
-
-html[data-design="modern"] .ui-tag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border-radius: var(--r-full);
-  border: 1px solid var(--line-strong);
-  background-color: var(--l-surface);
-  color: var(--ui-inactive-ink);
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color 120ms var(--ease-out),
-    border-color 120ms var(--ease-out),
-    color 120ms var(--ease-out);
-}
-html[data-design="modern"] .ui-tag-chip:hover {
-  background-color: color-mix(in oklab, var(--l-accent) 12%, var(--l-surface));
-  border-color: color-mix(in oklab, var(--l-accent) 44%, var(--l-border));
-  color: var(--l-accent);
-}
-html[data-design="modern"] .ui-tag-chip[data-active="true"] {
-  background-color: var(--l-accent);
-  border-color: var(--l-accent);
-  color: var(--l-accent-foreground);
-}
-html[data-design="modern"] .ui-card-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: var(--r-full);
-  border: 1px solid color-mix(in oklab, var(--l-accent) 30%, var(--l-border));
-  background-color: color-mix(in oklab, var(--l-accent) 10%, var(--l-surface));
-  color: var(--l-accent);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.45;
-  cursor: pointer;
-  transition:
-    background-color 120ms var(--ease-out),
-    border-color 120ms var(--ease-out);
-}
-html[data-design="modern"] .ui-card-tag:hover {
-  background-color: color-mix(in oklab, var(--l-accent) 18%, var(--l-surface));
-  border-color: var(--l-accent);
-}
-html[data-design="modern"] .ui-card-tag-more {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--l-text-muted);
-  padding: 0 4px;
-}
-
 html[data-design="modern"] .ui-pinned-chip {
   display: inline-flex;
   align-items: center;
@@ -2532,19 +2852,558 @@ html[data-design="modern"][data-appearance="dark"] .ui-overview-tab[data-urgent=
   color: var(--l-error-foreground, var(--l-error));
 }
 
+/* ---------- Board layout & lane menu ---------- */
+html[data-design="modern"] .board-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 12px 16px;
+}
+html[data-design="modern"] :is([data-slot="lane-add"], [data-slot="lane-settle"]) {
+  border-radius: var(--r-md);
+  color: var(--l-text-muted);
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+html[data-design="modern"] :is([data-slot="lane-add"], [data-slot="lane-settle"]):hover {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+html[data-design="modern"] [data-slot="lane-settle"] {
+  font-size: 12.5px;
+}
+html[data-design="modern"] .board-lane-icon {
+  color: var(--l-text-muted);
+  flex-shrink: 0;
+}
+html[data-design="modern"] .board-lane-icon[data-lane-icon="doing"] {
+  color: var(--l-accent);
+}
+html[data-design="modern"] [data-lane] {
+  position: relative;
+}
+/* The lane under a dragged card: its head and body take a tint (the body's opaque backing, which
+   keeps WebKitGTK's scroll layer fast, would cover a lane fill), and a dashed frame sits inside the
+   column. The frame is its own box so the lane never takes a radius: that would bend the dividers
+   where they meet the top rule. The scroller never takes one either. */
+html[data-design="modern"] :is([data-lane][data-drop-over], [data-lane][data-refused])::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed color-mix(in oklab, var(--l-accent) 55%, var(--l-border));
+  border-radius: var(--r-card);
+  pointer-events: none;
+}
+html[data-design="modern"] [data-lane][data-refused]::after {
+  border-color: var(--line-strong);
+}
+html[data-design="modern"] [data-lane] :is(.board-lane-head, .board-a-body) {
+  transition: background-color 150ms var(--ease-out);
+}
+html[data-design="modern"] [data-lane][data-drop-over] :is(.board-lane-head, .board-a-body) {
+  background-color: color-mix(in oklab, var(--l-accent) 5%, var(--l-canvas));
+}
+html[data-design="modern"][data-glass] [data-lane][data-drop-over] :is(.board-lane-head, .board-a-body) {
+  background-color: color-mix(in oklab, var(--l-accent) 6%, transparent);
+}
+html[data-design="modern"] [data-lane][data-refused] :is(.board-lane-head, .board-a-body) {
+  background-color: color-mix(in oklab, var(--l-text) 4%, var(--l-canvas));
+}
+html[data-design="modern"][data-glass] [data-lane][data-refused] :is(.board-lane-head, .board-a-body) {
+  background-color: color-mix(in oklab, var(--l-text) 4%, transparent);
+}
+html[data-design="modern"] [data-lane][data-refused] > :not(.board-refused-label) {
+  opacity: 0.35;
+}
+html[data-design="modern"] .board-refused-label {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 16px;
+  border-radius: inherit;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--l-text);
+  pointer-events: none;
+}
+html[data-design="modern"] .board-refused-label span:last-child {
+  color: var(--l-text-muted);
+  font-size: 11.5px;
+}
+/* The card in hand, on the Board and the canvas: the tile's own surface with an accent halo, lifted
+   once as it leaves its place. The tilt is set on the ghost, never on an ancestor of the lanes. On
+   dark themes the halo is stronger, or it fades into the cards beneath. */
+html[data-design="modern"] {
+  --ghost-ring:
+    0 0 0 1px color-mix(in oklab, var(--l-accent) 30%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--l-accent) 14%, transparent);
+}
+html[data-design="modern"][data-appearance="dark"] {
+  --ghost-ring:
+    0 0 0 1px color-mix(in oklab, var(--l-accent) 75%, var(--l-text)),
+    0 0 0 4px color-mix(in oklab, var(--l-accent) 28%, transparent);
+}
+html[data-design="modern"] .drag-ghost {
+  padding: 14px 16px 0;
+  border-radius: var(--r-card);
+  background: var(--l-surface);
+  box-shadow: var(--ghost-ring), var(--shadow-pop);
+  animation: board-lift 180ms var(--ease-out) both;
+}
+@keyframes board-lift {
+  from {
+    transform: rotate(0) scale(1);
+  }
+  to {
+    transform: rotate(-3deg) scale(1.02);
+  }
+}
+html[data-design="modern"] [data-slot="ghost-route"] {
+  margin: 12px -16px 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--l-border);
+  font-size: 12px;
+  line-height: 22px;
+  color: var(--color-ink-4);
+}
+html[data-design="modern"] .drag-ghost[data-refused] {
+  animation: none;
+  transform: none;
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--shadow-pop);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-design="modern"] .drag-ghost {
+    animation: none;
+  }
+}
+/* The Board spans the canvas edge to edge: the header keeps the stage's side padding, and the lane
+   row reaches through it to the sidebar and the window's right edge. The first lane pads its own
+   start so its cards line up with the title. */
+html[data-design="modern"] [data-slot="canvas-stage"][data-board] {
+  --stage-pad: 24px;
+  padding-inline: var(--stage-pad);
+}
+@media (max-width: 639px) {
+  html[data-design="modern"] [data-slot="canvas-stage"][data-board] {
+    --stage-pad: 16px;
+  }
+}
+html[data-design="modern"] .board-a-lane:first-child :is(.board-lane-head, .board-a-body) {
+  padding-left: var(--stage-pad, 16px);
+}
+/* The lane row and the Off the board panel under one top rule. The rule sits on the frame, so it
+   doesn't scroll sideways with the lanes. */
+html[data-design="modern"] .board-a-frame {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 16px;
+  margin-inline: calc(-1 * var(--stage-pad, 0px));
+  border-top: 1px solid var(--l-border);
+}
+html[data-design="modern"] .board-a-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+html[data-design="modern"]:not([data-glass]) .board-a-main::before,
+html[data-design="modern"]:not([data-glass]) .board-a-main::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 18px;
+  width: 24px;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+html[data-design="modern"]:not([data-glass]) .board-a-main::before {
+  left: 0;
+  background: linear-gradient(to right, var(--l-canvas), transparent);
+}
+html[data-design="modern"]:not([data-glass]) .board-a-main::after {
+  right: 0;
+  background: linear-gradient(to left, var(--l-canvas), transparent);
+}
+html[data-design="modern"]:not([data-glass]) .board-a-main[data-overflow-left="true"]::before,
+html[data-design="modern"]:not([data-glass]) .board-a-main[data-overflow-right="true"]::after {
+  opacity: 1;
+}
+html[data-design="modern"] .board-hscroll {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 12px;
+  border-top: 1px solid color-mix(in oklab, var(--l-border) 60%, transparent);
+  background-color: var(--l-canvas);
+  user-select: none;
+  -webkit-user-select: none;
+}
+html[data-design="modern"][data-glass] .board-hscroll {
+  background-color: transparent;
+}
+html[data-design="modern"] .board-hscroll-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 14px;
+  cursor: pointer;
+}
+html[data-design="modern"] .board-hscroll-track::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 4px;
+  border-radius: var(--r-full);
+  background-color: color-mix(in oklab, var(--l-text) 7%, transparent);
+}
+html[data-design="modern"] .board-hscroll-thumb {
+  position: relative;
+  height: 6px;
+  border-radius: var(--r-full);
+  background-color: color-mix(in oklab, var(--l-text) 24%, transparent);
+  will-change: transform;
+  transition:
+    height 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+html[data-design="modern"] .board-hscroll-track:hover .board-hscroll-thumb,
+html[data-design="modern"] .board-hscroll[data-dragging="true"] .board-hscroll-thumb {
+  height: 8px;
+  background-color: color-mix(in oklab, var(--l-text) 40%, transparent);
+}
+html[data-design="modern"] .board-hscroll[data-dragging="true"] .board-hscroll-thumb {
+  background-color: color-mix(in oklab, var(--l-accent) 76%, var(--l-text));
+}
+/* Flat columns divided by hairlines that run from the rule to the bottom of the view and stay put
+   while a lane scrolls. Lanes share the free width, so no gap opens before the Off the board panel
+   on a wide window; below 320 px each, the row scrolls sideways instead.
+   No sibling combinators: the low-end rules ban a bare `*` after `+` or `~`, so the divider goes on
+   every lane but the first. */
+html[data-design="modern"] .board-a-row {
+  position: relative;
+  display: flex;
+  gap: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* No scroll snap: it pulls each step of a drag's edge scroll back, so Done is never reached. */
+  overscroll-behavior-x: contain;
+}
+html[data-design="modern"] .board-a-lane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 320px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  contain: layout style;
+}
+/* Each divider is drawn on the left of the lane after it, by its head and body: lanes land on
+   fractional pixels, and a body's opaque scroll layer, snapped to whole ones, covers anything just
+   under its edge. A line in the later lane's own layer sits on top. */
+html[data-design="modern"] .board-a-lane:not(:first-child) :is(.board-lane-head, .board-a-body) {
+  border-left: 1px solid var(--l-border);
+}
+/* The head and body run from line to line, so a drop tint fills the column; their padding holds
+   cards 16 px off the lines, with room for a tile's halo and focus ring inside the scroller. Runs
+   of shelves are 24 px apart. */
+html[data-design="modern"] .board-a-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 4px 16px 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  contain: layout paint;
+}
+html[data-design="modern"] .board-a-shelf {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] [data-slot="lane-add"][data-open] {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+html[data-design="modern"] .board-lane-rename {
+  min-width: 0;
+  flex: 0 1 160px;
+  height: 26px;
+  margin: -1px 0 -1px -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--l-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--l-focus) 55%, transparent);
+  color: var(--l-text);
+  font-size: 14px;
+  font-weight: 560;
+}
+html[data-design="modern"] .board-lane-rename[aria-invalid] {
+  box-shadow: inset 0 0 0 1px var(--l-error);
+}
+/* The toolbar's square button that shows or hides the Off the board panel. */
+html[data-design="modern"] .btn[data-panel-toggle] {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+html[data-design="modern"] .btn[data-panel-toggle][aria-pressed="true"] {
+  color: var(--l-text);
+}
+
+/* ---------- Off the board ---------- */
+
+/* The lanes kept off the Board, at its right edge under the same top rule. BoardView leaves it out
+   (with its toggle) when the Board is too narrow for three lanes beside it. */
+html[data-design="modern"] .board-off {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 184px;
+  flex-shrink: 0;
+  padding: 16px;
+  border-left: 1px solid var(--l-border);
+  transition: background-color 150ms var(--ease-out);
+}
+html[data-design="modern"] .board-off[data-over] {
+  background-color: color-mix(in oklab, var(--l-accent) 5%, var(--l-canvas));
+}
+html[data-design="modern"][data-glass] .board-off[data-over] {
+  background-color: color-mix(in oklab, var(--l-accent) 6%, transparent);
+}
+html[data-design="modern"] .board-off[data-over]::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed color-mix(in oklab, var(--l-accent) 55%, var(--l-border));
+  border-radius: var(--r-card);
+  pointer-events: none;
+}
+html[data-design="modern"] .board-off-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+}
+html[data-design="modern"] .board-off-head h2 {
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--l-text);
+}
+html[data-design="modern"] .board-off-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px 0;
+  border-radius: var(--r-md);
+  color: var(--l-text-muted);
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+html[data-design="modern"] :is(.board-off-icon:hover, .board-off-icon[data-open]) {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+html[data-design="modern"] .board-off-rule {
+  height: 1px;
+  background-color: var(--l-border);
+}
+html[data-design="modern"] .board-off-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+}
+html[data-design="modern"] .board-off-row,
+html[data-design="modern"] .board-off-input {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: var(--r-lg);
+  color: var(--l-text-muted);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-align: left;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+html[data-design="modern"] .board-off-row svg {
+  flex-shrink: 0;
+  color: color-mix(in oklab, var(--l-text-muted) 62%, var(--l-canvas));
+}
+html[data-design="modern"] .board-off-row:hover {
+  background-color: var(--hover);
+  color: var(--l-text);
+}
+html[data-design="modern"] .board-off-row[data-over] {
+  background-color: color-mix(in oklab, var(--l-accent) 9%, var(--l-canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--l-accent) 45%, var(--l-border));
+  color: var(--l-text);
+}
+html[data-design="modern"] .board-off-row[data-over] svg {
+  color: var(--l-accent);
+}
+html[data-design="modern"] .board-off-row[data-new] {
+  color: color-mix(in oklab, var(--l-text-muted) 80%, var(--l-canvas));
+}
+html[data-design="modern"] .board-off-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-design="modern"] .board-off-count {
+  color: color-mix(in oklab, var(--l-text-muted) 70%, var(--l-canvas));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-design="modern"] .board-off-input {
+  background-color: var(--l-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--l-focus) 55%, transparent);
+}
+html[data-design="modern"] .board-off-input[data-problem] {
+  box-shadow: inset 0 0 0 1px var(--l-error);
+}
+html[data-design="modern"] .board-off-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--l-text);
+  font: inherit;
+}
+html[data-design="modern"] .board-off-input input::placeholder {
+  color: var(--l-placeholder);
+}
+html[data-design="modern"] .board-off-problem {
+  font-size: 12px;
+  color: var(--l-error-foreground);
+}
+html[data-design="modern"] .board-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+html[data-design="modern"] .board-menu-caption {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .board-menu-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+html[data-design="modern"] .board-menu-hint {
+  padding: 2px 8px 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--l-text-muted);
+}
+
 /* Low-end device mode: keep animations fluid while skipping expensive shadows and line-balancing. */
 html[data-design="modern"][data-perf="low"] {
   --shadow-xs: none;
   --shadow-raise: none;
   --shadow-pop: 0 6px 18px rgb(0 0 0 / 0.28);
 }
+html[data-design="modern"][data-perf="low"] :is([data-lane], [data-lane] .board-lane-head, [data-lane] .board-a-body, .board-off, .board-off-row) {
+  transition: none;
+}
+html[data-design="modern"][data-perf="low"] .drag-ghost {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+  animation: none;
+}
 html[data-design="modern"][data-perf="low"] :is(h1, h2, h3, p) {
   text-wrap: wrap;
 }
-html[data-design="modern"][data-perf="low"] .card:not([data-dragging="true"]):hover {
-  transform: none;
-  box-shadow: none;
+html[data-design="modern"][data-perf="low"] .card {
+  transition: none;
 }
 html[data-design="modern"][data-perf="low"] .glass-sheet {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.28) !important;
+}
+
+/* Writing suggestions menu */
+html[data-design="modern"] .writing-menu-header {
+  padding: 6px 8px 6px;
+}
+html[data-design="modern"] .writing-menu-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .writing-menu-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--writing-spell);
+}
+html[data-design="modern"] .writing-menu-dot[data-kind="grammar"] {
+  background-color: var(--writing-grammar);
+}
+html[data-design="modern"] .writing-menu-message {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--l-text);
+}
+html[data-design="modern"] .writing-menu-empty {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  color: var(--l-text-muted);
+}
+html[data-design="modern"] .writing-vocab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--l-border);
+  background: var(--l-canvas);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--l-text);
 }

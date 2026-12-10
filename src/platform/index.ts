@@ -4,22 +4,17 @@
  *
  * - Which OS (`platform`, `isLinux`): only for real OS behaviour, such as GNOME wording, the window
  *   frame Linux draws itself and WebKitGTK workarounds.
- * - Which design (`design`, `isMarkdown`, `isModern`, `pick`, `text`): "modern" is the default
- *   look, in `./modern/` and `src/components`; "markdown" is the ILOVEMARKDOWN feature flag, a
- *   separate UI in `src/markdown`. The flag is the `design` setting; switching it takes a restart.
- *   "classic" is the original look, still in the tree but unreachable.
+ * - Which design (`isModern`, `pick`, `text`): always "modern", in `./modern/` and
+ *   `src/components`. "classic" is the original look, still in the tree but unreachable.
  *
  * `markPlatform` writes both on <html> as `data-platform` and `data-design` before React renders.
  */
 
-import { tauriApi } from "../api/tauriBridge";
 import { trackWindowFrame } from "./modern/frame";
 import { trackPillLook } from "./pillLook";
 import { applyModernTheme, restoreModernTheme, themeFromSettings, type ThemeSettings } from "./modern/theme";
-import { applyTheme, restoreTheme, themeFromSettings as markdownThemeFrom } from "../markdown/ui/theme";
 
 export type Platform = "windows" | "linux" | "macos" | "other";
-export type Design = "classic" | "modern" | "markdown";
 
 function detect(): Platform {
   if (typeof navigator === "undefined") return "other";
@@ -44,15 +39,6 @@ const devPlatform = import.meta.env.DEV ? (readStorage("doit.dev-platform") as P
 export const platform: Platform = devPlatform ?? detect();
 export const isLinux = platform === "linux";
 
-/** The ILOVEMARKDOWN flag can be turned on in Settings; modern is the default everywhere. */
-export const designIsOptional = true;
-
-export function designFor(_os: Platform, setting: string | null | undefined): Design {
-  return setting === "markdown" ? "markdown" : "modern";
-}
-
-/** The saved `design` setting, cached so the first paint knows it before settings load. */
-export const DESIGN_CACHE_KEY = "doit.design";
 export const PERF_CACHE_KEY = "doit.perf";
 export const OPAQUE_CACHE_KEY = "doit.window_opaque";
 
@@ -137,11 +123,8 @@ export function isLowEndActive(): boolean {
   return typeof document !== "undefined" && document.documentElement.dataset.perf === "low";
 }
 
-export const design: Design = designFor(platform, readStorage(DESIGN_CACHE_KEY));
-/** The default design's components ask this; they never render under ILOVEMARKDOWN. */
+/** Every window uses the modern design; the classic components still in the tree ask this. */
 export const isModern = true;
-/** The ILOVEMARKDOWN feature flag is on for this run. */
-export const isMarkdown = design === "markdown";
 
 /** The classic value, or the modern one when this window uses the modern design. */
 export function pick<T>(_classic: T, modern: T): T {
@@ -152,50 +135,20 @@ export function pick<T>(_classic: T, modern: T): T {
 export function markPlatform(): void {
   const root = document.documentElement;
   root.dataset.platform = platform;
-  root.dataset.design = design;
+  root.dataset.design = "modern";
   root.dataset.perf = readStorage(PERF_CACHE_KEY) === "low" ? "low" : "normal";
   root.toggleAttribute("data-opaque-window", readStorage(OPAQUE_CACHE_KEY) === "1");
-  if ("__TAURI_INTERNALS__" in window) trackPillLook(isMarkdown);
-  if (isMarkdown) restoreTheme();
-  else restoreModernTheme();
+  if ("__TAURI_INTERNALS__" in window) trackPillLook();
+  restoreModernTheme();
   if (!window.location.search.includes("window=tray")) trackWindowFrame();
 }
 
-/** Which run of DoIT last settled the design cache (see `settleDesign`). */
-const DESIGN_RUN_KEY = "doit.design-run";
-
-/**
- * One design per run: the first window of a launch copies the saved `design` setting into the
- * cache, and every window of that run, opened before or after, loads the cached design. A setting
- * changed mid-run waits for the next launch.
- */
-function settleDesign(saved: Design): void {
-  void tauriApi.launchId().then((run) => {
-    if (!run) return;
-    if (readStorage(DESIGN_RUN_KEY) !== run) {
-      try {
-        localStorage.setItem(DESIGN_CACHE_KEY, saved);
-        localStorage.setItem(DESIGN_RUN_KEY, run);
-      } catch {
-        /* without storage this window keeps the design it loaded */
-      }
-    }
-    // Compared with what is stored, not what was written, so broken storage never loops.
-    if (designFor(platform, readStorage(DESIGN_CACHE_KEY)) !== design) window.location.reload();
-  });
-}
-
-/**
- * Applies the saved look once settings load. The classic design themes itself through
- * `theme_mode`; the modern one through `palette`, `appearance`, `glass` and `boxy`.
- */
-export function applyThemeSettings(settings: ThemeSettings & { design?: string | null; performance_mode?: string | null }): void {
-  if (designIsOptional) settleDesign(designFor(platform, settings.design));
+/** Applies the saved look once settings load: `palette`, `appearance`, `glass` and `boxy`. */
+export function applyThemeSettings(settings: ThemeSettings & { performance_mode?: string | null }): void {
   if (settings.performance_mode !== undefined) {
     applyPerformanceProfile({ mode: settings.performance_mode });
   }
-  if (isMarkdown) applyTheme(markdownThemeFrom(settings));
-  else applyModernTheme(themeFromSettings(settings));
+  applyModernTheme(themeFromSettings(settings));
 }
 
 /** UI copy that the modern design words differently. */

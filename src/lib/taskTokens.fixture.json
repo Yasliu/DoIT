@@ -1,0 +1,86 @@
+{
+  "today": "2026-12-04",
+  "dueDates": [
+    { "text": "Ship release @2026-12-08 #v1", "expected": "2026-12-08" },
+    { "text": "(@2026-12-08) Review docs", "expected": "2026-12-08" },
+    { "text": "Finish today @2026-12-08.", "expected": "2026-12-08" },
+    { "text": "Email bob@2026-12-08.com please", "expected": null },
+    { "text": "Keep `@2026-12-08` in code", "expected": null },
+    { "text": "Bad month @2026-13-01", "expected": null },
+    { "text": "Non-leap feb @2026-02-29", "expected": null },
+    { "text": "Leap feb @2028-02-29", "expected": "2028-02-29" },
+    { "text": "First @2026-12-09 then @2026-12-10", "expected": "2026-12-09" },
+    { "text": "Skip `@2026-12-01` pick @2026-12-15", "expected": "2026-12-15" }
+  ],
+  "lineTags": [
+    { "text": "Fix #Bug and #Release_1", "expected": ["bug", "release_1"] },
+    { "text": "(#urgent), #ops!", "expected": ["urgent", "ops"] },
+    { "text": "Duplicate #Work and #work", "expected": ["work"] },
+    { "text": "Ignore #1b4ed8 and #fff keep #cafe #dad", "expected": ["cafe", "dad"] },
+    { "text": "Ignore `#code` [link #no](https://example.com/#frag) https://a.co/#x keep #real", "expected": ["real"] },
+    { "text": "Not a tag foo#bar", "expected": [] }
+  ],
+  "noteTags": [
+    {
+      "title": "Release #Work",
+      "lines": [
+        { "is_todo": false, "text": "Overview #Planning" },
+        { "is_todo": false, "text": "```" },
+        { "is_todo": false, "text": "#insideFence" },
+        { "is_todo": true, "text": "- [ ] task inside fence keeps today's quirk #FenceTask" },
+        { "is_todo": false, "text": "```" },
+        { "is_todo": true, "text": "Fix #bug #work" }
+      ],
+      "expected": ["work", "planning", "bug"]
+    }
+  ],
+  "priorities": [
+    { "text": "Fix the crash on resume @2026-12-07 !high #bug", "expected": "high" },
+    { "text": "Pay the electricity bill !HIGH", "expected": "high" },
+    { "text": "Tidy the icons !low", "expected": "low" },
+    { "text": "(@2026-12-05) (!Low) check", "expected": "low" },
+    { "text": "End of sentence !high.", "expected": "high" },
+    { "text": "First wins: !low then !high", "expected": "low" },
+    { "text": "Ignore !med !p1 !p2 !p3 !hi !!!", "expected": "normal" },
+    { "text": "The !highest bar", "expected": "normal" },
+    { "text": "Ship it!high", "expected": "normal" },
+    { "text": "Run `grep !high` in logs", "expected": "normal" },
+    { "text": "See [guide !high](https://example.com) and https://a.co/?q=!low", "expected": "normal" }
+  ],
+  "dateWords": [
+    { "text": "Call Sam @today and @tod", "expected": "Call Sam @2026-12-04 and @2026-12-04" },
+    { "text": "Ship @tomorrow or @tmrw", "expected": "Ship @2026-12-05 or @2026-12-05" },
+    { "text": "Ask @tom about the lease", "expected": "Ask @tom about the lease" },
+    { "text": "Friday on a Friday @fri picks next week", "expected": "Friday on a Friday @2026-12-11 picks next week" },
+    { "text": "Sync @monday and @next-week", "expected": "Sync @2026-12-07 and @2026-12-07" },
+    { "text": "Keep `@today` in code and expand @saturday", "expected": "Keep `@today` in code and expand @2026-12-05" }
+  ],
+  "dueGroups": [
+    { "due": "2026-12-03", "expected": "overdue" },
+    { "due": "2026-12-04", "expected": "today" },
+    { "due": "2026-12-05", "expected": "upcoming" },
+    { "due": "2026-12-11", "expected": "upcoming" },
+    { "due": "2026-12-12", "expected": "later" },
+    { "due": null, "expected": "none" }
+  ],
+  "overviewOrder": [
+    { "id": "later_normal", "due": "2026-12-20", "priority": "normal", "last_edited": 900 },
+    { "id": "none_low", "due": null, "priority": "low", "last_edited": 950 },
+    { "id": "upcoming_normal", "due": "2026-12-07", "priority": "normal", "last_edited": 800 },
+    { "id": "none_high", "due": null, "priority": "high", "last_edited": 100 },
+    { "id": "today_normal", "due": "2026-12-04", "priority": "normal", "last_edited": 200 },
+    { "id": "overdue_low", "due": "2026-12-02", "priority": "low", "last_edited": 50 },
+    { "id": "today_high", "due": "2026-12-04", "priority": "high", "last_edited": 150 },
+    { "id": "later_high", "due": "2026-12-20", "priority": "high", "last_edited": 300 }
+  ],
+  "expectedOrderIds": [
+    "overdue_low",
+    "today_high",
+    "today_normal",
+    "later_high",
+    "none_high",
+    "upcoming_normal",
+    "later_normal",
+    "none_low"
+  ]
+}

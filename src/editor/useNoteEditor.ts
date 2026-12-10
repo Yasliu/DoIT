@@ -21,10 +21,74 @@ import {
 } from "../lib/format";
 import { setTaskDueDate } from "../lib/taskDates";
 import { createBodyReader, type BodyReader } from "./bodyReader";
+import { useWritingCheck } from "./useWritingCheck";
 import { uid } from "../lib/text";
 import { listenZoomWheel } from "../lib/zoomWheel";
 
 const NO_CONTENT: ContentItem[] = [];
+
+function captureRichCaret(root: HTMLElement): number | null {
+  const active = document.activeElement;
+  if (!active || !root.contains(active)) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.startContainer)) return null;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    if (node === range.startContainer) {
+      return total + range.startOffset;
+    }
+    total += node.data.length;
+    node = walker.nextNode() as Text | null;
+  }
+  const probe = range.cloneRange();
+  probe.selectNodeContents(root);
+  probe.setEnd(range.startContainer, range.startOffset);
+  return probe.toString().length;
+}
+
+function restoreRichCaret(root: HTMLElement, offset: number): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let remaining = Math.max(0, offset);
+  let last: Text | null = null;
+  let target: { node: Text; offset: number } | null = null;
+
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    last = node;
+    const len = node.data.length;
+    if (remaining <= len) {
+      target = { node, offset: remaining };
+      break;
+    }
+    remaining -= len;
+    node = walker.nextNode() as Text | null;
+  }
+
+  if (!target && last) {
+    target = { node: last, offset: last.data.length };
+  }
+
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  if (target) {
+    range.setStart(target.node, target.offset);
+    range.collapse(true);
+    const editableHost = target.node.parentElement?.closest<HTMLElement>("[contenteditable]") ?? root;
+    editableHost.focus({ preventScroll: true });
+  } else {
+    range.selectNodeContents(root);
+    range.collapse(false);
+    root.focus({ preventScroll: true });
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
 
 const IMAGE_EXT_MIME: Record<string, string> = {
   png: "image/png",
@@ -135,6 +199,14 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
   const [imageMenu, setImageMenu] = useState<{ element: HTMLImageElement; x: number; y: number } | null>(null);
   const [imageEdit, setImageEdit] = useState<{ element: HTMLImageElement; alt: string; src: string; refKey?: string } | null>(null);
   const [tableMenu, setTableMenu] = useState<{ x: number; y: number; cell: HTMLElement } | null>(null);
+  const inputRef = useRef<() => void>(() => {});
+  const writing = useWritingCheck({
+    noteId: note?.id ?? null,
+    enabledForNote: Boolean(note && !rawMode),
+    bodyRef,
+    syncVersion,
+    onMutated: () => inputRef.current(),
+  });
 
   const change = useCallback(
     (patch: Partial<NoteItem>) => {
@@ -149,7 +221,8 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
     if (!body) return;
     body.innerHTML = markdownToHtml(contentToMarkdown(content));
     settleImageBlocks(body);
-  }, []);
+    writing.onBodyRendered();
+  }, [writing.onBodyRendered]);
 
   const refreshFormatting = useCallback(() => {
     setBold(isRichBoldActive());
@@ -233,9 +306,11 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
       change({ content: markdownToContent(markdown, current.content, () => uid("line")) });
       refreshFormatting();
       scrollCaretIntoView(body);
+      writing.onBodyEdited();
     },
-    [change, persistBlobImages, refreshFormatting],
+    [change, persistBlobImages, refreshFormatting, writing.onBodyEdited],
   );
+  inputRef.current = input;
 
   // Fill the body when a note opens or another one replaces it (never while typing in it).
   const attachBody = useCallback(
@@ -249,9 +324,10 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
         renderedKey.current = key;
         node.innerHTML = markdownToHtml(contentToMarkdown(current.content));
         settleImageBlocks(node);
+        writing.onBodyRendered();
       }
     },
-    [],
+    [writing.onBodyRendered],
   );
   useEffect(() => {
     if (!note) {
@@ -260,8 +336,14 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
     }
     const key = `${note.id}:${syncVersion}`;
     if (renderedKey.current !== key) {
+      const sameNote = Boolean(renderedKey.current && renderedKey.current.startsWith(`${note.id}:`));
+      const body = bodyRef.current;
+      const savedOffset = sameNote && body ? captureRichCaret(body) : null;
       renderedKey.current = key;
       render(note.content);
+      if (savedOffset !== null && bodyRef.current) {
+        restoreRichCaret(bodyRef.current, savedOffset);
+      }
     }
   }, [note, syncVersion, render]);
 
@@ -561,6 +643,7 @@ export function useNoteEditor({ note, edit, titleRef, onSave, syncVersion = 0 }:
     setImageEdit,
     tableMenu,
     setTableMenu,
+    writing,
   };
 }
 

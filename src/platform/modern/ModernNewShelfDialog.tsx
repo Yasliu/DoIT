@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import { CATEGORY_ICONS } from "../../lib/categoryIcons";
 import { ShelfIconGrid, suggestShelfIcon } from "./ShelfIcons";
+import { useReturnFocus } from "../../hooks/useReturnFocus";
 
 interface ModernNewShelfDialogProps {
   shelves: string[];
@@ -21,6 +22,7 @@ interface ModernNewShelfDialogProps {
 /** New shelf: name an empty one, or bring in a folder of Markdown and text files as a shelf. */
 export function ModernNewShelfDialog({ shelves, onClose, onCreate, onImportFolder }: ModernNewShelfDialogProps) {
   const frame = useDialogPlacement(400);
+  useReturnFocus();
   const [name, setName] = useState("");
   // The icon follows the name until it is picked by hand.
   const [picked, setPicked] = useState<string | null>(null);

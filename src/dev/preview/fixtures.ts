@@ -9,7 +9,7 @@ export interface Dataset {
   activity: ActivityLog;
 }
 
-export const DATASETS = ["demo", "worst", "empty", "one", "huge"] as const;
+export const DATASETS = ["demo", "worst", "empty", "one", "huge", "priority", "board"] as const;
 export type DatasetName = (typeof DATASETS)[number];
 
 const MIN = 60_000;
@@ -198,13 +198,86 @@ function huge(): Dataset {
       s,
       [task(`Follow up ${i + 1} ${due(Math.floor(rand() * 40) - 10)} #${t1}`), task(`Draft reply #${t2}`, rand() > 0.5), task("Share the summary")],
       Math.floor(rand() * 200) * DAY + i * MIN,
+      i % 9 === 0 ? { lane: "doing" } : i % 5 === 0 ? { lane: "done" } : {},
     );
   });
   const trash = Array.from({ length: 200 }, (_, i) => trashItem(`ht${i}`, `Deleted note ${i + 1}`, shelves[i % 40].name, "Agenda · Decisions", (i % 29) * DAY + HOUR));
   return { shelves: [...shelves, shelf("Uncategorized")], notes, trash, activity: activityFor(154, () => 5 + Math.floor(rand() * 60)) };
 }
 
+function priority(): Dataset {
+  const sub = (text: string) => ({ ...task(text), indent: "  " });
+  return {
+    shelves: [shelf("Work"), shelf("Home"), shelf("Uncategorized")],
+    notes: [
+      note(
+        "p1",
+        "Release 1.3",
+        "Work",
+        [
+          task(`Fix the crash on resume ${due(0)} !high #bug`),
+          task(`Write the changelog ${due(3)}`),
+          task("Rotate the signing key !high"),
+          sub("Tell Yasin first"),
+          task(`Rename the old settings key ${due(-2)} !low`),
+          task("Tidy the icons !low"),
+          task("Book the demo room !high", true),
+        ],
+        3 * MIN,
+        { is_pinned: true },
+      ),
+      note(
+        "p2",
+        "Home",
+        "Home",
+        [
+          task("Pay the electricity bill !HIGH"),
+          task("Call the plumber"),
+          task(`Return the parcel ${due(1)}`),
+          task("Sort the photos !low"),
+          line("A plain line with !high is just text."),
+        ],
+        40 * MIN,
+      ),
+      note(
+        "p3",
+        "Not marks",
+        "Uncategorized",
+        [
+          task("Run `grep !high` in the logs"),
+          task("Ship it!high, not a mark"),
+          task("The !highest bar"),
+          task("First wins: !low then !high"),
+        ],
+        2 * HOUR,
+      ),
+    ],
+    trash: [],
+    activity: activityFor(30, (i) => (i % 2 ? 2 : 0)),
+  };
+}
+
+function board(): Dataset {
+  const txt: Partial<NoteItem> = { format: "txt" };
+  return {
+    shelves: [shelf("Work"), shelf("Side project"), shelf("Home"), shelf("Uncategorized")],
+    notes: [
+      note("b1", "Launch checklist", "Work", [task("Write release notes", true), task("Record the demo", true), task(`Update screenshots ${due(1)} #release`), task("Tag v1.3")], 20 * MIN, { lane: "doing" }),
+      note("b2", "Hiring loop: backend", "Work", [task(`Send the take-home ${due(0)} !high`), line("Panel: Mina, Tanvir.")], 2 * HOUR, { lane: "doing" }),
+      note("b3", "Standup", "Work", [line("Yesterday: fixed the ordered-list bug."), line("Today: the Board layout.")], 30 * MIN),
+      note("b4", "Q3 planning", "Work", [line("Themes: speed, sync, the Board."), task("Collect estimates #planning")], 5 * HOUR),
+      note("b5", "Shopping list", "Home", [line("batteries (AA)"), line("light bulbs"), line("a new kettle")], 7 * HOUR, txt),
+      note("b6", "Release notes v1.2.6", "Work", [task("Low-end mode", true), task("FLIP animations", true), task("GVFS guard", true)], 3 * DAY, { lane: "done" }),
+      note("b7", "Bug bash", "Work", [task("Sheet resize on 125%", true), task("Dock pill flicker", true)], 4 * DAY, { lane: "done" }),
+      note("b8", "Beta feedback", "Side project", [task("Group by shelf"), task("Reply to everyone #beta")], 2 * DAY, { lane: "blocked" }),
+      note("b9", "Landing page copy", "Side project", [line("Plain notes, on a grid, in files you own."), task("Pricing FAQ")], 1 * HOUR, { lane: "doing" }),
+    ],
+    trash: [],
+    activity: activityFor(30, (i) => (i % 4 === 0 ? 0 : 2 + (i % 3))),
+  };
+}
+
 export function dataset(name: DatasetName): Dataset {
   lineSeq = 0;
-  return { demo, worst, empty, one, huge }[name]();
+  return { demo, worst, empty, one, huge, priority, board }[name]();
 }

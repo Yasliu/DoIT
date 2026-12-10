@@ -1,10 +1,12 @@
 pub mod actions;
 pub mod commands;
+pub mod mcp;
 pub mod models;
 pub mod platform;
 pub mod storage;
 pub mod updates;
 pub mod window;
+pub mod writing;
 
 use actions::Action;
 use commands::files::{file_from_args, LaunchFile};
@@ -40,6 +42,7 @@ pub fn run() {
 
     let storage_manager = StorageManager::new();
     let activity_store = ActivityStore::load_or_default(ActivityStore::default_path());
+    let writing_service = writing::WritingService::new(writing::WritingService::default_vocab_path());
 
     let argv = std::env::args().collect::<Vec<_>>();
     let launch_file = file_from_args(&argv);
@@ -70,6 +73,7 @@ pub fn run() {
         }))
         .manage(storage_manager)
         .manage(activity_store)
+        .manage(writing_service)
         .manage(LaunchFile(std::sync::Mutex::new(launch_file)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -91,6 +95,7 @@ pub fn run() {
                 actions::restore_shortcuts(app.handle(), &settings.quick_note_shortcut, &settings.dock_shortcut);
             }
             window::launch_canvas(app.handle(), app.state::<StorageManager>().get_is_maximized())?;
+            app.state::<StorageManager>().attach_app_handle(app.handle().clone());
             storage::watcher::start(app.handle().clone());
             // Native Windows taskbar notification tray icon
             let show_item = MenuItem::with_id(app, "show", "Open Canvas", true, None::<&str>)?;
@@ -129,6 +134,7 @@ pub fn run() {
             commands::notes::get_notes,
             commands::notes::save_note,
             commands::notes::update_note_category,
+            commands::notes::update_note_lane,
             commands::notes::update_note_coordinates,
             commands::notes::delete_note,
             commands::notes::get_shelves,
@@ -156,6 +162,7 @@ pub fn run() {
             commands::settings::get_system_fonts,
             commands::settings::get_device_profile,
             commands::settings::is_ms_store_package,
+            commands::settings::get_mcp_setup_info,
             commands::settings::set_quick_note_shortcut,
             commands::settings::set_dock_shortcut,
             commands::settings::shortcut_status,
@@ -189,7 +196,11 @@ pub fn run() {
             commands::workspace::empty_trash,
             commands::workspace::list_templates,
             commands::workspace::save_template,
-            commands::workspace::delete_template
+            commands::workspace::delete_template,
+            commands::writing::check_writing,
+            commands::writing::get_vocabulary,
+            commands::writing::add_vocabulary_words,
+            commands::writing::remove_vocabulary_word
         ])
         .build(tauri::generate_context!())
         .expect("error while building DoIT")

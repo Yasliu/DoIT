@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::actions::Slot;
 use crate::models::AppSettings;
@@ -21,8 +21,12 @@ pub fn update_settings(
     storage: State<'_, StorageManager>,
     app: AppHandle,
 ) -> Result<AppSettings, String> {
+    let writing_changed = patch.keys().any(|k| k.starts_with("writing_"));
     let settings = storage.update_settings(patch)?;
     allow_note_images(&app, &storage);
+    if writing_changed {
+        let _ = app.emit("writing-config-changed", ());
+    }
     Ok(settings)
 }
 
@@ -93,4 +97,9 @@ pub fn get_device_profile() -> crate::platform::DeviceProfile {
 #[tauri::command]
 pub fn is_ms_store_package() -> bool {
     crate::platform::is_store_package()
+}
+
+#[tauri::command]
+pub fn get_mcp_setup_info() -> crate::platform::McpSetupInfo {
+    crate::platform::mcp_setup_info()
 }

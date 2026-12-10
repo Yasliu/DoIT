@@ -14,7 +14,7 @@ const PALETTES = {
   neutral: {
     label: "Neutral",
     light: {
-      canvas: "#fcfcfc",
+      canvas: "#ffffff",
       sidebar: "#fafafa",
       sidebarForeground: "#27272a",
       sidebarMutedForeground: "#71717b",

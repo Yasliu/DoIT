@@ -98,7 +98,7 @@ pub fn restart_app(app: AppHandle) {
 }
 
 /// The same string for every page of this run of DoIT and a new one after each launch, so pages
-/// can tell a design picked for this run from one saved for the next.
+/// can tell what they did earlier in this run from what an earlier run did.
 #[tauri::command]
 pub fn launch_id() -> String {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();

@@ -4,6 +4,7 @@ import {
   expandNaturalDueDatesInText,
   extractTaskDueDate,
   formatDueDateLabel,
+  nextOpenDueDate,
   parseDateKey,
   resolveNaturalDateToken,
   setTaskDueDate,
@@ -42,8 +43,9 @@ describe("taskDates", () => {
     expect(resolveNaturalDateToken("@thu", thursday)).toBe("2026-12-10");
     // Next Monday from Thu Dec 3 is Dec 7
     expect(resolveNaturalDateToken("@next-week", thursday)).toBe("2026-12-07");
-    expect(expandNaturalDueDatesInText("Call Sam @tomorrow and keep `@today`", thursday)).toBe(
-      "Call Sam @2026-12-04 and keep `@today`",
+    expect(resolveNaturalDateToken("@tom", thursday)).toBeNull();
+    expect(expandNaturalDueDatesInText("Ask @tom @tomorrow and keep `@today`", thursday)).toBe(
+      "Ask @tom @2026-12-04 and keep `@today`",
     );
   });
 
@@ -59,5 +61,18 @@ describe("taskDates", () => {
     expect(formatDueDateLabel("2026-12-04", thursday)).toBe("Tomorrow");
     expect(formatDueDateLabel("2026-12-08", thursday)).toBe("Tue, Dec 8");
     expect(formatDueDateLabel("2027-01-04", thursday)).toBe("Jan 4, 2027");
+  });
+
+  it("finds a note's next due date among its open tasks only", () => {
+    const line = (text: string, is_todo = true, completed = false) => ({ text, is_todo, completed });
+    expect(
+      nextOpenDueDate([
+        line("Ship @2026-12-20"),
+        line("Done already @2026-12-01", true, true),
+        line("Plain text @2026-12-02", false),
+        line("Review @2026-12-09"),
+      ]),
+    ).toBe("2026-12-09");
+    expect(nextOpenDueDate([line("No date")])).toBeNull();
   });
 });

@@ -219,4 +219,26 @@ describe("computeWorkspaceOverview", () => {
     expect(res.hygiene.staleDraftNotes.map((n) => n.id)).toEqual(["n-stale"]);
     expect(res.hygiene.trashCount).toBe(4);
   });
+
+  it("orders overdue, due today, and !high tasks ahead of normal/low tasks and strips priority from labels", () => {
+    const todayNoon = new Date(2026, 10, 29, 12, 0, 0).getTime();
+    const notes: NoteItem[] = [
+      makeNote({
+        id: "n1",
+        title: "Priorities",
+        last_edited: todayNoon,
+        content: [
+          { id: "lowOverdue", text: "Fix legacy key @2026-11-26 !low", is_todo: true, completed: false },
+          { id: "normLater", text: "Draft notes @2026-12-10", is_todo: true, completed: false },
+          { id: "highUndated", text: "Rotate signing key !high", is_todo: true, completed: false },
+          { id: "todayNorm", text: "Ship build @2026-11-29", is_todo: true, completed: false },
+          { id: "doneHigh", text: "Already done !high", is_todo: true, completed: true },
+        ],
+      }),
+    ];
+    const res = computeWorkspaceOverview(notes, ["General"], todayNoon);
+    expect(res.highTaskCount).toBe(1);
+    expect(res.allOpenTasks.map((t) => t.itemId)).toEqual(["lowOverdue", "todayNorm", "highUndated", "normLater"]);
+    expect(res.allOpenTasks.find((t) => t.itemId === "highUndated")?.label).toBe("Rotate signing key");
+  });
 });

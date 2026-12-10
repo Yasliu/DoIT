@@ -72,6 +72,9 @@ pub struct NoteItem {
     /// Put away: hidden from the canvas and the shelves, still found by search.
     #[serde(default)]
     pub is_settled: Option<bool>,
+    /// Board lane id as written in frontmatter, kept as written (see `storage::lanes`; None is To do).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
     /// Source file format: "md" (default) or "txt"
     #[serde(default)]
     pub format: Option<String>,
@@ -81,6 +84,9 @@ pub struct NoteItem {
     /// Verbatim YAML frontmatter of an external .md file, re-written untouched on save
     #[serde(default)]
     pub external_header: Option<String>,
+    /// FNV-1a 64-bit hex digest of the file's bytes on disk (IPC/memory only, never YAML).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,9 +170,6 @@ pub struct AppSettings {
     /// Modern design: near-square corners and hairline edges instead of soft shadows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boxy: Option<bool>,
-    /// "modern" opts Windows into the new design; Linux always uses it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub design: Option<String>,
     /// Before `shelves`: the order the user dragged shelves into. Read once to migrate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelf_order: Option<Vec<String>>,
@@ -179,6 +182,37 @@ pub struct AppSettings {
     /// Performance tier preference: `"auto"` (or None), `"low"` (force low-end optimizations), or `"high"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub performance_mode: Option<String>,
+    /// Canvas arrangement: `"shelf"` (default when None) or `"board"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_layout: Option<String>,
+    /// The Board's lanes in order (see `storage::lanes`); None until the user changes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes: Option<Vec<SavedLane>>,
+    /// The Board's Off the board panel; None is shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes_panel: Option<bool>,
+    /// Master switch for offline spelling & grammar underlines (default false when None).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_checks_enabled: Option<bool>,
+    /// Spelling underlines (default true when None).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_check_spelling: Option<bool>,
+    /// Grammar underlines (default true when None).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_check_grammar: Option<bool>,
+    /// Preferred English dialect: `"american"` (default), `"british"`, `"canadian"`, `"australian"`, `"indian"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_dialect: Option<String>,
+}
+
+/// A lane as settings.json stores it: a preset by id, a lane the user made with its name.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SavedLane {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub shown: bool,
 }
 
 fn default_dock_on_close() -> bool {
@@ -274,11 +308,17 @@ impl Default for AppSettings {
             appearance: None,
             glass: None,
             boxy: None,
-            design: None,
             shelf_order: None,
             shelves: None,
             due_reminders: None,
             performance_mode: None,
+            canvas_layout: None,
+            lanes: None,
+            lanes_panel: None,
+            writing_checks_enabled: None,
+            writing_check_spelling: None,
+            writing_check_grammar: None,
+            writing_dialect: None,
         }
     }
 }
@@ -343,6 +383,33 @@ pub struct ExternalSyncPayload {
     pub added: Vec<NoteItem>,
     pub updated: Vec<NoteItem>,
     pub removed_ids: Vec<String>,
+    /// Notes whose file changed on disk while what they say stayed the same: only their version
+    /// moves, which the pages need so their next save isn't taken for a stale one.
+    #[serde(default)]
+    pub versions: Vec<NoteVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteVersion {
+    pub id: String,
+    pub file_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NoteSaveConflictPayload {
+    pub note_id: String,
+    pub disk_note: NoteItem,
+    pub attempted_note: NoteItem,
+}
+
+/// Deterministic FNV-1a 64-bit hex hash of a file's raw bytes on disk.
+pub fn content_version(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -369,7 +436,7 @@ pub fn format_date(timestamp_ms: i64) -> String {
 }
 
 /// Parses "- [ ] text" / "- [x] text" (also the bare "- [ ]" an empty checklist item is written as).
-fn parse_todo_line(trimmed: &str) -> Option<(bool, String)> {
+pub(crate) fn parse_todo_line(trimmed: &str) -> Option<(bool, String)> {
     for (prefix, completed) in [("- [x]", true), ("- [X]", true), ("- [ ]", false)] {
         if let Some(rest) = trimmed.strip_prefix(prefix) {
             if rest.is_empty() {
@@ -525,6 +592,13 @@ impl NoteItem {
         }
         if self.is_settled == Some(true) {
             md.push_str("is_settled: true\n");
+        }
+        if let Some(ref lane) = self.lane {
+            let lane_clean = clean_yaml_scalar(lane);
+            let trimmed = lane_clean.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("todo") {
+                md.push_str(&format!("lane: \"{}\"\n", trimmed.replace('\n', " ")));
+            }
         }
         if !self.media_urls.is_empty() {
             let combined = self.media_urls.join("|||");
@@ -682,9 +756,15 @@ impl NoteItem {
             is_collapsed: Some(false),
             is_pinned: Some(flag("is_pinned")),
             is_settled: Some(flag("is_settled") || settled_by_name),
+            lane: if ext == "md" {
+                fm.get("lane").map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+            } else {
+                None
+            },
             format: Some(ext.to_string()),
             source_path: None,
             external_header: None,
+            file_version: None,
         }
     }
 
@@ -882,9 +962,11 @@ mod tests {
             is_collapsed: Some(false),
             is_pinned: Some(false),
             is_settled: None,
+            lane: None,
             format: None,
             source_path: None,
             external_header: None,
+            file_version: None,
         };
 
         let md = note.to_markdown(0);
@@ -903,6 +985,26 @@ mod tests {
         assert_eq!(note.title, "Standard Jekyll Post");
         assert_eq!(note.content[0].text, "Hello world from standard markdown");
         assert_eq!(note.format.as_deref(), Some("md"));
+    }
+
+    #[test]
+    fn board_lane_roundtrips_omits_todo_and_preserves_unknown_values() {
+        let doing = "---\ntitle: Feature\nlane: \"Doing\"\n---\nBody\n";
+        let n1 = NoteItem::from_file(doing, "feature", "md", 10);
+        assert_eq!(n1.lane.as_deref(), Some("Doing"));
+        assert!(n1.to_markdown(0).contains("lane: \"Doing\"\n"));
+
+        let blocked = "---\ntitle: Waiting\nlane: blocked\n---\nBody\n";
+        let n2 = NoteItem::from_file(blocked, "waiting", "md", 10);
+        assert_eq!(n2.lane.as_deref(), Some("blocked"));
+        assert!(n2.to_markdown(0).contains("lane: \"blocked\"\n"));
+
+        let mut todo_note = n2.clone();
+        todo_note.lane = None;
+        assert!(!todo_note.to_markdown(0).contains("lane:"));
+
+        let txt_note = NoteItem::from_file("just text", "plain", "txt", 10);
+        assert_eq!(txt_note.lane, None);
     }
 
     #[test]
@@ -980,14 +1082,22 @@ This is content.
     fn look_settings_stay_out_of_settings_files_until_chosen() {
         let classic = AppSettings { theme_mode: "monochrome".to_string(), ..Default::default() };
         let written = serde_json::to_value(&classic).unwrap();
-        for key in ["palette", "appearance", "glass", "boxy", "design"] {
+        for key in ["palette", "appearance", "glass", "boxy"] {
             assert!(written.get(key).is_none(), "{key} written before it was chosen");
         }
         let settings: AppSettings = serde_json::from_value(written).unwrap();
         assert_eq!(settings.theme_mode, "monochrome");
 
-        let chosen = AppSettings { boxy: Some(true), design: Some("modern".to_string()), ..settings };
+        let chosen = AppSettings { boxy: Some(true), ..settings };
         let back: AppSettings = serde_json::from_value(serde_json::to_value(&chosen).unwrap()).unwrap();
-        assert_eq!((back.boxy, back.design.as_deref()), (Some(true), Some("modern")));
+        assert_eq!(back.boxy, Some(true));
+    }
+
+    #[test]
+    fn a_settings_file_that_chose_the_removed_markdown_design_still_loads() {
+        let mut file = serde_json::to_value(AppSettings { palette: Some("grove".into()), ..Default::default() }).unwrap();
+        file["design"] = "markdown".into();
+        let settings: AppSettings = serde_json::from_value(file).unwrap();
+        assert_eq!(settings.palette.as_deref(), Some("grove"));
     }
 }

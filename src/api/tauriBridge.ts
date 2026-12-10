@@ -35,11 +35,21 @@ export interface NoteItem {
   is_pinned?: boolean;
   /** Put away: hidden from the canvas and the shelves, still found by search. */
   is_settled?: boolean;
+  /** Board lane written in frontmatter ("doing" | "done" | unknown value; undefined is To do). */
+  lane?: string;
   /** source file format; "txt" notes show a Convert to Markdown action */
   format?: "md" | "txt" | string;
   /** absolute path of an external file opened in place (edited only via the Save button) */
   source_path?: string;
   external_header?: string;
+  /** FNV-1a hex digest of the file bytes on disk (used for safe conflict detection). */
+  file_version?: string;
+}
+
+export interface NoteSaveConflictPayload {
+  note_id: string;
+  disk_note: NoteItem;
+  attempted_note: NoteItem;
 }
 
 /** The longest shelf name, in characters; the backend's `shelves::NAME_MAX` enforces the same. */
@@ -80,8 +90,6 @@ export interface PillLook {
   border_width: number;
   text: [number, number, number, number];
   letter_spacing: number;
-  /** Dash and gap lengths for a dotted edge; a solid edge when absent. */
-  dash?: [number, number];
 }
 
 /** A newer release a check found: `notes` is its release notes, in Markdown. */
@@ -102,6 +110,36 @@ export interface QuadrantInfo {
 
 export type PerformanceMode = "auto" | "low" | "high";
 
+export type WritingDialect = "american" | "british" | "canadian" | "australian" | "indian";
+
+export interface WritingBlockInput {
+  block_id: number;
+  text: string;
+  ignored_ranges: Array<[number, number]>;
+}
+
+export interface CheckWritingRequest {
+  blocks: WritingBlockInput[];
+  spelling: boolean;
+  grammar: boolean;
+  dialect?: WritingDialect;
+}
+
+export interface WritingSuggestion {
+  label: string;
+  replacement: string;
+}
+
+export interface WritingLint {
+  block_id: number;
+  start: number;
+  end: number;
+  kind: "spelling" | "grammar";
+  text: string;
+  message: string;
+  suggestions: WritingSuggestion[];
+}
+
 export interface DeviceProfile {
   total_ram_mb: number;
   vram_mb: number | null;
@@ -111,6 +149,15 @@ export interface DeviceProfile {
   window_opaque: boolean;
   mode: PerformanceMode;
   reason: string | null;
+}
+
+export interface McpSetupInfo {
+  server_name: string;
+  executable_path: string;
+  install_kind: string;
+  xdg_config_home: string | null;
+  available: boolean;
+  unavailable_reason: string | null;
 }
 
 export interface AppSettings {
@@ -151,12 +198,31 @@ export interface AppSettings {
   glass?: boolean;
   /** Modern design only: near-square corners and hairline edges. */
   boxy?: boolean;
-  /** "markdown" turns on the ILOVEMARKDOWN feature flag; anything else is the default design. */
-  design?: "classic" | "modern" | "markdown";
   /** Gentle daily toast summary when tasks are due today or overdue. */
   due_reminders?: boolean;
   /** Low-end GPU/VRAM optimization override: "auto", "low", or "high". */
   performance_mode?: PerformanceMode;
+  /** The canvas shows the Board when "board"; By shelf, the default, has no key ("shelf" is read too). */
+  canvas_layout?: "shelf" | "board" | null;
+  /** The Board's lanes in order: presets by id, the user's lanes with names. Absent until one changes. */
+  lanes?: SavedLane[] | null;
+  /** The Board's Off the board panel; shown when absent. */
+  lanes_panel?: boolean | null;
+  /** Offline spelling & grammar underlines (default false). */
+  writing_checks_enabled?: boolean;
+  /** Spelling underlines (default true). */
+  writing_check_spelling?: boolean;
+  /** Grammar underlines (default true). */
+  writing_check_grammar?: boolean;
+  /** English dialect for writing checks (default "american"). */
+  writing_dialect?: WritingDialect;
+}
+
+/** A lane as settings keep it (see `lib/boardLanes`). */
+export interface SavedLane {
+  id: string;
+  name?: string;
+  shown?: boolean;
 }
 
 export interface ActivityDayRecord {
@@ -194,6 +260,8 @@ export interface ExternalSyncPayload {
   added: NoteItem[];
   updated: NoteItem[];
   removed_ids: string[];
+  /** Files that changed on disk while their notes stayed the same: only the version to save against moves. */
+  versions?: { id: string; file_version: string | null }[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -244,7 +312,8 @@ export function fontStack(name?: string): string {
   if (found) {
     return found.stack;
   }
-  return `"${name}", "DoIT_Default", "Instrument Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+  const safe = name.replace(/["\\]/g, "\\$&");
+  return `"${safe}", "DoIT_Default", "Instrument Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
 }
 
 export const isTauri = () =>
@@ -255,6 +324,15 @@ const SHELVES_KEY = "doit.shelves.v1";
 const ACTIVITY_KEY = "doit.activity.v1";
 const TRASH_KEY = "doit.trash.v1";
 const TEMPLATES_KEY = "doit.templates.v1";
+const VOCAB_KEY = "doit.vocabulary.v1";
+
+export const WRITING_CONFIG_EVENT = "doit:writing-config-changed";
+
+function emitWritingConfigChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(WRITING_CONFIG_EVENT));
+  }
+}
 
 const DEFAULT_ACTIVITY_LOG: ActivityLog = { version: 1, seeded: false, days: {} };
 
@@ -331,14 +409,18 @@ export const tauriApi = {
    * settings object read earlier: another window may have changed a field since.
    */
   async patchSettings(changes: Partial<AppSettings>): Promise<AppSettings> {
+    const writingChanged = Object.keys(changes).some((k) => k.startsWith("writing_"));
     if (isTauri()) {
       try {
-        return await invoke<AppSettings>("update_settings", { patch: changes });
+        const res = await invoke<AppSettings>("update_settings", { patch: changes });
+        if (writingChanged) emitWritingConfigChanged();
+        return res;
       } catch (err) {
       }
     }
     const merged = { ...(await tauriApi.getSettings()), ...changes };
     localStorage.setItem("doit.settings", JSON.stringify(merged));
+    if (writingChanged) emitWritingConfigChanged();
     return merged;
   },
 
@@ -379,6 +461,22 @@ export const tauriApi = {
     if (!note) return null;
     note.category = category;
     note.last_edited = Date.now();
+    writeLocal(NOTES_KEY, notes);
+    return note;
+  },
+
+  async updateNoteLane(id: string, lane: string | null): Promise<NoteItem | null> {
+    if (isTauri()) {
+      return await invoke<NoteItem>("update_note_lane", { id, lane });
+    }
+    const notes = readLocal<NoteItem[]>(NOTES_KEY, DEFAULT_NOTES);
+    const note = notes.find((n) => n.id === id);
+    if (!note) return null;
+    if (note.format === "txt" && lane && lane !== "todo") {
+      throw new Error("Text notes stay in To do.");
+    }
+    if (!lane || lane === "todo") delete note.lane;
+    else note.lane = lane;
     writeLocal(NOTES_KEY, notes);
     return note;
   },
@@ -1028,5 +1126,72 @@ export const tauriApi = {
     }
     const existing = readLocal<UserTemplate[]>(TEMPLATES_KEY, []);
     writeLocal(TEMPLATES_KEY, existing.filter((t) => t.id !== id));
+  },
+
+  async getMcpSetupInfo(): Promise<McpSetupInfo> {
+    if (isTauri()) {
+      return await invoke<McpSetupInfo>("get_mcp_setup_info");
+    }
+    return {
+      server_name: "doit",
+      executable_path: "/usr/bin/doit",
+      install_kind: "linux",
+      xdg_config_home: null,
+      available: true,
+      unavailable_reason: null,
+    };
+  },
+
+  async checkWriting(request: CheckWritingRequest): Promise<WritingLint[]> {
+    if (!request.spelling && !request.grammar) return [];
+    if (isTauri()) {
+      return await invoke<WritingLint[]>("check_writing", { request });
+    }
+    return [];
+  },
+
+  async getVocabulary(): Promise<string[]> {
+    if (isTauri()) {
+      return await invoke<string[]>("get_vocabulary");
+    }
+    return readLocal<string[]>(VOCAB_KEY, []);
+  },
+
+  async addVocabularyWords(words: string[]): Promise<string[]> {
+    if (isTauri()) {
+      const next = await invoke<string[]>("add_vocabulary_words", { words });
+      emitWritingConfigChanged();
+      return next;
+    }
+    const existing = readLocal<string[]>(VOCAB_KEY, []);
+    const seen = new Set(existing.map((w) => w.toLowerCase()));
+    const next = [...existing];
+    for (const raw of words) {
+      const trimmed = raw.trim().replace(/\s+/g, " ");
+      if (!trimmed || trimmed.length > 100) continue;
+      const lower = trimmed.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        next.push(trimmed);
+      }
+    }
+    next.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b));
+    writeLocal(VOCAB_KEY, next);
+    emitWritingConfigChanged();
+    return next;
+  },
+
+  async removeVocabularyWord(word: string): Promise<string[]> {
+    const target = word.trim().toLowerCase();
+    if (isTauri()) {
+      const next = await invoke<string[]>("remove_vocabulary_word", { word });
+      emitWritingConfigChanged();
+      return next;
+    }
+    const existing = readLocal<string[]>(VOCAB_KEY, []);
+    const next = existing.filter((w) => w.toLowerCase() !== target);
+    writeLocal(VOCAB_KEY, next);
+    emitWritingConfigChanged();
+    return next;
   },
 };

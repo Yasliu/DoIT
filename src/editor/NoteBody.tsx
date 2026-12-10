@@ -15,6 +15,7 @@ import {
 } from "../lib/format";
 import { getMarkdownShortcuts, matchesCombo } from "../lib/shortcuts";
 import { cx } from "../lib/text";
+import { WritingUnderlines } from "./WritingUnderlines";
 import type { NoteEditor } from "./useNoteEditor";
 
 /** Type sizes and minimum heights: the canvas sheet reads roomier than the compact dock panel. */
@@ -76,6 +77,7 @@ export function NoteBody({
       }}
       contentEditable
       suppressContentEditableWarning
+      spellCheck={false}
       onInput={() => {
         editor.input();
         requestAnimationFrame(() => scrollCaretIntoView(editor.bodyRef.current));
@@ -86,6 +88,11 @@ export function NoteBody({
           e.preventDefault();
           e.stopPropagation();
           editor.setImageMenu({ element: img, x: e.clientX, y: e.clientY });
+          return;
+        }
+        if (editor.writing.openMenuAtPoint(e.clientX, e.clientY)) {
+          e.preventDefault();
+          e.stopPropagation();
           return;
         }
         const cell = (e.target as HTMLElement).closest("td,th") as HTMLElement | null;
@@ -149,6 +156,11 @@ export function NoteBody({
       }}
       onKeyDown={(e) => {
         const body = editor.bodyRef.current;
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === "." && editor.writing.openMenuAtCaret()) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (e.key === "ArrowUp" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && body && isCaretAtEditorStart(body)) {
           e.preventDefault();
           focusTitleEnd(editor.titleRef.current);
@@ -183,10 +195,11 @@ export function NoteBody({
           onChange={(content) => editor.change({ content })}
           onArrowUpAtStart={() => focusTitleEnd(editor.titleRef.current)}
         />
-      ) : look.richBox ? (
-        <div className={look.richBox}>{rich}</div>
       ) : (
-        rich
+        <div className={cx("relative writing-host", look.richBox)}>
+          <WritingUnderlines underlines={editor.writing.underlines} />
+          {rich}
+        </div>
       )}
     </div>
   );

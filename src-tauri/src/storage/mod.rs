@@ -1,5 +1,6 @@
 pub mod activity;
 mod attachments;
+pub mod lanes;
 pub mod shelves;
 pub mod templates;
 pub mod trash;
@@ -10,12 +11,14 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+
+use tauri::Emitter;
 
 use crate::models::{
-    compute_note_filename, AppSettings, AppStateData, CategoryInfo, ExternalSyncPayload,
-    FolderImport, GridCoordinates, NoteItem, ScanSummary, TrashItem, UserTemplate,
-    MAX_FILE_SIZE_BYTES,
+    compute_note_filename, content_version, AppSettings, AppStateData, CategoryInfo,
+    ExternalSyncPayload, FolderImport, GridCoordinates, NoteItem, NoteSaveConflictPayload, NoteVersion,
+    ScanSummary, TrashItem, UserTemplate, MAX_FILE_SIZE_BYTES,
 };
 
 /// Unlinks a single note file (`.md`, `.markdown` or `.txt`, the kinds DoIT opens) and never
@@ -43,16 +46,23 @@ pub(crate) fn remove_note_file_safely(path: &Path) {
 pub struct StorageManager {
     settings_path: PathBuf,
     settings: Arc<RwLock<AppSettings>>,
+    /// The version of settings.json as DoIT last read or wrote it. Any other version on disk was
+    /// written by someone else (the MCP server changing the shelves); see `adopt_outside_shelves`.
+    settings_seen: Mutex<Option<String>>,
+    /// An outside shelf change was taken in and the windows haven't been told yet.
+    outside_shelves_taken: std::sync::atomic::AtomicBool,
     notes: Arc<RwLock<Vec<NoteItem>>>,
     shelves: RwLock<shelves::Shelves>,
     file_map: Arc<RwLock<HashMap<String, PathBuf>>>,
     tracker: writer::SelfWriteTracker,
     writer: writer::NoteWriter,
+    app_handle: Arc<Mutex<Option<tauri::AppHandle>>>,
 }
 
 impl StorageManager {
     pub fn new() -> Self {
         let settings_path = Self::resolve_settings_path();
+        let settings_seen = fs::read(&settings_path).ok().map(|bytes| content_version(&bytes));
         let mut settings = Self::load_settings_from_disk(&settings_path).unwrap_or_default();
         let storage_path = PathBuf::from(&settings.storage_path);
         let _ = fs::create_dir_all(&storage_path);
@@ -72,12 +82,16 @@ impl StorageManager {
         let manager = Self {
             settings_path,
             settings: Arc::new(RwLock::new(settings)),
+            settings_seen: Mutex::new(settings_seen),
+            outside_shelves_taken: Default::default(),
             notes: Arc::new(RwLock::new(notes)),
             shelves: RwLock::new(shelves),
             file_map: Arc::new(RwLock::new(file_map)),
             writer: writer::NoteWriter::new_with_tracker(tracker.clone()),
             tracker,
+            app_handle: Arc::default(),
         };
+        manager.install_conflict_handler();
         if migrating {
             // Shelf order and icons now live in `shelves`; drop the settings they came from.
             if let Ok(mut settings) = manager.settings.write() {
@@ -89,18 +103,66 @@ impl StorageManager {
         manager
     }
 
-    fn resolve_settings_path() -> PathBuf {
+    pub fn attach_app_handle(&self, app: tauri::AppHandle) {
+        if let Ok(mut guard) = self.app_handle.lock() {
+            *guard = Some(app);
+        }
+    }
+
+    fn install_conflict_handler(&self) {
+        let notes_arc = self.notes.clone();
+        let file_map_arc = self.file_map.clone();
+        let app_arc = self.app_handle.clone();
+        self.writer.set_conflict_handler(Arc::new(move |note_id, disk_path, attempted| {
+            let Some(raw) = Self::read_note_file(&disk_path) else {
+                return;
+            };
+            let mut disk_note = Self::normalize_loaded_note(raw);
+            disk_note.id = note_id.clone();
+            if let Ok(mut notes_lock) = notes_arc.write() {
+                if let Some(existing) = notes_lock.iter_mut().find(|n| n.id == note_id) {
+                    *existing = disk_note.clone();
+                } else {
+                    notes_lock.insert(0, disk_note.clone());
+                }
+            }
+            if let Ok(mut map_lock) = file_map_arc.write() {
+                map_lock.insert(note_id.clone(), disk_path);
+            }
+            let app_opt = app_arc.lock().ok().and_then(|g| g.clone());
+            if let Some(app) = app_opt {
+                let _ = app.emit(
+                    "note-save-conflict",
+                    NoteSaveConflictPayload {
+                        note_id,
+                        disk_note,
+                        attempted_note: attempted,
+                    },
+                );
+            }
+        }));
+    }
+
+    pub(crate) fn settings_path_readonly() -> PathBuf {
         if let Some(dir) = crate::platform::config_dir() {
-            let _ = fs::create_dir_all(&dir);
             return dir.join("settings.json");
         }
-
         let mut local = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         local.push("doit_settings.json");
         local
     }
 
-    fn load_settings_from_disk(path: &PathBuf) -> Option<AppSettings> {
+    fn resolve_settings_path() -> PathBuf {
+        let path = Self::settings_path_readonly();
+        if let Some(dir) = path.parent() {
+            if crate::platform::config_dir().is_some() {
+                let _ = fs::create_dir_all(dir);
+            }
+        }
+        path
+    }
+
+    pub(crate) fn load_settings_from_disk(path: &Path) -> Option<AppSettings> {
         if !path.exists() {
             return None;
         }
@@ -115,6 +177,8 @@ impl StorageManager {
     }
 
     fn persist_settings(&self) -> Result<(), String> {
+        // Shelves an agent changed since DoIT last looked are taken in first, not written over.
+        self.adopt_outside_shelves();
         let lock = self.settings.read().map_err(|e| e.to_string())?;
         let json = serde_json::to_string_pretty(&*lock).map_err(|e| e.to_string())?;
         drop(lock);
@@ -129,15 +193,58 @@ impl StorageManager {
             let _ = f.write_all(json.as_bytes());
             let _ = f.sync_all();
             drop(f);
-            let _ = fs::rename(&temp_path, &self.settings_path);
+            if fs::rename(&temp_path, &self.settings_path).is_ok() {
+                *self.settings_seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(content_version(json.as_bytes()));
+            }
         }
 
         Ok(())
     }
 
-    /// Reads any .md / .txt file into a NoteItem. Never rejects on content: invalid UTF-8 is repaired
-    /// lossily and routed through the defensive sanitizer.
-    fn read_note_file(path: &PathBuf) -> Option<NoteItem> {
+    /// Takes in the shelf list from settings.json when another process changed that file since
+    /// DoIT last read or wrote it: the MCP server creates and deletes shelves there while DoIT
+    /// runs. Only the shelves are taken; DoIT owns every other setting. True when they changed.
+    pub fn adopt_outside_shelves(&self) -> bool {
+        let Ok(bytes) = fs::read(&self.settings_path) else { return false };
+        let version = content_version(&bytes);
+        {
+            let mut seen = self.settings_seen.lock().unwrap_or_else(|e| e.into_inner());
+            if seen.as_deref() == Some(version.as_str()) {
+                return false;
+            }
+            *seen = Some(version);
+        }
+        let Ok(AppSettings { shelves: Some(saved), .. }) = serde_json::from_slice::<AppSettings>(&bytes) else {
+            return false;
+        };
+        // The list on disk, as it is: it holds every shelf DoIT made, and an agent deleting a shelf
+        // moves its notes off first, so notes DoIT hasn't seen move yet must not bring it back.
+        let fresh = shelves::Shelves::load(Some(saved), &[], &HashMap::new(), std::iter::empty());
+        let list = {
+            let Ok(mut current) = self.shelves.write() else { return false };
+            if *current == fresh {
+                return false;
+            }
+            *current = fresh;
+            current.list().to_vec()
+        };
+        if let Ok(mut settings) = self.settings.write() {
+            settings.shelves = Some(list);
+        }
+        self.outside_shelves_taken.store(true, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+
+    /// Whether outside shelf changes were taken in since the last ask (by `adopt_outside_shelves`
+    /// itself, or on the way into another save), so the watcher can tell the windows once.
+    pub fn take_outside_shelf_change(&self) -> bool {
+        self.adopt_outside_shelves();
+        self.outside_shelves_taken.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Reads any .md / .txt file into a NoteItem along with its raw disk bytes. Never rejects on
+    /// content: invalid UTF-8 is repaired lossily and routed through the defensive sanitizer.
+    pub(crate) fn read_note_file_with_bytes(path: &Path) -> Option<(NoteItem, Vec<u8>)> {
         if !path.is_file() {
             return None;
         }
@@ -156,12 +263,19 @@ impl StorageManager {
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         let bytes = fs::read(path).ok()?;
+        let version = content_version(&bytes);
         let content = String::from_utf8_lossy(&bytes).into_owned();
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("note");
-        Some(NoteItem::from_file(&content, stem, &ext, modified_ms))
+        let mut note = NoteItem::from_file(&content, stem, &ext, modified_ms);
+        note.file_version = Some(version);
+        Some((note, bytes))
     }
 
-    fn normalize_loaded_note(mut note: NoteItem) -> NoteItem {
+    pub(crate) fn read_note_file(path: &Path) -> Option<NoteItem> {
+        Self::read_note_file_with_bytes(path).map(|(note, _)| note)
+    }
+
+    pub(crate) fn normalize_loaded_note(mut note: NoteItem) -> NoteItem {
         // Eliminate all pre-made categories across versions/updates
         if note.category.eq_ignore_ascii_case("Architecture") || note.category.eq_ignore_ascii_case("Ideas") {
             note.category = "Uncategorized".to_string();
@@ -179,7 +293,7 @@ impl StorageManager {
     }
 
     /// High-speed memory-optimized indexing of all .md / .txt files in the storage directory
-    fn load_markdown_repository(dir: &PathBuf) -> (Vec<NoteItem>, HashMap<String, PathBuf>) {
+    pub(crate) fn load_markdown_repository(dir: &Path) -> (Vec<NoteItem>, HashMap<String, PathBuf>) {
         let mut notes: Vec<NoteItem> = Vec::new();
         let mut file_map = HashMap::new();
 
@@ -339,6 +453,8 @@ impl StorageManager {
 
     /// Runs `change` on the shelves and saves them if it changed anything.
     fn change_shelves<R>(&self, change: impl FnOnce(&mut shelves::Shelves) -> Result<R, String>) -> Result<R, String> {
+        // On top of the shelves as they are on disk, which an agent may have changed meanwhile.
+        self.adopt_outside_shelves();
         let (result, changed) = {
             let mut shelves = self.shelves.write().map_err(|e| e.to_string())?;
             let before = shelves.clone();
@@ -507,28 +623,15 @@ impl StorageManager {
             return Ok(note);
         }
         let mut note = note;
+        let expected_version = note.file_version.clone();
         note.title = crate::models::clean_yaml_scalar(&note.title);
         note.category = self.shelf_for(&crate::models::clean_yaml_scalar(&note.category))?;
         if let Some(ref f) = note.font_family {
             note.font_family = Some(crate::models::clean_yaml_scalar(f));
         }
-
-        let mut lock = self.notes.write().map_err(|e| e.to_string())?;
-
-        let mut found = false;
-        for existing in lock.iter_mut() {
-            if existing.id == note.id {
-                *existing = note.clone();
-                found = true;
-                break;
-            }
+        if note.file_extension() == "txt" {
+            note.lane = None;
         }
-
-        if !found {
-            lock.insert(0, note.clone());
-        }
-
-        drop(lock);
 
         let storage_dir = {
             let settings = self.settings.read().map_err(|e| e.to_string())?;
@@ -558,8 +661,24 @@ impl StorageManager {
             (number, path, own)
         };
         let md_content = if note.file_extension() == "txt" { note.to_plain_text() } else { note.to_markdown(repeated_num) };
+        note.file_version = Some(content_version(md_content.as_bytes()));
 
-        self.writer.write(&note.id, target_path, md_content, previous_path);
+        {
+            let mut lock = self.notes.write().map_err(|e| e.to_string())?;
+            let mut found = false;
+            for existing in lock.iter_mut() {
+                if existing.id == note.id {
+                    *existing = note.clone();
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                lock.insert(0, note.clone());
+            }
+        }
+
+        self.writer.write(&note.id, target_path, md_content, previous_path, expected_version, note.clone());
 
         Ok(note)
     }
@@ -581,6 +700,41 @@ impl StorageManager {
         match updated {
             Some(note) => self.upsert_note(note),
             None => Err("Note not found".to_string()),
+        }
+    }
+
+    /// Moves a note to another Board lane (any lane's id; None or "todo" is To do) without touching
+    /// `last_edited`.
+    pub fn update_lane(&self, id: &str, lane: Option<String>) -> Result<NoteItem, String> {
+        let normalized = lane.as_deref().and_then(lanes::normalize_id);
+        if let Some(lane) = &normalized {
+            if !lanes::is_writable_id(lane) {
+                return Err(format!("Not a lane id: {lane}"));
+            }
+        }
+        enum Lookup {
+            External(NoteItem),
+            Updated(NoteItem),
+            TxtRefused,
+            Missing,
+        }
+        let outcome = {
+            let mut lock = self.notes.write().map_err(|e| e.to_string())?;
+            match lock.iter_mut().find(|n| n.id == id) {
+                None => Lookup::Missing,
+                Some(existing) if existing.source_path.is_some() => Lookup::External(existing.clone()),
+                Some(existing) if existing.file_extension() == "txt" && normalized.is_some() => Lookup::TxtRefused,
+                Some(existing) => {
+                    existing.lane = normalized;
+                    Lookup::Updated(existing.clone())
+                }
+            }
+        };
+        match outcome {
+            Lookup::External(note) => Ok(note),
+            Lookup::Updated(note) => self.upsert_note(note),
+            Lookup::TxtRefused => Err("Text notes stay in To do.".to_string()),
+            Lookup::Missing => Err("Note not found".to_string()),
         }
     }
 
@@ -653,9 +807,11 @@ impl StorageManager {
             is_collapsed: None,
             is_pinned: None,
             is_settled: None,
+            lane: None,
             format: None,
             source_path: None,
             external_header: None,
+            file_version: None,
         });
 
         let trashed = if p.is_file() {
@@ -774,6 +930,9 @@ impl StorageManager {
                         if !notes_semantically_equal(existing, &incoming) {
                             *existing = incoming.clone();
                             changed_content = true;
+                        } else if existing.file_version != incoming.file_version {
+                            existing.file_version = incoming.file_version.clone();
+                            payload.versions.push(NoteVersion { id: id.clone(), file_version: incoming.file_version.clone() });
                         }
                     } else {
                         lock.insert(0, incoming.clone());
@@ -1013,6 +1172,7 @@ fn notes_semantically_equal(a: &NoteItem, b: &NoteItem) -> bool {
         && a.category == b.category
         && a.is_settled.unwrap_or(false) == b.is_settled.unwrap_or(false)
         && a.is_pinned.unwrap_or(false) == b.is_pinned.unwrap_or(false)
+        && a.lane == b.lane
         && a.format == b.format
         && a.font_family == b.font_family
         && a.content.len() == b.content.len()
@@ -1040,7 +1200,7 @@ mod tests {
     use std::sync::{Arc, RwLock};
 
     use super::{merge_settings, shelves, writer, StorageManager};
-    use crate::models::{AppSettings, NoteItem};
+    use crate::models::{AppSettings, NoteItem, NoteVersion};
 
     #[test]
     fn a_settings_patch_changes_only_the_fields_it_names() {
@@ -1051,10 +1211,10 @@ mod tests {
 
         // Two windows each saving their own field: both survive, and backend-owned fields stay put.
         let once = merge_settings(&current, patch(r#"{"category_icons":{"work":"briefcase"}}"#)).unwrap();
-        let twice = merge_settings(&once, patch(r#"{"design":"modern"}"#)).unwrap();
+        let twice = merge_settings(&once, patch(r#"{"palette":"grove"}"#)).unwrap();
         assert_eq!(twice.shelf_order, Some(vec!["Work".to_string()]));
         assert_eq!(twice.category_icons.unwrap().get("work").map(String::as_str), Some("briefcase"));
-        assert_eq!(twice.design.as_deref(), Some("modern"));
+        assert_eq!(twice.palette.as_deref(), Some("grove"));
         assert!(twice.is_maximized);
 
         assert!(merge_settings(&current, patch(r#"{"is_maximized":"yes"}"#)).is_err());
@@ -1070,12 +1230,16 @@ mod tests {
         let manager = StorageManager {
             settings_path: dir.join("settings.json"),
             settings: Arc::new(RwLock::new(settings)),
+            settings_seen: std::sync::Mutex::default(),
+            outside_shelves_taken: Default::default(),
             notes: Arc::default(),
             shelves: RwLock::new(shelves::Shelves::load(None, &[], &HashMap::new(), std::iter::empty())),
             file_map: Arc::default(),
             writer: writer::NoteWriter::new_with_tracker(tracker.clone()),
             tracker,
+            app_handle: Arc::default(),
         };
+        manager.install_conflict_handler();
         (manager, dir)
     }
 
@@ -1313,6 +1477,66 @@ mod tests {
     }
 
     #[test]
+    fn a_shelf_an_agent_adds_to_the_settings_is_taken_in_and_never_written_over() {
+        let (manager, dir) = manager_in_temp_dir("outside-shelves");
+        manager.create_shelf("Work").unwrap();
+        let path = dir.join("settings.json");
+        let names = |m: &StorageManager| m.get_shelves().unwrap().into_iter().map(|s| s.name).collect::<Vec<_>>();
+
+        // The MCP server, another process, adds a shelf to settings.json.
+        let mut saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut list: Vec<crate::models::Shelf> = serde_json::from_value(saved["shelves"].clone()).unwrap();
+        list.insert(0, crate::models::Shelf { name: "Product".into(), icon: None, collapsed: false });
+        saved["shelves"] = serde_json::to_value(&list).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&saved).unwrap()).unwrap();
+
+        assert!(manager.adopt_outside_shelves());
+        assert_eq!(names(&manager), ["Product", "Work", "Uncategorized"]);
+        assert!(!manager.adopt_outside_shelves(), "taken once");
+
+        // DoIT's own next save keeps it rather than writing its old list back.
+        manager.create_shelf("Later").unwrap();
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(on_disk.contains("\"Product\"") && on_disk.contains("\"Later\""));
+        assert!(!manager.adopt_outside_shelves(), "DoIT's own write is not an outside change");
+        assert!(manager.take_outside_shelf_change(), "the windows are told once");
+        assert!(!manager.take_outside_shelf_change());
+
+        // The agent deletes it again. Its notes move first, but DoIT may still hold one on it: the
+        // shelf goes all the same, and that note follows when its file is read.
+        if let Ok(mut notes) = manager.notes.write() {
+            let mut on_product = NoteItem::from_file("body", "p1", "md", 10);
+            on_product.category = "Product".into();
+            notes.push(on_product);
+        }
+        let mut saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let list: Vec<crate::models::Shelf> = serde_json::from_value(saved["shelves"].clone()).unwrap();
+        saved["shelves"] = serde_json::to_value(list.into_iter().filter(|s| s.name != "Product").collect::<Vec<_>>()).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&saved).unwrap()).unwrap();
+        assert!(manager.take_outside_shelf_change());
+        assert_eq!(names(&manager), ["Later", "Work", "Uncategorized"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_changes_without_changing_its_note_reports_only_the_new_version() {
+        let (manager, dir) = manager_in_temp_dir("external-sync-version");
+        let file = dir.join("notes").join("Same.md");
+        std::fs::write(&file, "---\ntitle: \"Same\"\n---\n- [x] shipped").unwrap();
+        let note_id = manager.sync_external_changes(std::slice::from_ref(&file), &[]).added[0].id.clone();
+
+        // A tick on a task that was already ticked, or a trailing newline: new bytes, same note.
+        std::fs::write(&file, "---\ntitle: \"Same\"\n---\n- [x] shipped\n").unwrap();
+        let synced = manager.sync_external_changes(std::slice::from_ref(&file), &[]);
+        assert!(synced.updated.is_empty());
+        let stored = manager.get_all_notes().unwrap().into_iter().find(|n| n.id == note_id).unwrap();
+        assert_eq!(synced.versions, vec![NoteVersion { id: note_id, file_version: stored.file_version }]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn rejects_gvfs_virtual_cloud_mounts() {
         assert!(StorageManager::unsupported_virtual_storage_error(Path::new(
             "/run/user/1000/gvfs/google-drive:host=gmail.com,user=test/0APIWfo"
@@ -1344,6 +1568,45 @@ mod tests {
         );
         assert!(manager.update_settings(patch).is_err());
         assert_eq!(manager.get_settings().unwrap().storage_path, original);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_lane_preserves_last_edited_clears_todo_refuses_txt_and_syncs_external_changes() {
+        let (manager, dir) = manager_in_temp_dir("lane-ops");
+        let notes_dir = dir.join("notes");
+        let ts = 1790812800000i64; // 2026-10-01
+        let expected_date = crate::models::format_date(ts);
+        let md_path = notes_dir.join(format!("Work - Feature - {expected_date} - 0.md"));
+        let txt_path = notes_dir.join(format!("Work - Plain - {expected_date} - 0.txt"));
+        std::fs::write(&md_path, format!("---\nid: \"m1\"\ntitle: \"Feature\"\ncategory: \"Work\"\nlast_edited: {ts}\n---\n\nbody\n")).unwrap();
+        std::fs::write(&txt_path, "plain text").unwrap();
+
+        let _ = manager.sync_external_changes(&[md_path.clone(), txt_path.clone()], &[]);
+        let moved = manager.update_lane("m1", Some("doing".into())).unwrap();
+        assert_eq!(moved.lane.as_deref(), Some("doing"));
+        assert_eq!(moved.last_edited, ts);
+        manager.flush_writes();
+        let disk = std::fs::read_to_string(&md_path).unwrap();
+        assert!(disk.contains("lane: \"doing\"\n"));
+
+        // Moving to To do clears `lane:` from frontmatter without touching `last_edited`.
+        let back = manager.update_lane("m1", Some("todo".into())).unwrap();
+        assert_eq!(back.lane, None);
+        assert_eq!(back.last_edited, ts);
+        manager.flush_writes();
+        assert!(!std::fs::read_to_string(&md_path).unwrap().contains("lane:"));
+
+        // External edit changing only `lane:` is detected by sync_external_changes.
+        std::fs::write(&md_path, format!("---\nid: \"m1\"\ntitle: \"Feature\"\ncategory: \"Work\"\nlast_edited: {ts}\nlane: \"done\"\n---\n\nbody\n")).unwrap();
+        let synced = manager.sync_external_changes(&[md_path], &[]);
+        assert_eq!(synced.updated.len(), 1);
+        assert_eq!(synced.updated[0].lane.as_deref(), Some("done"));
+
+        // `.txt` notes cannot move out of To do.
+        let txt_id = manager.get_all_notes().unwrap().into_iter().find(|n| n.format.as_deref() == Some("txt")).unwrap().id;
+        assert!(manager.update_lane(&txt_id, Some("doing".into())).is_err());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

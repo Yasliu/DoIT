@@ -13,6 +13,8 @@ import type { NoteItem } from "../api/tauriBridge";
 import { computeWorkspaceTags, noteHasTag } from "../lib/tags";
 import { cx, longDate, noteMatches, relativeShort } from "../lib/text";
 import { CategoryShelf } from "./CategoryShelf";
+import { LayoutToggle, type CanvasLayout } from "./LayoutToggle";
+import { TagFilter } from "./TagFilter";
 import { isModern, text } from "../platform";
 
 interface BentoCanvasProps {
@@ -41,6 +43,7 @@ interface BentoCanvasProps {
   settledView?: boolean;
   activeTag?: string | null;
   onSelectTag?: (tag: string | null) => void;
+  onLayoutChange?: (layout: CanvasLayout) => void;
 }
 
 interface DragState {
@@ -89,6 +92,7 @@ export const BentoCanvas = React.memo(function BentoCanvas({
   settledView = false,
   activeTag = null,
   onSelectTag,
+  onLayoutChange,
 }: BentoCanvasProps) {
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCatName, setNewCatName] = useState("");
@@ -455,55 +459,24 @@ export const BentoCanvas = React.memo(function BentoCanvas({
                 <span>{text.newCategory}</span>
               </button>
             )}
-
-            {!settledView && (
-              <button type="button" onClick={() => onNewNote()} className="btn" data-variant="primary">
-                <Plus size={14} />
-                <span>New note</span>
-              </button>
-            )}
           </div>
         </header>
 
-        {!settledView && topTags.length > 0 && onSelectTag && (
-          <div className="mt-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by tag">
-            <button
-              type="button"
-              onClick={() => onSelectTag(null)}
-              data-active={!activeTag || undefined}
-              className="ui-tag-chip"
-            >
-              All
-            </button>
-            {topTags.map((item) => {
-              const isSelected = activeTag === item.tag;
-              return (
-                <button
-                  key={item.tag}
-                  type="button"
-                  onClick={() => onSelectTag(item.tag)}
-                  data-active={isSelected || undefined}
-                  className="ui-tag-chip"
-                >
-                  <span>#{item.tag}</span>
-                  <span className="text-[10.5px] opacity-70 tabular-nums">{item.count}</span>
-                </button>
-              );
-            })}
-            {activeTag && (
-              <span className="ml-1 inline-flex items-center gap-2 text-[11.5px] text-ink-3">
-                <span>
-                  {totalVisible} {totalVisible === 1 ? "note" : "notes"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onSelectTag(null)}
-                  className="underline decoration-dotted underline-offset-2 hover:text-ink-1 cursor-pointer"
-                >
-                  Clear
-                </button>
-              </span>
-            )}
+        {/* The toolbar: the tag filter on the left, the layout and New note on the right. */}
+        {!settledView && (
+          <div data-slot="canvas-toolbar" className="mt-5 flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1">
+              {topTags.length > 0 && onSelectTag && (
+                <TagFilter tags={workspaceTags} active={activeTag ?? null} onSelect={onSelectTag} />
+              )}
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {onLayoutChange && <LayoutToggle value="shelf" onChange={onLayoutChange} />}
+              <button type="button" onClick={() => onNewNote()} className="btn" data-slot="header-action" data-variant="primary">
+                <Plus size={14} />
+                <span>New note</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -614,14 +587,11 @@ export const BentoCanvas = React.memo(function BentoCanvas({
             className="pointer-events-none fixed z-[9999]"
             style={{ left: drag.x - drag.dx, top: drag.y - drag.dy, width: drag.w }}
           >
-            <div
-              className="glass rounded-[18px] px-4 py-3.5 border border-white/20 shadow-[0_25px_60px_rgba(0,0,0,0.95)]"
-              style={{ transform: "rotate(1.4deg) scale(1.02)", opacity: 0.96 }}
-            >
-              <div className="truncate text-[14px] font-medium tracking-[-0.01em] text-ink-1">
+            <div className="drag-ghost">
+              <div className="truncate text-[14px] font-[560] leading-5 tracking-[-0.014em] text-ink-1">
                 {drag.note.title || "Untitled"}
               </div>
-              <div className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-4">
+              <div data-slot="ghost-route" className="truncate">
                 {drag.note.category} → {over ?? "…"}
               </div>
             </div>

@@ -23,9 +23,9 @@ import {
   previewMarkup,
   scrollCaretIntoView,
   setMarkdownBaseDir,
+  setTaskLinePriority,
   settleImageBlocks,
 } from "./format";
-import { enableFigureBlocks } from "../markdown/figures";
 import { densityOf, plainPreview, previewLine } from "./text";
 
 const image = (attrs: Record<string, string>) => ({ getAttribute: (name: string) => attrs[name] ?? null }) as unknown as HTMLImageElement;
@@ -272,6 +272,63 @@ describe("list nesting and moving lines", () => {
     editor.remove();
   });
 
+  it("keeps Shift+Enter on a continuation line within numbered, bullet, and task items and preserves it across save/reload", () => {
+    // 1. Shift+Enter at end of a numbered item stays inside the same .md-ol (no "2. " created)
+    const editor = editorWith("1. first");
+    expect(press(editor, 0, "Enter", { shiftKey: true })).toBe(true);
+    expect(editor.children.length).toBe(1);
+    expect(editor.children[0].className).toBe("md-ol");
+    const sel = window.getSelection()!;
+    expect(editor.children[0].contains(sel.anchorNode)).toBe(true);
+    sel.getRangeAt(0).insertNode(document.createTextNode("second"));
+    expect(saved(editor)).toBe("1. first\n   second");
+
+    // 2. Plain Enter after a multi-line numbered item creates item 2, and round-trips through markdownToHtml
+    press(editor, 0, "Enter");
+    expect(editor.children.length).toBe(2);
+    expect(editor.children[1].getAttribute("data-p")).toBe("2. ");
+    window.getSelection()!.getRangeAt(0).insertNode(document.createTextNode("next"));
+    const md = saved(editor);
+    expect(md).toBe("1. first\n   second\n2. next");
+    const reloaded = document.createElement("div");
+    reloaded.innerHTML = markdownToHtml(md);
+    expect(reloaded.children.length).toBe(2);
+    expect(reloaded.children[0].innerHTML).toBe("first<br>second");
+    expect(reloaded.children[1].getAttribute("data-p")).toBe("2. ");
+    editor.remove();
+
+    // 3. Shift+Enter in the middle of a numbered item splits inside the same item
+    const mid = editorWith("1. hello world");
+    const textNode = mid.children[0].firstChild as Text;
+    const midRange = document.createRange();
+    midRange.setStart(textNode, 6);
+    midRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(midRange);
+    const ev = { key: "Enter", shiftKey: true, altKey: false, ctrlKey: false, metaKey: false, preventDefault: vi.fn() };
+    expect(handleRichEditorKeyDown(ev as unknown as React.KeyboardEvent<HTMLDivElement>, mid, vi.fn())).toBe(true);
+    expect(mid.children.length).toBe(1);
+    expect(saved(mid)).toBe("1. hello \n   world");
+    mid.remove();
+
+    // 4. Shift+Enter also stays inside bullet (.md-li) and task (.md-task) items
+    const mixed = editorWith("- bullet item\n- [ ] task item");
+    expect(press(mixed, 0, "Enter", { shiftKey: true })).toBe(true);
+    expect(mixed.children.length).toBe(2);
+    sel.getRangeAt(0).insertNode(document.createTextNode("more bullet"));
+    expect(press(mixed, 1, "Enter", { shiftKey: true })).toBe(true);
+    expect(mixed.children.length).toBe(2);
+    sel.getRangeAt(0).insertNode(document.createTextNode("more task"));
+    const mixedMd = saved(mixed);
+    expect(mixedMd).toBe("- bullet item\n  more bullet\n- [ ] task item\n      more task");
+    const mixedReload = document.createElement("div");
+    mixedReload.innerHTML = markdownToHtml(mixedMd);
+    expect(mixedReload.children.length).toBe(2);
+    expect(mixedReload.children[0].innerHTML).toBe("bullet item<br>more bullet");
+    expect(mixedReload.children[1].className).toBe("md-task");
+    mixed.remove();
+  });
+
   it("indents and outdents regular text and code blocks with Tab and Shift+Tab", () => {
     const editor = editorWith("Hello\nHi there\n\n```\nconst x = 1;\nconst y = 2;\n```");
 
@@ -427,21 +484,32 @@ describe("list nesting and moving lines", () => {
   });
 });
 
-describe("figure blocks", () => {
-  enableFigureBlocks();
-  const note = ["Before", '::graph-check{title="launch"}', "- [x] write notes", "- [ ] ship", "::", "- [ ] my own task"].join("\n");
+describe("setting a task's priority from the editor", () => {
+  it("writes one mark at the end of the line, swaps it, and removes it for normal", () => {
+    const editor = document.createElement("div");
+    editor.innerHTML = markdownToHtml("- [ ] Ship it @2026-12-10");
+    const task = editor.querySelector<HTMLElement>(".md-task")!;
 
-  it("survive the editor unchanged, drawn as one block", () => {
+    setTaskLinePriority(task, "high");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship it @2026-12-10 !high");
+    expect(task.getAttribute("data-prio")).toBe("high");
+
+    setTaskLinePriority(task, "low");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship it @2026-12-10 !low");
+
+    setTaskLinePriority(task, "normal");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship it @2026-12-10");
+    expect(task.hasAttribute("data-prio")).toBe(false);
+  });
+});
+
+describe("a `::tag … ::` block left by the old figure feature", () => {
+  it("shows as its own lines and survives the editor unchanged", () => {
+    const note = ["Before", '::graph-check{title="launch"}', "- [x] write notes", "::", "After"].join("\n");
     const editor = document.createElement("div");
     editor.innerHTML = markdownToHtml(note);
-    expect(editor.querySelectorAll(".md-figure")).toHaveLength(1);
+    expect(editor.textContent).toContain('::graph-check{title="launch"}');
     expect(htmlToMarkdown(editor)).toBe(note);
-  });
-
-  it("keep their checkboxes out of the card's task map", () => {
-    const content = markdownToContent(note, [], () => Math.random().toString(36));
-    const own = content.find((item) => item.text === "my own task")!;
-    expect(previewMarkup(content).taskIds).toEqual([own.id]);
   });
 });
 
@@ -666,6 +734,29 @@ describe("inline #tags and @due dates", () => {
     expect(dueEl).not.toBeNull();
     expect(dueEl?.textContent).toMatch(/^@20\d{2}-\d{2}-\d{2}$/);
     expect(htmlToMarkdown(editor)).toMatch(/^- \[ \] Follow up @20\d{2}-\d{2}-\d{2} please$/);
+    editor.remove();
+  });
+
+  it("renders !high and !low chips only on task lines (first mark wins) and normalizes live typing", () => {
+    const md = "- [ ] Rotate key !HIGH then !low\nPlain line !high stay text\n# Title !high";
+    const host = document.createElement("div");
+    host.innerHTML = markdownToHtml(md);
+
+    const chips = host.querySelectorAll("span.md-prio");
+    expect(chips).toHaveLength(1);
+    expect(chips[0].getAttribute("data-prio")).toBe("high");
+    expect(chips[0].textContent).toBe("!HIGH");
+    expect(host.querySelector(".md-task")?.getAttribute("data-prio")).toBe("high");
+    expect(htmlToMarkdown(host)).toBe(md);
+
+    const editor = document.createElement("div");
+    editor.contentEditable = "true";
+    editor.innerHTML = `<div class="md-task" data-p="- [ ] "><span class="md-cb" contenteditable="false"></span>Ship !high today</div>`;
+    document.body.appendChild(editor);
+    normalizeEditor(editor);
+    expect(editor.querySelector("span.md-prio")?.getAttribute("data-prio")).toBe("high");
+    expect(editor.querySelector(".md-task")?.getAttribute("data-prio")).toBe("high");
+    expect(htmlToMarkdown(editor)).toBe("- [ ] Ship !high today");
     editor.remove();
   });
 });

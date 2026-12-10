@@ -118,6 +118,7 @@ fn run_loop(app: AppHandle) {
         prev = curr;
 
         if changed.is_empty() && removed.is_empty() {
+            adopt_outside_shelves(&app, &storage);
             continue;
         }
 
@@ -148,11 +149,22 @@ fn run_loop(app: AppHandle) {
             if !payload.added.is_empty()
                 || !payload.updated.is_empty()
                 || !payload.removed_ids.is_empty()
+                || !payload.versions.is_empty()
             {
                 let _ = app.emit("workspace-external-sync", &payload);
             }
             prev = scan_dir_snapshot(&canon_dir);
         }
+        // After the notes: an agent deleting a shelf moves its notes first, and the shelf must not
+        // be kept for notes that have not arrived yet.
+        adopt_outside_shelves(&app, &storage);
+    }
+}
+
+/// A shelf an agent created or deleted (through the MCP server) shows in every window.
+fn adopt_outside_shelves(app: &AppHandle, storage: &StorageManager) {
+    if storage.take_outside_shelf_change() {
+        let _ = app.emit("shelves-changed", ());
     }
 }
 

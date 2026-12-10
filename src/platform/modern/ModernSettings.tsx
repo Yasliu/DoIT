@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon as ArrowLeft,
   CheckIcon as Check,
   CaretRightIcon as ChevronRight,
+  CopyIcon as Copy,
   ArrowSquareOutIcon as ExternalLink,
   FolderOpenIcon as FolderOpen,
   MonitorIcon as Monitor,
@@ -11,19 +12,21 @@ import {
   ArrowsClockwiseIcon as RefreshCw,
   SparkleIcon as Sparkles,
   SunIcon as Sun,
+  XIcon as X,
 } from "@phosphor-icons/react";
 import { CURRENT_VERSION } from "../../App";
-import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, settingsChanges, tauriApi } from "../../api/tauriBridge";
+import { AppSettings, DEFAULT_SETTINGS, type DeviceProfile, isTauri, type McpSetupInfo, settingsChanges, tauriApi, WRITING_CONFIG_EVENT } from "../../api/tauriBridge";
 import { BLOCKS_STRUCTURE_SHORTCUT_ROWS, TEXT_MARKS_SHORTCUT_ROWS } from "../../lib/shortcuts";
 import { ShortcutField } from "../../components/ShortcutField";
 import { setMarkdownBaseDir } from "../../lib/format";
+import { buildAgentSetupCommands } from "../../lib/mcpSetup";
 import { applyShortcutSettings } from "../../lib/shortcuts";
 import { virtualCloudMountWarning } from "../../lib/storagePath";
 import { cx } from "../../lib/text";
+import { WRITING_DIALECTS, WRITING_DIALECT_LABELS, parseVocabularyInput, writingConfigFromSettings } from "../../lib/writingCheck";
 import {
   applyPerformanceProfile,
   applyThemeSettings,
-  designIsOptional,
   formatDeviceProfileHint,
   isLinux,
   normalizePerformanceMode,
@@ -32,7 +35,6 @@ import {
   resolveLowEnd,
   type PerfMode,
 } from "..";
-import { useMarkdownFlag } from "../DesignSwitch";
 import {
   APPEARANCES,
   type Appearance,
@@ -63,6 +65,7 @@ const TYPING_SHORTCUTS = [
   { label: "Heading", keys: "# at line start" },
   { label: "Task", keys: "[] at line start" },
   { label: "Task due date", keys: "@today, @fri, @YYYY-MM-DD" },
+  { label: "Task priority", keys: "!high, !low" },
   { label: "Tag across shelves", keys: "#work" },
   { label: "Numbered list", keys: "1. at line start" },
   { label: "Quote", keys: "> at line start" },
@@ -77,6 +80,7 @@ const TYPING_SHORTCUTS = [
   { label: "Indent text or nest list lines", keys: "Tab, Shift+Tab" },
   { label: "Move a line with its nested lines", keys: "Alt+↑, Alt+↓" },
   { label: "Link selected text", keys: "Paste a web address" },
+  { label: "Spelling & grammar quick fix", keys: "Ctrl+." },
   { label: "Next table cell", keys: "Tab" },
   { label: "Leave a table", keys: "Enter on an empty row" },
 ];
@@ -98,7 +102,7 @@ function Section({ title, action, children }: { title: string; action?: React.Re
   );
 }
 
-function Row({ label, hint, children }: { label: React.ReactNode; hint?: string; children?: React.ReactNode }) {
+function Row({ label, hint, children }: { label: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="flex min-h-12 items-center justify-between gap-6 border-t border-[var(--l-border)] px-4 py-2.5 first:border-t-0">
       <div className="min-w-0">
@@ -174,25 +178,76 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
   const [resolvedDark, setResolvedDark] = useState(document.documentElement.dataset.appearance === "dark");
   const [shortcuts, setShortcuts] = useState<{ supported: boolean | null; quickNoteError?: string; dockError?: string }>({ supported: null });
   const [profile, setProfile] = useState<DeviceProfile | null>(null);
-  const markdownFlag = useMarkdownFlag();
+  const [mcpInfo, setMcpInfo] = useState<McpSetupInfo | null>(null);
+  const [copiedAgent, setCopiedAgent] = useState<string | null>(null);
+  const [vocab, setVocab] = useState<string[]>([]);
+  const [vocabInput, setVocabInput] = useState("");
+  const [vocabFilter, setVocabFilter] = useState("");
 
   useEffect(() => {
+    let alive = true;
     void tauriApi.getSettings().then((res) => {
+      if (!alive) return;
       setSettings(res);
       setPathInput(res.storage_path);
     });
-    void tauriApi.getDeviceProfile().then(setProfile);
+    const loadVocab = () => {
+      void tauriApi
+        .getVocabulary()
+        .then((list) => {
+          if (alive) setVocab(list);
+        })
+        .catch(() => undefined);
+    };
+    loadVocab();
+    window.addEventListener(WRITING_CONFIG_EVENT, loadVocab);
+
+    let unlistenWriting: (() => void) | null = null;
+    if (isTauri()) {
+      void import("@tauri-apps/api/event")
+        .then(({ listen }) => listen("writing-config-changed", loadVocab))
+        .then((fn) => {
+          if (alive) unlistenWriting = fn;
+          else fn();
+        })
+        .catch(() => undefined);
+    }
+
+    void tauriApi.getDeviceProfile().then((p) => alive && setProfile(p));
+    void tauriApi.getMcpSetupInfo().then((m) => alive && setMcpInfo(m)).catch(() => undefined);
     void tauriApi
       .shortcutStatus()
-      .then(({ supported, quickNoteError, dockError }) => setShortcuts({ supported, quickNoteError: quickNoteError ?? undefined, dockError: dockError ?? undefined }));
+      .then(({ supported, quickNoteError, dockError }) => {
+        if (alive) setShortcuts({ supported, quickNoteError: quickNoteError ?? undefined, dockError: dockError ?? undefined });
+      });
     void import("@tauri-apps/api/app")
       .then((m) => m.getVersion())
-      .then((v) => setVersion(v === "1.2.3" ? CURRENT_VERSION : v))
+      .then((v) => {
+        if (alive) setVersion(v === "1.2.3" ? CURRENT_VERSION : v);
+      })
       .catch(() => undefined);
     const observer = new MutationObserver(() => setResolvedDark(document.documentElement.dataset.appearance === "dark"));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-appearance"] });
-    return () => observer.disconnect();
+    return () => {
+      alive = false;
+      window.removeEventListener(WRITING_CONFIG_EVENT, loadVocab);
+      unlistenWriting?.();
+      observer.disconnect();
+    };
   }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [data-slot="shortcut-field"]')) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      e.preventDefault();
+      onBack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onBack]);
 
   /** Every control saves as soon as it changes. */
   const save = (next: AppSettings) => {
@@ -219,6 +274,30 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
     const updated = { ...settings, performance_mode: mode };
     setSettings(updated);
     void tauriApi.patchSettings({ performance_mode: mode });
+  };
+
+  const writing = writingConfigFromSettings(settings);
+  const filteredVocab = vocabFilter.trim()
+    ? vocab.filter((w) => w.toLowerCase().includes(vocabFilter.trim().toLowerCase()))
+    : vocab;
+
+  const addVocab = async () => {
+    const words = parseVocabularyInput(vocabInput);
+    if (words.length === 0) return;
+    setVocabInput("");
+    try {
+      setVocab(await tauriApi.addVocabularyWords(words));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const removeVocab = async (word: string) => {
+    try {
+      setVocab(await tauriApi.removeVocabularyWord(word));
+    } catch {
+      /* ignore */
+    }
   };
 
   const pathChanged = pathInput.trim() !== "" && pathInput.trim() !== settings.storage_path;
@@ -265,6 +344,20 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
       (reset as Record<string, unknown>)[row.key] = row.def;
     }
     save(reset);
+  };
+
+  const agentCmds = mcpInfo ? buildAgentSetupCommands(mcpInfo) : null;
+  const copyAgentText = (key: string, text: string) => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopiedAgent(key);
+      window.setTimeout(() => setCopiedAgent((cur) => (cur === key ? null : cur)), 1800);
+    });
+  };
+  const openCursorInstall = () => {
+    if (!agentCmds) return;
+    void import("@tauri-apps/plugin-opener")
+      .then(({ openUrl }) => openUrl(agentCmds.cursorDeeplink))
+      .catch(() => window.open(agentCmds.cursorDeeplink, "_blank", "noopener,noreferrer"));
   };
 
   const openIssues = () => {
@@ -518,6 +611,231 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
           </Row>
         </Section>
 
+        <Section title="Writing">
+          <Row
+            label="Spelling & grammar check"
+            hint="Underline spelling and grammar mistakes in Markdown notes. Off by default."
+          >
+            <Switch
+              label="Spelling & grammar check"
+              on={writing.enabled}
+              onChange={(on) => save({ ...settings, writing_checks_enabled: on })}
+            />
+          </Row>
+          {writing.enabled && (
+            <>
+              <Row label="Spelling underlines" hint="Highlight unrecognized or misspelled words.">
+                <Switch
+                  label="Spelling underlines"
+                  on={writing.spelling}
+                  onChange={(on) => save({ ...settings, writing_check_spelling: on })}
+                />
+              </Row>
+              <Row label="Grammar underlines" hint="Highlight grammar, repetition, and word-choice issues.">
+                <Switch
+                  label="Grammar underlines"
+                  on={writing.grammar}
+                  onChange={(on) => save({ ...settings, writing_check_grammar: on })}
+                />
+              </Row>
+              <Row label="English dialect" hint="Chooses spelling conventions such as color vs. colour.">
+                <div
+                  role="radiogroup"
+                  aria-label="English dialect"
+                  data-slot="segmented"
+                  className="flex rounded-[var(--r-md)] border border-[var(--line-strong)] bg-[var(--l-canvas)] p-0.5"
+                >
+                  {WRITING_DIALECTS.map((value) => {
+                    const on = value === writing.dialect;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => save({ ...settings, writing_dialect: value })}
+                        className={cx(
+                          "relative flex h-7 items-center rounded-[var(--r-sm)] px-2.5 text-[12px] font-medium transition-colors duration-150",
+                          on ? "text-ink-1" : "hover:text-ink-1",
+                        )}
+                      >
+                        {on && (
+                          <motion.span
+                            layoutId="writing-dialect-thumb"
+                            className="ui-segmented-thumb absolute inset-0 rounded-[var(--r-sm)]"
+                            transition={{ type: "spring", duration: 0.3, bounce: 0.1 }}
+                          />
+                        )}
+                        <span className="relative">{WRITING_DIALECT_LABELS[value]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Row>
+              <div className="border-t border-[var(--l-border)] px-4 py-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="text-[13px] font-medium text-ink-1">Custom vocabulary</div>
+                  <span className="text-[11.5px] text-ink-3">
+                    {vocab.length === 1 ? "1 word" : `${vocab.length} words`}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[12px] leading-[18px] text-ink-3">
+                  Words added here won&apos;t be underlined. Separate multiple words with commas.
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={vocabInput}
+                    onChange={(e) => setVocabInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void addVocab();
+                      }
+                    }}
+                    spellCheck={false}
+                    aria-label="Add custom vocabulary word"
+                    placeholder="Add a word or comma-separated list…"
+                    className="h-8 min-w-0 flex-1 rounded-[var(--r-md)] border border-[var(--l-border)] bg-[var(--l-canvas)] px-2.5 font-mono text-[12.5px] text-ink-1 [font-variant-ligatures:none] focus:border-[color-mix(in_oklab,var(--l-focus)_60%,var(--l-border))]"
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={parseVocabularyInput(vocabInput).length === 0}
+                    onClick={() => void addVocab()}
+                  >
+                    Add
+                  </button>
+                </div>
+                {vocab.length > 8 && (
+                  <input
+                    type="text"
+                    value={vocabFilter}
+                    onChange={(e) => setVocabFilter(e.target.value)}
+                    spellCheck={false}
+                    aria-label="Filter custom vocabulary"
+                    placeholder="Filter vocabulary…"
+                    className="mt-2 h-7 w-full rounded-[var(--r-md)] border border-[var(--l-border)] bg-[var(--l-canvas)] px-2.5 text-[12px] text-ink-1 focus:border-[color-mix(in_oklab,var(--l-focus)_60%,var(--l-border))]"
+                  />
+                )}
+                {vocab.length > 0 ? (
+                  <div className="mt-2.5 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                    {filteredVocab.map((word) => (
+                      <span key={word} className="writing-vocab-chip">
+                        <span className="truncate">{word}</span>
+                        <button
+                          type="button"
+                          onClick={() => void removeVocab(word)}
+                          aria-label={`Remove ${word}`}
+                          className="rounded p-0.5 text-ink-3 hover:bg-[var(--hover)] hover:text-ink-1"
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2.5 text-[12px] text-ink-3">
+                    No custom words yet. Right-click an underlined word or press <code className="font-mono text-ink-2">Ctrl+.</code> while writing to add one.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </Section>
+
+        {agentCmds && (
+          <Section title="Agents">
+            <div className="px-4 py-3 text-[12px] leading-[18px] text-ink-3">
+              Let an agent read your notes, add notes and tasks, and make or delete shelves.
+            </div>
+            {mcpInfo?.available === false && mcpInfo.unavailable_reason ? (
+              <div className="border-t border-[var(--l-border)] px-4 py-3 text-[12px] text-ink-2">
+                {mcpInfo.unavailable_reason}
+              </div>
+            ) : (
+              <>
+                <Row
+                  label="Claude Code"
+                  hint={<code className="break-all font-mono text-[11.5px] text-ink-2">{agentCmds.claudeCode}</code>}
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("claude", agentCmds.claudeCode)}
+                  >
+                    {copiedAgent === "claude" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "claude" ? "Copied" : "Copy"}
+                  </button>
+                </Row>
+                <Row
+                  label="Codex"
+                  hint={<code className="break-all font-mono text-[11.5px] text-ink-2">{agentCmds.codex}</code>}
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("codex", agentCmds.codex)}
+                  >
+                    {copiedAgent === "codex" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "codex" ? "Copied" : "Copy"}
+                  </button>
+                </Row>
+                <Row
+                  label="Antigravity"
+                  hint={
+                    <code className="break-all font-mono text-[11.5px] text-ink-2">{agentCmds.antigravity}</code>
+                  }
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("agy", agentCmds.antigravity)}
+                  >
+                    {copiedAgent === "agy" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "agy" ? "Copied" : "Copy"}
+                  </button>
+                </Row>
+                <Row
+                  label="Cursor"
+                  hint="The JSON goes in ~/.cursor/mcp.json."
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    data-variant="primary"
+                    onClick={openCursorInstall}
+                  >
+                    <ExternalLink size={14} />
+                    Add to Cursor
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => copyAgentText("cursor", agentCmds.cursorJson)}
+                  >
+                    {copiedAgent === "cursor" ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedAgent === "cursor" ? "Copied" : "Copy JSON"}
+                  </button>
+                </Row>
+                <div className="space-y-1 border-t border-[var(--l-border)] px-4 py-3 text-[12px] leading-[18px] text-ink-3">
+                  {mcpInfo?.install_kind === "appimage" && (
+                    <p>If you move or re-download the AppImage, copy this command again.</p>
+                  )}
+                  <p>
+                    For reading only, add <code className="font-mono text-ink-2">--read-only</code> after{" "}
+                    <code className="font-mono text-ink-2">mcp</code>.
+                  </p>
+                  <p>
+                    After DoIT updates, reconnect it in your agent (
+                    <code className="font-mono text-ink-2">/mcp</code> in Claude Code).
+                  </p>
+                </div>
+              </>
+            )}
+          </Section>
+        )}
+
         <Section title="App shortcuts">
           {shortcuts.supported === null ? null : shortcuts.supported ? (
             <>
@@ -612,33 +930,6 @@ export function ModernSettings({ onBack, onStoragePathChanged }: ModernSettingsP
             </div>
           </div>
         </Section>
-
-        {designIsOptional && (
-          <Section title="Experimental">
-            <Row
-              label={
-                <span className="flex items-center gap-2">
-                  ILOVEMARKDOWN
-                  <span className="rounded-full border border-[color-mix(in_oklab,var(--l-error)_40%,transparent)] bg-[color-mix(in_oklab,var(--l-error)_10%,transparent)] px-1.5 text-[10.5px] font-semibold leading-[16px] text-[var(--l-error)]">
-                    May break
-                  </span>
-                </span>
-              }
-              hint={
-                markdownFlag.pending
-                  ? "Restart DoIT to switch."
-                  : "A monospace look, with figures you can put in notes. Takes effect after a restart."
-              }
-            >
-              {markdownFlag.pending && (
-                <button type="button" className="btn" data-variant="primary" onClick={markdownFlag.restart}>
-                  Restart now
-                </button>
-              )}
-              <Switch label="ILOVEMARKDOWN" on={markdownFlag.on} onChange={markdownFlag.set} />
-            </Row>
-          </Section>
-        )}
 
         <Section title="About">
           <Row label={`DoIT ${version}`} hint="Updates are checked in the background.">

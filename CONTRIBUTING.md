@@ -12,8 +12,6 @@ Thanks for helping improve **DoIT**! Because `main` is a protected branch, direc
 ## Project Boundaries & Rules
 
 - **OS isolation (`#[cfg(windows)]`):** Never place `#[cfg(windows)]` outside `src-tauri/src/platform/`. Keep platform-specific logic behind the `platform` module so Windows and Linux builds stay clean.
-- **Registry components:** Do not modify files under `src/registry/default/`.
-- **Design isolation:** Keep `src/markdown/` (`ILOVEMARKDOWN` mode) styles isolated from the Default theme (`src/styles/globals.css` and `src/platform/modern/modern.css`).
 - **Local-first & zero telemetry:** DoIT stores plain `.md` files locally on disk with no accounts, analytics, or cloud databases.
 
 ## Required Checks Before Opening a PR

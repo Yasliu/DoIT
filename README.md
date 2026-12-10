@@ -83,6 +83,12 @@ Drop any `.md` or `.txt` files into your note repository folder, hit **Sync Repo
   <img src="docs/shot-save.jpg" width="700" alt="The Save button for externally opened files">
 </p>
 
+## Connect an agent
+
+From DoIT 1.2.7, an AI agent such as Claude Code, Codex, Cursor or Antigravity can work with your notes: find and read them, list what's due, add notes and tasks, tick tasks off, move a note between the Board's lanes, and make or delete shelves. Deleting a shelf works as it does in DoIT: its notes move to Uncategorized. An agent never rewrites what you wrote, settles a note or deletes one.
+
+Open **Settings → Agents** for the command to give each agent, with this install's path filled in. Add `--read-only` after `mcp` to let an agent read but not write. Your agent asks before using DoIT until you allow it there, and after DoIT updates you reconnect it in your agent (`/mcp` in Claude Code).
+
 ## What's new in v1.2.6
 
 - **Low-end device optimization & 60 FPS GPU FLIP choreography**: Automatically detects low-VRAM / low-RAM hardware (`Auto` / `On` / `Off` in Settings), cuts WebKitGTK VRAM/GTT usage on Linux, and replaces per-frame drawer width reflows with lockstep GPU `translate3d` open/close animations
@@ -260,6 +266,14 @@ git clone https://github.com/Yasliu/DoIT.git
 cd DoIT
 npm install
 npm run tauri dev
+```
+
+To build a release binary or installer locally on **Linux** (`.deb`/`.rpm`/`.AppImage`, auto-detected by distro) or **Windows** (`.exe` NSIS installer):
+
+```bash
+npm run build:app                # default installer for your OS/distro
+npm run build:app -- --no-bundle # standalone binary only
+npm run build:app -- --all       # all installer formats for your OS
 ```
 
 ## Feedback
