@@ -1,5 +1,14 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildTauriPlan, detectDefaultBundles, parseArgs, parseOsRelease } from "./build-app.mjs";
+import {
+  buildTauriPlan,
+  detectDefaultBundles,
+  formatBinaryRunHint,
+  isEntrypointPath,
+  parseArgs,
+  parseOsRelease,
+} from "./build-app.mjs";
 
 describe("scripts/build-app", () => {
   it("detects default Linux bundle targets from os-release and defaults Windows to nsis", () => {
@@ -99,5 +108,22 @@ describe("scripts/build-app", () => {
     ]);
     expect(preview.extraEnv).toEqual({ DOIT_PREVIEW: "1" });
     expect(preview.binaryRelativePath).toBe("src-tauri/target/release/doit-preview.exe");
+  });
+
+  it("handles Windows case-insensitive entrypoint paths and binary run hints", () => {
+    const resolved = path.resolve("scripts/build-app.mjs");
+    const url = pathToFileURL(resolved).href;
+
+    expect(isEntrypointPath(resolved, url, "linux")).toBe(true);
+    expect(isEntrypointPath(resolved.toUpperCase(), url, "linux")).toBe(false);
+    expect(isEntrypointPath(resolved.toUpperCase(), url, "win32")).toBe(true);
+    expect(isEntrypointPath(undefined, url, "win32")).toBe(false);
+
+    expect(formatBinaryRunHint({ platform: "win32", binaryRelativePath: "src-tauri/target/release/doit.exe" })).toBe(
+      "Run binary directly: src-tauri\\target\\release\\doit.exe",
+    );
+    expect(formatBinaryRunHint({ platform: "linux", binaryRelativePath: "src-tauri/target/release/doit" })).toBe(
+      "Run binary directly: ./src-tauri/target/release/doit",
+    );
   });
 });

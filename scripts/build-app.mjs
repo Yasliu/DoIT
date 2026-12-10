@@ -250,6 +250,21 @@ function installHint(item) {
   return `Run installer: ${item.rel}`;
 }
 
+/** Formats the CLI hint for launching an unbundled binary on the current OS. */
+export function formatBinaryRunHint(plan) {
+  return plan.platform === "win32"
+    ? `Run binary directly: ${plan.binaryRelativePath.replaceAll("/", "\\")}`
+    : `Run binary directly: ./${plan.binaryRelativePath}`;
+}
+
+/** Matches CLI `argv[1]` against the module URL, folding case on Windows drive letters and paths. */
+export function isEntrypointPath(argv1, moduleUrl, platform = process.platform) {
+  if (typeof argv1 !== "string" || !argv1) return false;
+  const invoked = path.resolve(argv1);
+  const selfPath = fileURLToPath(moduleUrl);
+  return platform === "win32" ? invoked.toLowerCase() === selfPath.toLowerCase() : invoked === selfPath;
+}
+
 function main() {
   let options;
   try {
@@ -332,12 +347,11 @@ function main() {
   if (bundles.length > 0) {
     console.log(`  ${installHint(bundles[0])}`);
   } else if (fs.existsSync(binaryFullPath)) {
-    console.log(`  Run binary directly: ./${plan.binaryRelativePath}`);
+    console.log(`  ${formatBinaryRunHint(plan)}`);
   }
 }
 
-const isEntrypoint =
-  typeof process.argv[1] === "string" && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isEntrypoint = isEntrypointPath(process.argv[1], import.meta.url);
 
 if (isEntrypoint) {
   main();
